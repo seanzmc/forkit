@@ -84,5 +84,5 @@ An optional tour points out the controls on your swipe screen. Try a swipe and w
 - **Release notes** for the testing track (500 chars each language):
 
   ```
-  ForkIt now opens on a recipe. Try the optional practice tour, undo a swipe, switch to Dine Out, and invite a friend after voting. Join by link or code and test a match with another person.
+  Swipes now make a sound: two quick plucks for a like, a soft knock for a pass. When your group agrees, ForkIt rings a dinner bell, and match notifications ring it too. Sounds stay off when your phone is on silent or vibrate. Test a match with another person, including with your phone locked.
   ```

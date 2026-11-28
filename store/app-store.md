@@ -30,7 +30,7 @@ Commons images under CC licenses, credited on each card.
 
 **Age rating:** see [review-and-privacy.md](review-and-privacy.md#age-rating).
 
-## Version 1.0.2
+## Version 1.0.3
 
 **Promotional text** [134 / 170] — editable any time without a new build.
 
@@ -90,10 +90,10 @@ https://forkit.seanzmc.com/privacy
 2026 <legal name of the Apple developer account holder>
 ```
 
-**What's New** [220 / 4000]
+**What's New** [214 / 4000]
 
 ```
-ForkIt now opens on a recipe you can swipe right away. Try the hands-on tour, switch to Dine Out for nearby restaurants, or invite friends to the deck you're already using. Your earlier swipes count toward a group match.
+Swipes now make a sound: two quick plucks for a like, a soft knock for a pass. When your group agrees, ForkIt rings a dinner bell, and match notifications ring it too. Sounds stay off when your iPhone is on silent.
 ```
 
 ## TestFlight (external testing)
@@ -107,6 +107,7 @@ Start on a recipe, try the optional swipe tutorial, or switch to nearby restaura
 **What to Test**
 
 ```
+• With the ringer on, swipe right and left. A like plays two rising plucks, a pass a soft knock, and a match rings a dinner bell once. Lock the phone before the other person makes the deciding swipe: the notification should ring the bell. With the silent switch on, the app stays quiet.
 • Follow the cues on the actual card, Undo, Dine Out and Friends. Try the X, then replay from Friends under How it works.
 • During normal swiping, slowly drag right and left. The whole card edge should turn green or red alongside YUMMY or NOPE, and fade away as it returns to center.
 • Browse Cook In alone. Open a recipe, adjust servings and share the shopping list.
