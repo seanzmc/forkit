@@ -144,7 +144,7 @@ function MuzzleFlash({ side, height, delay }: { side: -1 | 1; height: number; de
       withTiming(1, { duration: 140, easing: Easing.out(Easing.quad) }),
       withTiming(2, { duration: 420, easing: Easing.out(Easing.cubic) })
     )));
-  }, []);
+  }, [burst, delay]);
   const style = useAnimatedStyle(() => {
     const v = burst.value;
     return {
@@ -185,7 +185,7 @@ function Cannons() {
     clock.set(withTiming(DURATION_MS, { duration: DURATION_MS, easing: Easing.linear }));
     const timer = setTimeout(() => setDone(true), DURATION_MS + 100);
     return () => clearTimeout(timer);
-  }, []);
+  }, [clock]);
 
   if (done) return null;
 

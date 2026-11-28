@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import * as SplashScreen from "expo-splash-screen";
@@ -19,12 +19,14 @@ import Colors from "@/constants/colors";
 const SPLASH_BG = "#232121";
 
 type SplashLogo = "heart" | "forks";
-const SPLASH_LOGO: SplashLogo = "heart";
+const SPLASH_LOGO: SplashLogo = "forks";
 
 const FADE_IN_MS = 350;
 // The logo is fully on screen at least this long before it starts to fade.
 const HOLD_MS = 1000;
 const FADE_OUT_MS = 350;
+// When the overlay starts to fade and screens under it may begin.
+const LIFT_AT = FADE_IN_MS + HOLD_MS;
 // Longest the plain background waits for the logo before the animation
 // starts anyway. On a phone the logo is a local file shown within a few
 // frames; this only matters on the web over a slow connection.
@@ -79,16 +81,13 @@ export function LaunchSplash({ onDone }: { onDone: () => void }) {
     return () => clearTimeout(timer);
   }, []);
 
-  useEffect(() => {
-    if (!logoReady) return;
-    // Timers, not animation callbacks, end it: an interrupted animation must
-    // never leave the splash covering the app.
-    const liftAt = FADE_IN_MS + HOLD_MS;
-    const liftTimer = setTimeout(lift, liftAt);
-    const doneTimer = setTimeout(onDone, liftAt + FADE_OUT_MS + 50);
+  // Effect events read the latest onDone and reduceMotion without restarting
+  // the splash when they change: _layout passes a new onDone every render.
+  const finish = useEffectEvent(onDone);
+  const animate = useEffectEvent(() => {
     // Reanimated skips animations (delays included) under Reduce Motion by
     // default, which would drop the splash at once while it still covers the
-    // app until doneTimer. The fades stay; the styles below drop the motion.
+    // app until finish(). The fades stay; the styles below drop the motion.
     const always = ReduceMotion.Never;
     logoIn.set(reduceMotion
       ? withTiming(1, { duration: FADE_IN_MS, reduceMotion: always })
@@ -99,10 +98,19 @@ export function LaunchSplash({ onDone }: { onDone: () => void }) {
       always
     ));
     overlay.set(withDelay(
-      liftAt,
+      LIFT_AT,
       withTiming(0, { duration: FADE_OUT_MS, easing: Easing.inOut(Easing.quad), reduceMotion: always }),
       always
     ));
+  });
+
+  useEffect(() => {
+    if (!logoReady) return;
+    // Timers, not animation callbacks, end it: an interrupted animation must
+    // never leave the splash covering the app.
+    const liftTimer = setTimeout(lift, LIFT_AT);
+    const doneTimer = setTimeout(finish, LIFT_AT + FADE_OUT_MS + 50);
+    animate();
     return () => {
       clearTimeout(liftTimer);
       clearTimeout(doneTimer);

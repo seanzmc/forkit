@@ -107,7 +107,7 @@ export default function MatchScreen() {
       ),
       4
     )));
-  }, []);
+  }, [heroOpacity, heroScale, pulseScale]);
 
   return (
     <LinearGradient colors={["#0F0F0F", "#1A0800", "#0F0F0F"]} style={styles.container}>
