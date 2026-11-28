@@ -65,13 +65,21 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 380,
+          "image": "./assets/images/splash-blank.png",
+          "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#232121"
         }
       ],
       "expo-web-browser",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
       [
         "expo-location",
         {
@@ -81,7 +89,8 @@
       [
         "expo-notifications",
         {
-          "color": "#FF6B35"
+          "color": "#FF6B35",
+          "sounds": ["./assets/sounds/dinner_bell.wav"]
         }
       ]
     ],

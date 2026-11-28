@@ -34,32 +34,10 @@ import { RecipeDetails } from "@/components/RecipeDetails";
 import { RECIPE_DETAILS } from "@/lib/recipes";
 import { SampleRoomNotice } from "@/components/SampleRoomNotice";
 import { SwipeReview } from "@/components/SwipeReview";
+import { ConfettiCannons } from "@/components/ConfettiCannons";
 import { getSwipes } from "@/lib/swipe-review";
 import { useReviewPrompt } from "@/lib/store-review";
 import { getApiUrl, resolveImageUrl } from "@/lib/query-client";
-
-function ConfettiDot({ delay, x, color }: { delay: number; x: number; color: string }) {
-  const translateY = useSharedValue(-20);
-  const opacity = useSharedValue(1);
-  const rotate = useSharedValue(0);
-
-  useEffect(() => {
-    translateY.set(withDelay(delay, withTiming(300, { duration: 1200 })));
-    opacity.set(withDelay(delay + 800, withTiming(0, { duration: 400 })));
-    rotate.set(withDelay(delay, withRepeat(withTiming(360, { duration: 600 }), -1)));
-  }, []);
-
-  const style = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }, { translateX: x }, { rotate: `${rotate.value}deg` }],
-    opacity: opacity.value,
-  }));
-
-  return (
-    <Animated.View style={[styles.confettiDot, { backgroundColor: color }, style]} />
-  );
-}
-
-const CONFETTI_COLORS = [Colors.accent, Colors.accentGold, Colors.green, "#FF6B9D", "#9B59B6", "#3498DB"];
 
 const MEAL_DECIDED: Record<Meal, string> = {
   breakfast: "Breakfast is decided!",
@@ -121,30 +99,18 @@ export default function MatchScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     heroScale.set(withDelay(200, withSpring(1, { damping: 10, stiffness: 120 })));
     heroOpacity.set(withDelay(200, withTiming(1, { duration: 400 })));
+    // Four beats (about 7 s with the delay), then the photo settles at rest.
     pulseScale.set(withDelay(600, withRepeat(
       withSequence(
         withTiming(1.05, { duration: 800 }),
         withTiming(1, { duration: 800 })
       ),
-      -1
+      4
     )));
-  }, []);
-
-  const confettiItems = Array.from({ length: 18 }, (_, i) => ({
-    id: i,
-    delay: i * 80,
-    x: (i - 9) * 18,
-    color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
-  }));
+  }, [heroOpacity, heroScale, pulseScale]);
 
   return (
     <LinearGradient colors={["#0F0F0F", "#1A0800", "#0F0F0F"]} style={styles.container}>
-      <View style={styles.confettiContainer} pointerEvents="none">
-        {confettiItems.map((c) => (
-          <ConfettiDot key={c.id} delay={c.delay} x={c.x} color={c.color} />
-        ))}
-      </View>
-
       <ScrollView
         ref={scrollRef}
         style={{ marginTop: insets.top, marginLeft: insets.left, marginRight: insets.right }}
@@ -357,25 +323,13 @@ export default function MatchScreen() {
           </Pressable>
         </Animated.View>
       </ScrollView>
+      <ConfettiCannons />
     </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  confettiContainer: {
-    position: "absolute",
-    top: 0,
-    left: "50%",
-    zIndex: 10,
-    flexDirection: "row",
-  },
-  confettiDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 3,
-    position: "absolute",
-  },
   content: {
     flexGrow: 1,
     paddingHorizontal: 24,
