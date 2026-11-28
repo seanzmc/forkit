@@ -64,7 +64,7 @@ export default function RootLayout() {
   if (!fontsLoaded) return null;
 
   return (
-    <ErrorBoundary>
+    <ErrorBoundary onError={SplashScreen.hide}>
       <QueryClientProvider client={queryClient}>
         <GestureHandlerRootView style={{ flex: 1, backgroundColor: Colors.background }}>
           <WebSafeArea>
