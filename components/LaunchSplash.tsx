@@ -4,6 +4,7 @@ import { Image } from "expo-image";
 import * as SplashScreen from "expo-splash-screen";
 import Animated, {
   Easing,
+  ReduceMotion,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -85,11 +86,23 @@ export function LaunchSplash({ onDone }: { onDone: () => void }) {
     const liftAt = FADE_IN_MS + HOLD_MS;
     const liftTimer = setTimeout(lift, liftAt);
     const doneTimer = setTimeout(onDone, liftAt + FADE_OUT_MS + 50);
+    // Reanimated skips animations (delays included) under Reduce Motion by
+    // default, which would drop the splash at once while it still covers the
+    // app until doneTimer. The fades stay; the styles below drop the motion.
+    const always = ReduceMotion.Never;
     logoIn.set(reduceMotion
-      ? withTiming(1, { duration: FADE_IN_MS })
-      : withSpring(1, { damping: 13, stiffness: 140 }));
-    wordmark.set(withDelay(reduceMotion ? 0 : 180, withTiming(1, { duration: FADE_IN_MS, easing: Easing.out(Easing.cubic) })));
-    overlay.set(withDelay(liftAt, withTiming(0, { duration: FADE_OUT_MS, easing: Easing.inOut(Easing.quad) })));
+      ? withTiming(1, { duration: FADE_IN_MS, reduceMotion: always })
+      : withSpring(1, { damping: 13, stiffness: 140, reduceMotion: always }));
+    wordmark.set(withDelay(
+      reduceMotion ? 0 : 180,
+      withTiming(1, { duration: FADE_IN_MS, easing: Easing.out(Easing.cubic), reduceMotion: always }),
+      always
+    ));
+    overlay.set(withDelay(
+      liftAt,
+      withTiming(0, { duration: FADE_OUT_MS, easing: Easing.inOut(Easing.quad), reduceMotion: always }),
+      always
+    ));
     return () => {
       clearTimeout(liftTimer);
       clearTimeout(doneTimer);
