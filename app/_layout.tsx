@@ -1,11 +1,12 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack, router } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { LaunchSplash } from "@/components/LaunchSplash";
 import { queryClient } from "@/lib/query-client";
 import { useFonts } from "@expo-google-fonts/poppins/useFonts";
 import { Poppins_400Regular } from "@expo-google-fonts/poppins/400Regular";
@@ -56,11 +57,9 @@ export default function RootLayout() {
     Poppins_700Bold,
   });
 
-  useEffect(() => {
-    if (fontsLoaded) {
-      SplashScreen.hideAsync();
-    }
-  }, [fontsLoaded]);
+  // The native splash stays up until LaunchSplash, an identical copy that
+  // animates, is on screen; it then plays for about a second over the app.
+  const [splashDone, setSplashDone] = useState(false);
 
   if (!fontsLoaded) return null;
 
@@ -71,6 +70,7 @@ export default function RootLayout() {
           <WebSafeArea>
             <StatusBar style="light" />
             <RootLayoutNav />
+            {!splashDone && <LaunchSplash onDone={() => setSplashDone(true)} />}
           </WebSafeArea>
         </GestureHandlerRootView>
       </QueryClientProvider>
