@@ -24,7 +24,9 @@ a PR alongside the app changes that make them necessary.
 
 ## Screenshots
 
-The English (U.S.) galleries show the swipe-first flow in version 1.0.2. Upload the opaque PNG files in filename order.
+The English (U.S.) galleries show the swipe-first flow (unchanged since version 1.0.2). Upload the opaque PNG files in filename order.
+
+Leave the launch splash out of the store galleries. Apple guideline 2.3.3 says screenshots must show the app in use, not merely the splash screen, and Google Play asks for screenshots of the actual in-app experience. Mention a new splash in the release notes instead.
 
 | Gallery | Native image size | Views |
 | --- | --- | --- |
@@ -34,3 +36,5 @@ The English (U.S.) galleries show the swipe-first flow in version 1.0.2. Upload 
 | [Google Play phone](screenshots/play/) | 1080 × 1920 | Recipes, ingredients, Your likes, Dine Out, Friends, group match, tutorial |
 
 For retakes, use sample places in Dine Out. For Friends and the match, use a local Cook In room with two members who like the same recipe. Dismiss system permission prompts before capture. Render the Play feature graphic again when the swipe or match image changes.
+
+The launch screen still appears outside the stores: on the website ([gallery preview](qa/launch-splash-gallery.jpg)), in the [Duo documentation screenshot](../docs/screenshots/launch-splash.webp) and on the [social slide](../social/posts/out/05-launch.png). To retake it, cold-launch the app and capture the hold after the crossed forks and wordmark have faded in.

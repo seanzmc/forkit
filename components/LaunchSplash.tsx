@@ -143,7 +143,10 @@ export function LaunchSplash({ onDone }: { onDone: () => void }) {
             // its middle third, so it is drawn large and the edges overlap.
             <Image source={require("@/assets/images/splash-icon.png")} style={styles.heart} contentFit="contain" onDisplay={() => setLogoReady(true)} onError={() => setLogoReady(true)} />
           ) : (
-            <Image source={require("@/assets/images/logo.png")} style={styles.forks} contentFit="contain" onDisplay={() => setLogoReady(true)} onError={() => setLogoReady(true)} />
+            // Just the forks with a transparent background, trimmed to their
+            // edges. The app icon's own dark tile would show as a box on
+            // this background.
+            <Image source={require("@/assets/images/splash-forks.png")} style={styles.forks} contentFit="contain" onDisplay={() => setLogoReady(true)} onError={() => setLogoReady(true)} />
           )}
         </Animated.View>
         <Animated.View style={[styles.wordmarkWrap, wordmarkStyle]}>
@@ -179,10 +182,10 @@ const styles = StyleSheet.create({
     marginVertical: -110,
   },
   forks: {
+    // splash-forks.png is 450 × 445, drawn at 3x.
     width: 150,
-    height: 150,
-    borderRadius: 34,
-    marginBottom: 22,
+    height: 148,
+    marginBottom: 18,
   },
   wordmarkWrap: {
     alignItems: "center",
