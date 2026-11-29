@@ -90,10 +90,10 @@ https://forkit.seanzmc.com/privacy
 2026 <legal name of the Apple developer account holder>
 ```
 
-**What's New** [199 / 4000]
+**What's New** [190 / 4000]
 
 ```
-Dinner's decided! When your group picks a recipe or restaurant, a dinner bell rings and confetti flies. Likes and passes now have their own sounds, and our crossed forks fade in when you open ForkIt.
+Dinner's decided! When your group picks a recipe or restaurant, a dinner bell rings and confetti flies. Likes and passes now have their own sounds, and ForkIt opens with a new splash screen.
 ```
 
 ## TestFlight (external testing)
