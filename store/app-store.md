@@ -30,12 +30,12 @@ Commons images under CC licenses, credited on each card.
 
 **Age rating:** see [review-and-privacy.md](review-and-privacy.md#age-rating).
 
-## Version 1.0.2
+## Version 1.0.3
 
-**Promotional text** [134 / 170] — editable any time without a new build.
+**Promotional text** [131 / 170] — editable any time without a new build.
 
 ```
-Start on a recipe, swipe on nearby restaurants, and invite friends when you're ready. The choices you made before sharing still count.
+Swipe through recipes or nearby restaurants with friends. When you agree on dinner, listen for the bell and watch the confetti fly.
 ```
 
 **Keywords** [100 / 100] — comma-separated, no spaces. Words already in the name
@@ -46,7 +46,7 @@ they are left out here.
 food,restaurant,group,friends,where to eat,what to eat,menu,dish,date night,lunch,picker,recipe,vote
 ```
 
-**Description** [1811 / 4000]
+**Description** [1870 / 4000]
 
 ```
 Can't agree on where to eat or what to cook? Open ForkIt and swipe on a recipe. See something you'd make tonight? Swipe right. Swipe left to pass, or tap Undo to bring the last card back. You can browse on your own and invite someone when you're ready.
@@ -61,7 +61,7 @@ INVITE WHEN YOU'RE READY
 Open Friends to send a link or share a six-character room code. Your friend gets the same deck, and the likes and passes you've already made count. You can join as Guest or add a name. See how far everyone has swiped while each person's votes stay private.
 
 WHEN IT'S A MATCH
-At least two people and more than half the group must agree. For Cook In, that's the same recipe. For Dine Out, you can like the pad thai and your friend can like the curry at the same restaurant. If everyone finishes without a match, deal another round. Turn on notifications after you vote in a shared room to hear when the group decides.
+At least two people and more than half the group must agree. For Cook In, that's the same recipe. For Dine Out, you can like the pad thai and your friend can like the curry at the same restaurant. A dinner bell and a burst of confetti celebrate your pick. If everyone finishes without a match, deal another round. Turn on notifications after you vote in a shared room to hear when the group decides.
 
 An optional tour points out the controls on your swipe screen. Try a swipe and watch the card edge turn green for a like or red for a pass. Close it with the X at any time, or replay it from Friends under How it works.
 ```
@@ -90,10 +90,10 @@ https://forkit.seanzmc.com/privacy
 2026 <legal name of the Apple developer account holder>
 ```
 
-**What's New** [220 / 4000]
+**What's New** [199 / 4000]
 
 ```
-ForkIt now opens on a recipe you can swipe right away. Try the hands-on tour, switch to Dine Out for nearby restaurants, or invite friends to the deck you're already using. Your earlier swipes count toward a group match.
+Dinner's decided! When your group picks a recipe or restaurant, a dinner bell rings and confetti flies. Likes and passes now have their own sounds, and our crossed forks fade in when you open ForkIt.
 ```
 
 ## TestFlight (external testing)
@@ -101,16 +101,16 @@ ForkIt now opens on a recipe you can swipe right away. Try the hands-on tour, sw
 **Beta App Description**
 
 ```
-Start on a recipe, try the optional swipe tutorial, or switch to nearby restaurants. Invite a friend to your current deck to test group matching. Two different people must agree.
+Swipe on recipes or nearby restaurants and invite a friend to your deck. Listen for the new swipe sounds, then try to match on dinner together.
 ```
 
 **What to Test**
 
 ```
-• Follow the cues on the actual card, Undo, Dine Out and Friends. Try the X, then replay from Friends under How it works.
-• During normal swiping, slowly drag right and left. The whole card edge should turn green or red alongside YUMMY or NOPE, and fade away as it returns to center.
+• Close ForkIt completely and reopen it. The crossed forks and “Swipe right on dinner” should fade in, then give way to your first card. Try again with Reduce Motion on.
+• With sound on, like one card and pass on the next. Listen for a different sound in each direction. Try the on-screen buttons too.
 • Browse Cook In alone. Open a recipe, adjust servings and share the shopping list.
-• Like a card before inviting. Open Friends, share the link, and join on a second device. Check that the earlier vote counts and both devices see the match.
+• Like a card before inviting. Open Friends, share the link, and join on a second device. Like the same card there. With both apps open and sound on, listen for one dinner bell per device and look for confetti. With Reduce Motion on, the match should appear without confetti.
 • Try a Dine Out deck by place and by dish. Check directions, delivery, maps, call and website actions where offered.
 • Finish the deck with no agreement, start a new round, and try returning to a room from a link or match notification.
 ```

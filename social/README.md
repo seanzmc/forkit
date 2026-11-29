@@ -155,9 +155,9 @@ Every video is the same three parts:
 
 ### App screenshots for slides
 
-`posts/shots/` are iPhone 18 Pro Simulator captures (1206 × 2622, JPEG) of
-version 1.0.2, retaken 2026-11-27 for its swipe-first screens: Cook In and Dine
-Out open straight onto the deck, and Friends → Invite a friend starts the room.
+`posts/shots/` holds iPhone 18 Pro Simulator captures (1206 × 2622, JPEG).
+The deck and group screens come from version 1.0.2. The [launch screenshot](posts/shots/launch-splash.jpg)
+and its [social slide](posts/out/05-launch.png) show the crossed forks in version 1.0.3.
 To retake them:
 
 - Run the server with no Places key (`PORT=5055 npm run server:dev`), so every

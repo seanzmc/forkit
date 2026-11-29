@@ -29,6 +29,8 @@ SLIDES=(
   "04-cookin-3|type=app&shot=match-cook-in&low=1&title=The match comes with the *recipe*.&sub=Ingredients and steps, right on the match."
   "04-cookin-4|type=app&shot=recipe&title=Scaled to *your crew*.&sub=Tap %2B for servings, tick things off, share the list."
   "04-cookin-5|type=cta&title=Swipe right on *dinner in*"
+
+  "05-launch|type=app&shot=launch-splash&title=What's for *dinner?*&sub=Open ForkIt and swipe on your first recipe."
 )
 
 mkdir -p out

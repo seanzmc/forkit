@@ -21,8 +21,7 @@ Swipe on recipes or nearby restaurants. Invite friends to the deck you're using.
 
 **Full description** [1811 / 4000]
 
-Play's metadata policy frowns on all-caps text, so this is the App Store
-text with sentence-case headings.
+The Google Play description uses sentence-case headings.
 
 ```
 Can't agree on where to eat or what to cook? Open ForkIt and swipe on a recipe. See something you'd make tonight? Swipe right. Swipe left to pass, or tap Undo to bring the last card back. You can browse on your own and invite someone when you're ready.
@@ -84,5 +83,5 @@ An optional tour points out the controls on your swipe screen. Try a swipe and w
 - **Release notes** for the testing track (500 chars each language):
 
   ```
-  ForkIt now opens on a recipe. Try the optional practice tour, undo a swipe, switch to Dine Out, and invite a friend after voting. Join by link or code and test a match with another person.
+  Open ForkIt to see the new crossed-forks splash. With sound on, like one card and pass on another to hear the two swipe sounds. Invite a friend and like the same recipe or restaurant to hear the dinner bell and see confetti when you match.
   ```
