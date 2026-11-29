@@ -30,11 +30,11 @@ Leave the launch splash out of the store galleries. Apple guideline 2.3.3 says s
 
 | Gallery | Native image size | Views |
 | --- | --- | --- |
-| [iPhone large](screenshots/iphone-1320x2868/) | 1320 × 2868 | Recipes, Dine Out, Friends, group match, tutorial |
-| [iPhone medium](screenshots/iphone-1206x2622/) | 1206 × 2622 | Same five views |
-| [iPhone Duo](screenshots/iphone-duo/) | 1398 × 2034 (cover display) | Same five views |
+| [iPhone large](screenshots/iphone-1320x2868/) | 1320 × 2868 | Recipes, Dine Out, Friends, group match, restaurant match actions, tutorial |
+| [iPhone medium](screenshots/iphone-1206x2622/) | 1206 × 2622 | Same six views |
+| [iPhone Duo](screenshots/iphone-duo/) | 1398 × 2034 (cover display) | Same six views |
 | [Google Play phone](screenshots/play/) | 1080 × 1920 | Recipes, ingredients, Your likes, Dine Out, Friends, group match, tutorial |
 
-For retakes, use sample places in Dine Out. For Friends and the match, use a local Cook In room with two members who like the same recipe. Dismiss system permission prompts before capture. Render the Play feature graphic again when the swipe or match image changes.
+For retakes, use sample places in Dine Out. A sample match shows a notice instead of the restaurant actions, so the restaurant match actions view (`05-head-out-or-order-in.png`) opens `/match` directly with the made-up Bella Napoli dish plus a placeholder `placeId`, `phone` and `website`. That needs a local simulator build whose `app/+native-intent.tsx` passes `forkit://match?dish=…` links through instead of sending them home; don't commit that change. For Friends and the match, use a local Cook In room with two members who like the same recipe. Dismiss system permission prompts before capture. Render the Play feature graphic again when the swipe or match image changes.
 
 The launch screen still appears outside the stores: on the website ([gallery preview](qa/launch-splash-gallery.jpg)), in the [Duo documentation screenshot](../docs/screenshots/launch-splash.webp) and on the [social slide](../social/posts/out/05-launch.png). To retake it, cold-launch the app and capture the hold after the crossed forks and wordmark have faded in.
