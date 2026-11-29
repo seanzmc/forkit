@@ -19,7 +19,7 @@ ForkIt: Swipe to Decide
 Swipe on recipes or nearby restaurants. Invite friends to the deck you're using.
 ```
 
-**Full description** [1811 / 4000]
+**Full description** [1870 / 4000]
 
 Play's metadata policy frowns on all-caps text, so this is the App Store
 text with sentence-case headings.
@@ -37,7 +37,7 @@ Invite when you're ready
 Open Friends to send a link or share a six-character room code. Your friend gets the same deck, and the likes and passes you've already made count. You can join as Guest or add a name. See how far everyone has swiped while each person's votes stay private.
 
 When it's a match
-At least two people and more than half the group must agree. For Cook In, that's the same recipe. For Dine Out, you can like the pad thai and your friend can like the curry at the same restaurant. If everyone finishes without a match, deal another round. Turn on notifications after you vote in a shared room to hear when the group decides.
+At least two people and more than half the group must agree. For Cook In, that's the same recipe. For Dine Out, you can like the pad thai and your friend can like the curry at the same restaurant. A dinner bell and a burst of confetti celebrate your pick. If everyone finishes without a match, deal another round. Turn on notifications after you vote in a shared room to hear when the group decides.
 
 An optional tour points out the controls on your swipe screen. Try a swipe and watch the card edge turn green for a like or red for a pass. Close it with the X at any time, or replay it from Friends under How it works.
 ```
@@ -84,5 +84,5 @@ An optional tour points out the controls on your swipe screen. Try a swipe and w
 - **Release notes** for the testing track (500 chars each language):
 
   ```
-  ForkIt now opens on a recipe. Try the optional practice tour, undo a swipe, switch to Dine Out, and invite a friend after voting. Join by link or code and test a match with another person.
+  Open ForkIt to see the new crossed-forks splash. With sound on, like one card and pass on another to hear the two swipe sounds. Invite a friend and like the same recipe or restaurant to hear the dinner bell and see confetti when you match.
   ```
