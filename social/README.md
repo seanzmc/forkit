@@ -6,12 +6,18 @@ and how each post gets made. Ready-to-post launch content is in
 renders every carousel slide to `posts/out/` with headless Chrome, and
 `posts/shots/` holds the app screenshots the slides show.
 
+**What's scheduled:** [schedule-2026-12.md](schedule-2026-12.md) is the
+current two weeks (30 Nov – 13 Dec 2026: reels, carousels, single images and
+daily Stories, with captions and Meta Business Suite steps), and
+[ads.md](ads.md) is the paid test plus free channels beyond our own feed.
+
 ## The account
 
 **Platforms, in order:** TikTok and Instagram (Reels + carousels) first, since
 that's where "we can't decide what to eat" humor already lives. Cross-post
-the same vertical videos to YouTube Shorts. Skip X and Facebook until there's
-an audience asking for them.
+the same vertical videos to YouTube Shorts. Every Instagram post also goes to
+the Facebook Page, since Meta Business Suite schedules both in one step and
+Meta ads need the Page anyway. Skip X until there's an audience asking for it.
 
 **Handle:** same on every platform. In order of preference, take the first
 one free everywhere:
@@ -153,6 +159,32 @@ Every video is the same three parts:
   without a character, or with ForkIt-only characters if we ever want a
   recurring cast.
 
+### Real app footage without a phone
+
+`social/record.mjs` records the web build of the app through Chrome's
+DevTools screencast at iPhone size (402 × 874 pt, 3x), with WebSocket bots as
+the other people in the room, so every swipe and match in the footage really
+happened on a real server. Start the server with no Places key
+(`PORT=5055 npm run server:dev`, so Dine Out is sample restaurants) and the
+web build (`EXPO_PUBLIC_DOMAIN=localhost:5055 npx expo start --web --port 8081`),
+then `node social/record.mjs <cookin|dineout|couple|lunch|recipes>`. It writes
+`posts/rec/<scenario>.mp4`; `recipes` writes stills. Scenarios are short
+scripts at the bottom of the file (create a room, join bots, swipe, have bots
+like a card). The web build has no status bar, so pad stills at the top
+before putting them in a phone frame (see `posts/shots/recipe-*.jpg`).
+
+`social/reels.mjs` turns those recordings into finished 1080 × 1920 reels:
+the recording in a phone bezel (`posts/reel.html`), captions that change on
+cue, the app's own swipe sounds and dinner bell at the right moments, an
+optional generated hook clip in front and an end card. The group chat reel's
+thread lives in `posts/chat.html` (made-up names, generic chat look).
+`node social/reels.mjs [name-prefix]` rebuilds into `posts/reels/`.
+
+`posts/slide.html` also draws typographic cards (`type=text`), the
+majority-rule dots (`type=rule`), a 3 × 3 bingo card (`type=bingo`), Story-size
+(`h=1920`) and square (`h=1080`) versions; `social/render.sh <prefix>`
+renders only the slides whose names start with the prefix.
+
 ### App screenshots for slides
 
 `posts/shots/` holds iPhone 18 Pro Simulator captures (1206 × 2622, JPEG).
@@ -199,7 +231,10 @@ Then run `social/render.sh` from the repo root.
 17:00–19:00 (dinner decision time) local. Reply to every comment in the first
 hour.
 
-### First two weeks
+### First two weeks (launch)
+
+The schedule after this one is [schedule-2026-12.md](schedule-2026-12.md).
+
 
 | Day | Pillar | Post |
 |---|---|---|

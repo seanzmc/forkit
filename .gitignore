@@ -53,3 +53,4 @@ google-services.json
 
 # Play service-account key for eas submit (see CLAUDE.md)
 play-service-account.json
+social/posts/reels/.build/

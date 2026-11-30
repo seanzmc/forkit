@@ -1,0 +1,91 @@
+<!doctype html>
+<!--
+  One layer of a 1080 x 1920 reel, chosen by the query string. social/reels.sh
+  renders each layer to a PNG with headless Chrome (transparent background)
+  and ffmpeg stacks them over the real screen recordings:
+    ?layer=bg                                  dark backdrop with orange glow
+    ?layer=phone&title=...&sub=...             headline + phone bezel; the screen
+                                               area is transparent so the recording
+                                               (600 x 1304 at 240,476, corners masked
+                                               to radius 60 by reels.sh) shows through
+    ?layer=phone&nobezel=1&...                 headline only (zoomed recordings)
+    ?layer=over&title=...&sub=...&pos=top|bottom  headline over full-bleed footage
+    ?layer=list&img=img/menus.jpg&title=...&items=a|b|c&n=2&tick=...
+                                               struck-through list on a photo
+    ?layer=cta&title=...                       end card
+  *word* turns that word orange. Write + as %2B. Needs node_modules (Poppins).
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: Poppins; font-weight: 700; src: url(../../node_modules/@expo-google-fonts/poppins/700Bold/Poppins_700Bold.ttf); }
+  @font-face { font-family: Poppins; font-weight: 500; src: url(../../node_modules/@expo-google-fonts/poppins/500Medium/Poppins_500Medium.ttf); }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: transparent; }
+  body { position: relative; font-family: Poppins, sans-serif; color: #fff; }
+  em { font-style: normal; color: #FF6B35; }
+  .bg { position: absolute; inset: 0; background: radial-gradient(800px 900px at 540px 1250px, rgba(255, 107, 53, 0.32), transparent 70%), #0F0F0F; }
+  .tag { position: absolute; left: 60px; top: 70px; display: flex; align-items: center; gap: 14px; }
+  .tag img { width: 56px; height: 56px; border-radius: 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); }
+  .tag span { font-size: 30px; font-weight: 700; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6); }
+  h1 { font-size: 72px; line-height: 1.08; font-weight: 700; letter-spacing: -1.5px; text-shadow: 0 4px 24px rgba(0, 0, 0, 0.55); }
+  p { margin-top: 14px; font-size: 36px; line-height: 1.35; font-weight: 500; color: #D0D0D0; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.6); }
+
+  .phone .copy { position: absolute; left: 60px; right: 60px; top: 160px; height: 290px; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+  .phone .bezel { position: absolute; left: 228px; top: 464px; width: 624px; height: 1328px; border: 12px solid #242424; border-radius: 72px; box-shadow: 0 0 0 2px #333, 0 30px 80px rgba(0, 0, 0, 0.6); }
+
+  .over .shade { position: absolute; inset: 0; }
+  .over.top .shade { background: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), transparent 38%); }
+  .over.bottom .shade { background: linear-gradient(to top, rgba(0, 0, 0, 0.78), transparent 42%); }
+  .over .copy { position: absolute; left: 60px; right: 60px; text-align: center; }
+  .over.top .copy { top: 190px; }
+  .over.bottom .copy { bottom: 380px; }
+
+  .list .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .list .dim { position: absolute; inset: 0; background: rgba(10, 10, 10, 0.62); }
+  .list .copy { position: absolute; left: 70px; right: 70px; top: 200px; }
+  .list ul { list-style: none; padding: 0; margin-top: 50px; }
+  .list li { font-size: 54px; font-weight: 700; line-height: 1.7; color: #EDEDED; }
+  .list li s { text-decoration-thickness: 6px; text-decoration-color: #FF6B35; }
+  .list li .x { color: #FF6B35; margin-left: 18px; }
+  .list .tick { margin-top: 60px; font-size: 56px; font-weight: 700; }
+
+  .cta { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+         background: radial-gradient(700px 600px at 540px 860px, rgba(255, 107, 53, 0.32), transparent 70%), #0F0F0F; }
+  .cta .logo { width: 300px; height: 300px; border-radius: 70px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); }
+  .cta .name { margin-top: 56px; font-size: 110px; font-weight: 700; letter-spacing: -2px; }
+  .cta h1 { margin-top: 10px; font-size: 60px; color: #FF6B35; }
+  .cta p { margin-top: 70px; font-size: 40px; color: #B8B8B8; line-height: 1.5; }
+</style>
+</head>
+<body>
+<script>
+  const q = new URLSearchParams(location.search);
+  const layer = q.get("layer");
+  const esc = (s) => (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const fmt = (s) => esc(s).replace(/\*([^*]+)\*/g, "<em>$1</em>");
+  const tag = '<div class="tag"><img src="../../assets/images/icon.png"><span>ForkIt</span></div>';
+  const copy = () => `<div class="copy"><h1>${fmt(q.get("title"))}</h1>${q.get("sub") ? `<p>${fmt(q.get("sub"))}</p>` : ""}</div>`;
+  document.body.className = layer + " " + (q.get("pos") || "top");
+  if (layer === "bg") {
+    document.body.innerHTML = '<div class="bg"></div>';
+  } else if (layer === "phone") {
+    document.body.innerHTML = `${tag}${copy()}${q.get("nobezel") ? "" : '<div class="bezel"></div>'}`;
+  } else if (layer === "over") {
+    document.body.innerHTML = `<div class="shade"></div>${tag}${copy()}`;
+  } else if (layer === "list") {
+    const items = (q.get("items") || "").split("|");
+    const n = Number(q.get("n") || items.length);
+    document.body.innerHTML = `<img class="photo" src="${esc(q.get("img"))}"><div class="dim"></div>${tag}
+      <div class="copy"><h1>${fmt(q.get("title"))}</h1><ul>${items.slice(0, n).map((i) => `<li><s>${esc(i)}</s><span class="x">✕</span></li>`).join("")}</ul>
+      ${q.get("tick") ? `<div class="tick">${fmt(q.get("tick"))}</div>` : ""}</div>`;
+  } else {
+    document.body.className = "cta";
+    document.body.innerHTML = `<img class="logo" src="../../assets/images/icon.png"><div class="name">ForkIt</div>
+      <h1>${fmt(q.get("title") || "Swipe right on dinner")}</h1>
+      <p>${fmt(q.get("sub") || "Free on iPhone · Android beta|link in bio").replace(/\|/g, "<br>")}</p>`;
+  }
+</script>
+</body>
+</html>

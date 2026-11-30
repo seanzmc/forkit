@@ -5,7 +5,13 @@
     ?type=hook&img=img/couple.jpg&title=...&sub=...    generated scene + headline
     ?type=app&shot=dine-out&title=...&sub=...          real app screenshot
     ?type=app&shot=match-dinner&low=1&...              same, phone set lower
-    ?type=cta&title=...                                 logo + where to get it
+    ?type=cta&title=...&foot=...                        logo + where to get it
+    ?type=text&emoji=🙅&kicker=...&title=...&sub=...&fix=...   typographic card
+    ?type=rule&votes=2/3&title=...&sub=...              majority-rule dots
+    ?type=bingo&title=...&sub=...&cells=a|b|...(9)      3 x 3 bingo card
+  Add &noswipe=1 to a hook to drop its "swipe →" (single-image posts), and
+  &h=1920 (story) or &h=1080 (square) for other heights; render.sh's third
+  field sets the matching window size.
   Shots are shots/<name>.jpg, iPhone captures (see social/README.md). The phone
   sits just under the headline and runs off the bottom edge; low=1 sets it
   lower, which keeps a sample match's "Sample restaurants" notice off the
@@ -19,7 +25,7 @@
   @font-face { font-family: Poppins; font-weight: 500; src: url(../../node_modules/@expo-google-fonts/poppins/500Medium/Poppins_500Medium.ttf); }
 
   * { box-sizing: border-box; margin: 0; }
-  html, body { width: 1080px; height: 1350px; overflow: hidden; }
+  html, body { width: 1080px; height: var(--h, 1350px); overflow: hidden; }
   body { position: relative; font-family: Poppins, sans-serif; color: #fff; background: #0F0F0F; }
   em { font-style: normal; color: #FF6B35; }
 
@@ -54,6 +60,30 @@
   .cta .logo { width: 260px; height: 260px; border-radius: 60px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); }
   .cta .name { margin-top: 48px; font-size: 96px; font-weight: 700; letter-spacing: -2px; }
   .cta h1 { margin-top: 12px; font-size: 52px; font-weight: 700; color: #FF6B35; }
+  /* text */
+  .text, .rule, .bingo { background: radial-gradient(700px 600px at 540px 1100px, rgba(255, 107, 53, 0.26), transparent 70%), #0F0F0F; }
+  .text .copy { position: absolute; left: 80px; right: 80px; top: 50%; transform: translateY(-46%); }
+  .text .emoji { font-size: 150px; line-height: 1; }
+  .text .kicker { margin-top: 40px; font-size: 30px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; color: #FF6B35; }
+  .text h1 { margin-top: 14px; font-size: 76px; line-height: 1.08; font-weight: 700; letter-spacing: -1.5px; }
+  .text p { margin-top: 26px; font-size: 38px; line-height: 1.4; font-weight: 500; color: #C4C4C4; }
+  .text .fix { margin-top: 48px; display: inline-block; padding: 20px 30px; border-radius: 26px; background: rgba(255, 107, 53, 0.14); border: 2px solid rgba(255, 107, 53, 0.5); font-size: 32px; line-height: 1.35; font-weight: 500; }
+  .text .fix b { color: #FF6B35; }
+  /* rule */
+  .rule .copy { position: absolute; left: 80px; right: 80px; top: 200px; }
+  .rule .big { font-size: 190px; font-weight: 700; letter-spacing: -6px; line-height: 1; }
+  .rule h1 { margin-top: 20px; font-size: 66px; line-height: 1.1; font-weight: 700; letter-spacing: -1px; }
+  .rule p { margin-top: 22px; font-size: 36px; line-height: 1.4; font-weight: 500; color: #C4C4C4; }
+  .rule .dots { position: absolute; left: 80px; right: 80px; bottom: 150px; display: flex; flex-wrap: wrap; gap: 28px; }
+  .rule .dot { width: 150px; height: 150px; border-radius: 50%; display: grid; place-items: center; font-size: 76px; background: #262626; border: 4px solid #333; }
+  .rule .dot.y { background: #FF6B35; border-color: #FF8A5C; box-shadow: 0 10px 40px rgba(255, 107, 53, 0.45); }
+  /* bingo */
+  .bingo .copy { position: absolute; left: 64px; right: 64px; top: 150px; text-align: center; }
+  .bingo h1 { font-size: 80px; font-weight: 700; letter-spacing: -1.5px; }
+  .bingo p { margin-top: 6px; font-size: 34px; font-weight: 500; color: #C4C4C4; }
+  .bingo .grid { position: absolute; left: 64px; right: 64px; top: 410px; bottom: 90px; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: 18px; }
+  .bingo .cell { border-radius: 28px; background: #1E1E1E; border: 3px solid #2E2E2E; display: grid; place-items: center; text-align: center; padding: 22px; font-size: 33px; line-height: 1.25; font-weight: 700; }
+  .bingo .cell.free { background: #FF6B35; border-color: #FF8A5C; color: #fff; }
   .cta p { margin-top: 64px; font-size: 34px; font-weight: 500; color: #B8B8B8; line-height: 1.5; }
 </style>
 </head>
@@ -65,11 +95,12 @@
   // *word* in a title turns that word orange.
   const fmt = (s) => esc(s).replace(/\*([^*]+)\*/g, "<em>$1</em>");
   const tag = '<div class="tag"><img src="../../assets/images/icon.png"><span>ForkIt</span></div>';
+  if (q.get("h")) document.documentElement.style.setProperty("--h", q.get("h") + "px");
   document.body.className = type + (q.get("low") ? " low" : "");
   if (type === "hook") {
     document.body.innerHTML = `<img class="bg" src="${esc(q.get("img"))}"><div class="shade"></div>${tag}
       <div class="copy"><h1>${fmt(q.get("title"))}</h1>${q.get("sub") ? `<p>${fmt(q.get("sub"))}</p>` : ""}</div>
-      <div class="swipe">swipe →</div>`;
+      ${q.get("noswipe") ? "" : '<div class="swipe">swipe →</div>'}`;
   } else if (type === "app") {
     document.body.innerHTML = `${tag}<div class="copy"><h1>${fmt(q.get("title"))}</h1>${q.get("sub") ? `<p>${fmt(q.get("sub"))}</p>` : ""}</div>
       <div class="phone"><img src="shots/${esc(q.get("shot"))}.jpg"></div>`;
@@ -79,10 +110,23 @@
       const copy = document.querySelector(".copy").getBoundingClientRect().bottom;
       document.querySelector(".phone").style.top = Math.max(copy + 48, q.get("low") ? 450 : 0) + "px";
     });
+  } else if (type === "text") {
+    document.body.innerHTML = `${tag}<div class="copy">${q.get("emoji") ? `<div class="emoji">${esc(q.get("emoji"))}</div>` : ""}
+      ${q.get("kicker") ? `<div class="kicker">${esc(q.get("kicker"))}</div>` : ""}<h1>${fmt(q.get("title"))}</h1>
+      ${q.get("sub") ? `<p>${fmt(q.get("sub"))}</p>` : ""}${q.get("fix") ? `<div class="fix"><b>ForkIt fix:</b> ${fmt(q.get("fix"))}</div>` : ""}</div>`;
+  } else if (type === "rule") {
+    const [yes, of] = (q.get("votes") || "2/3").split("/").map(Number);
+    const dots = Array.from({ length: of }, (_, i) => `<div class="dot ${i < yes ? "y" : ""}">${i < yes ? "♥" : "✕"}</div>`).join("");
+    document.body.innerHTML = `${tag}<div class="copy"><div class="big">${yes} <em>of</em> ${of}</div><h1>${fmt(q.get("title"))}</h1>
+      ${q.get("sub") ? `<p>${fmt(q.get("sub"))}</p>` : ""}</div><div class="dots">${dots}</div>`;
+  } else if (type === "bingo") {
+    const cells = (q.get("cells") || "").split("|");
+    document.body.innerHTML = `<div class="copy"><h1>${fmt(q.get("title"))}</h1><p>${fmt(q.get("sub"))}</p></div>
+      <div class="grid">${cells.map((c, i) => `<div class="cell ${i === 4 ? "free" : ""}"><span>${fmt(c)}</span></div>`).join("")}</div>`;
   } else {
     document.body.innerHTML = `<img class="logo" src="../../assets/images/icon.png"><div class="name">ForkIt</div>
       <h1>${fmt(q.get("title") || "Swipe right on dinner")}</h1>
-      <p>Free on iPhone &amp; Android<br>link in bio</p>`;
+      <p>${q.get("foot") ? fmt(q.get("foot")).replace(/\|/g, "<br>") : "Free on iPhone &amp; Android<br>link in bio"}</p>`;
   }
 </script>
 </body>

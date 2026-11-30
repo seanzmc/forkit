@@ -1,0 +1,88 @@
+<!doctype html>
+<!--
+  A made-up group chat, 1080 x 1920, for the "group chat at 6pm" reel.
+  ?n=5 shows the first 5 entries of THREAD; &typing=Name adds a typing bubble.
+  social/reels.sh renders one frame per message and strings them together.
+  Generic chat UI on purpose (no real messaging app's look), made-up names,
+  no phone numbers. The invite room code is made up too.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: Poppins; font-weight: 700; src: url(../../node_modules/@expo-google-fonts/poppins/700Bold/Poppins_700Bold.ttf); }
+  @font-face { font-family: Poppins; font-weight: 500; src: url(../../node_modules/@expo-google-fonts/poppins/500Medium/Poppins_500Medium.ttf); }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; }
+  body { font-family: Poppins, sans-serif; background: #121212; color: #fff; display: flex; flex-direction: column; }
+  header { padding: 120px 60px 34px; background: #1B1B1B; border-bottom: 2px solid #262626; display: flex; align-items: center; gap: 26px; }
+  .avs { display: flex; }
+  .av { width: 74px; height: 74px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 32px; border: 4px solid #1B1B1B; margin-left: -18px; }
+  .avs .av:first-child { margin-left: 0; }
+  header h2 { font-size: 40px; font-weight: 700; }
+  header small { display: block; font-size: 26px; color: #8A8A8A; font-weight: 500; }
+  main { flex: 1; padding: 30px 50px 60px; display: flex; flex-direction: column; justify-content: flex-end; gap: 16px; overflow: hidden; }
+  .row { display: flex; gap: 18px; align-items: flex-end; }
+  .row.me { flex-direction: row-reverse; }
+  .row .av { width: 60px; height: 60px; font-size: 26px; border: none; margin: 0; flex: none; }
+  .row.me .av { display: none; }
+  .b { max-width: 720px; padding: 22px 32px; border-radius: 40px; font-size: 40px; font-weight: 500; line-height: 1.3; background: #2A2A2A; }
+  .row.me .b { background: #3B6FE0; }
+  .who { font-size: 24px; color: #8A8A8A; margin: 6px 0 0 96px; }
+  .time { text-align: center; font-size: 26px; color: #7A7A7A; margin: 26px 0 10px; }
+  .card { width: 640px; border-radius: 36px; overflow: hidden; background: #2A2A2A; }
+  .row.me .card { background: #2F4F98; }
+  .card .top { height: 250px; display: grid; place-items: center; background: radial-gradient(260px 200px at 50% 60%, rgba(255, 107, 53, 0.45), transparent 70%), #0F0F0F; }
+  .card .top img { width: 150px; height: 150px; border-radius: 36px; }
+  .card .t { padding: 22px 30px 26px; }
+  .card b { display: block; font-size: 36px; }
+  .card span { font-size: 26px; color: #C9C9C9; }
+  .typing { display: flex; gap: 10px; padding: 30px 34px; }
+  .typing i { width: 16px; height: 16px; border-radius: 50%; background: #9A9A9A; display: block; }
+  .typing i:nth-child(2) { opacity: .7; } .typing i:nth-child(3) { opacity: .45; }
+  footer { padding: 30px 50px 90px; background: #1B1B1B; }
+  footer div { height: 88px; border-radius: 44px; background: #262626; color: #6E6E6E; font-size: 34px; padding: 22px 36px; }
+</style>
+</head>
+<body>
+<script>
+  const PEOPLE = { Jess: "#E76F51", Marco: "#2A9D8F", Dani: "#8E7DBE", Theo: "#E9C46A" };
+  const ME = "Jess";
+  // [who, text] | ["time", label] | [who, {card: true}]
+  const THREAD = [
+    ["time", "Friday 4:12 PM"],
+    ["Jess", "where are we eating tonight"],
+    ["Marco", "i'm down for whatever"],
+    ["Dani", "same lol"],
+    ["Theo", "anything but sushi"],
+    ["Jess", "ok so… where"],
+    ["Marco", "idk you pick"],
+    ["Dani", "🙃"],
+    ["time", "6:47 PM"],
+    ["Theo", "guys it's almost 7"],
+    ["Jess", { card: true }],
+    ["Jess", "everyone swipe. majority wins. no vetoes"],
+    ["Marco", "swiping"],
+    ["Dani", "wait this is fun"],
+    ["Theo", "IT'S A MATCH?? ok that was fast"],
+  ];
+  const q = new URLSearchParams(location.search);
+  const n = Number(q.get("n") || THREAD.length);
+  const typing = q.get("typing");
+  const av = (name, cls = "av") => `<div class="${cls}" style="background:${PEOPLE[name]}">${name[0]}</div>`;
+  let prev = null;
+  const rows = THREAD.slice(0, n).map(([who, msg]) => {
+    if (who === "time") { prev = null; return `<div class="time">${msg}</div>`; }
+    const label = who !== ME && who !== prev ? `<div class="who">${who}</div>` : "";
+    prev = who;
+    const body = typeof msg === "string" ? `<div class="b">${msg}</div>`
+      : `<div class="card"><div class="top"><img src="../../assets/images/icon.png"></div><div class="t"><b>Join my ForkIt room</b><span>Swipe right on dinner · room K7Q2MX</span></div></div>`;
+    return `${label}<div class="row ${who === ME ? "me" : ""}">${av(who)}${body}</div>`;
+  });
+  if (typing) rows.push(`<div class="row">${av(typing)}<div class="b typing"><i></i><i></i><i></i></div></div>`);
+  document.body.innerHTML = `<header><div class="avs">${Object.keys(PEOPLE).map((p) => av(p)).join("")}</div>
+    <div><h2>friday plans 🍕</h2><small>Jess, Marco, Dani, Theo</small></div></header>
+    <main>${rows.join("")}</main><footer><div>Message</div></footer>`;
+</script>
+</body>
+</html>
