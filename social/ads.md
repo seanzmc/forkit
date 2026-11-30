@@ -27,15 +27,18 @@ then a list of free channels beyond our own feed.
 |---|---|
 | Campaign objective | Traffic |
 | Campaign name | `forkit-traffic-dec-test` |
-| Budget | Ad set budget, **$10/day** for 7 days (≈ $70) |
+| Budget | Ad set budget, **$10/day**, Wed 2 Dec 12:00 AM – Tue 8 Dec 11:59 PM ET (≈ $70 plus tax; Meta may spend up to 75% over on a single day, never more than 7 × $10 for the week) |
 | Conversion location | Website (the App Store link is a website to Meta) |
 | Performance goal | Maximize number of link clicks |
 | Website URL | the tracked App Store link from [Measure downloads](#measure-downloads), or `https://apps.apple.com/us/app/forkit-swipe-to-decide/id6819387031` |
 | Location | United States (narrow to your metro first if you'd rather test locally) |
-| Age | 21–44 |
-| Audience | Advantage+ audience, with suggestions: interests *Restaurants*, *Food and drink*, *Cooking*, *Dating*, *Food delivery* |
-| Placements | Advantage+ placements, devices **iOS only** |
+| Age | 18–65+ (narrower ranges shut out older group organizers and cost more per click) |
+| Audience | Advantage+ audience, with suggested interests *Restaurants*, *Cooking* |
+| Placements | Manual: Facebook, Instagram and Threads (no Audience Network); devices **mobile, iOS only** |
 | Call to action | Download |
+| Creative enhancements | All Advantage+ and essential enhancements **off** (no AI touch-ups, generated media, music or video effects), so every ad shows the real app as recorded |
+| Ad set name | `ios-us-18plus` |
+| Ad names | `A-how-it-works-reel`, `B-couples-4x5`, `C-office-1x1`, `D-group-9x16` |
 | Special ad categories | none |
 
 After 7 days, turn off any ad whose cost per link click is more than twice
