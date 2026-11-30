@@ -30,7 +30,7 @@ Commons images under CC licenses, credited on each card.
 
 **Age rating:** see [review-and-privacy.md](review-and-privacy.md#age-rating).
 
-## Version 1.0.3
+## Version 1.0.4
 
 **Promotional text** [131 / 170] — editable any time without a new build.
 
@@ -93,10 +93,10 @@ https://forkit.seanzmc.com/privacy
 2026 <legal name of the Apple developer account holder>
 ```
 
-**What's New** [190 / 4000]
+**What's New** [261 / 4000]
 
 ```
-Dinner's decided! When your group picks a recipe or restaurant, a dinner bell rings and confetti flies. Likes and passes now have their own sounds, and ForkIt opens with a new splash screen.
+Want to swipe quietly? Tap the speaker at the top of the swipe screen to mute or unmute ForkIt's sounds, the dinner bell included. ForkIt remembers your choice. Not sure what to do with a card? Leave it alone for a few seconds and it leans each way to show you.
 ```
 
 ## TestFlight (external testing)
@@ -110,7 +110,8 @@ Swipe on recipes or nearby restaurants and invite a friend to your deck. Listen 
 **What to Test**
 
 ```
-• Close ForkIt completely and reopen it. The crossed forks and “Swipe right on dinner” should fade in, then give way to your first card. Try again with Reduce Motion on.
+• Tap the speaker at the top of the swipe screen. “Sounds Muted” should appear and the icon should change. Swipe both ways and hear nothing. Close ForkIt completely and reopen it, then check it's still muted. Tap again for “Sounds On”.
+• Leave the top card alone for about 7 seconds. It should lean right, then left, once more after another 15 seconds, then stop until the next card. With Reduce Motion on, it should stay still.
 • With sound on, like one card and pass on the next. Listen for a different sound in each direction. Try the on-screen buttons too.
 • Browse Cook In alone. Open a recipe, adjust servings and share the shopping list.
 • Like a card before inviting. Open Friends, share the link, and join on a second device. Like the same card there. With both apps open and sound on, listen for one dinner bell per device and look for confetti. With Reduce Motion on, the match should appear without confetti.
