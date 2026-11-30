@@ -2,8 +2,8 @@ import { useRef } from "react";
 import { Platform } from "react-native";
 import { usePanGesture } from "react-native-gesture-handler";
 import {
-  cancelAnimation, clamp, useAnimatedReaction, useAnimatedStyle, useDerivedValue,
-  useReducedMotion, useSharedValue, withSpring, type SharedValue,
+  cancelAnimation, clamp, Easing, useAnimatedReaction, useAnimatedStyle, useDerivedValue,
+  useReducedMotion, useSharedValue, withDelay, withSequence, withSpring, withTiming, type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import type { SwipeVote } from "@/lib/swipe-review";
@@ -18,6 +18,11 @@ const VERTICAL_TRAVEL = 0.4;
 const MAX_TILT = 16;
 const VOTE_FRACTION = 0.3;
 const NATIVE_VELOCITY = Platform.OS !== "web";
+// The idle nudge leans the card far enough to tilt it and half-show the
+// YUMMY then NOPE stamp, well short of a vote.
+const NUDGE_FRACTION = 0.14;
+const NUDGE_OUT = { duration: 320, easing: Easing.out(Easing.quad) };
+const NUDGE_BACK = { duration: 260, easing: Easing.inOut(Easing.quad) };
 
 function sampleVelocity(reported: number, delta: number, dt: number, previous: number) {
   "worklet";
@@ -37,6 +42,8 @@ export function useDishCardMotion(
   reveal: SharedValue<number>,
   vote: (direction: SwipeVote) => boolean,
   finish: () => void,
+  // Any touch on the card, so the screen can restart its idle timer.
+  grabbed?: () => void,
 ) {
   const x = useSharedValue(0);
   const y = useSharedValue(0);
@@ -107,6 +114,7 @@ export function useDishCardMotion(
       grab.set({ x: x.get(), y: y.get(), fingerX: finger.absoluteX, fingerY: finger.absoluteY });
       lastMove.set({ time: performance.now(), x: finger.absoluteX, y: finger.absoluteY, vx: 0, vy: 0 });
       lift.set(withSpring(1, LIFT_SPRING));
+      if (grabbed) scheduleOnRN(grabbed);
     },
     onUpdate: event => {
       "worklet";
@@ -184,5 +192,21 @@ export function useDishCardMotion(
     recorded.current = vote(direction);
     if (recorded.current) scheduleOnUI(throwCard, direction, 0, 0);
   }
-  return { pan, cardStyle, likeStyle, passStyle, outlineStyle, swipe };
+  function nudgeCard() {
+    "worklet";
+    if (!isTop || !width || exitEdge.get() || grab.get() || Math.abs(x.get()) > 1) return;
+    const lean = width * NUDGE_FRACTION;
+    x.set(withSequence(
+      withTiming(lean, NUDGE_OUT),
+      withDelay(140, withTiming(0, NUDGE_BACK)),
+      withTiming(-lean, NUDGE_OUT),
+      withDelay(140, withTiming(0, NUDGE_BACK)),
+    ));
+    lift.set(withSequence(withTiming(1, { duration: 200 }), withDelay(1000, withTiming(0, { duration: 250 }))));
+  }
+  // Leans the idle card right, then left, to show that it swipes both ways.
+  function nudge() {
+    if (isTop && width && !reduceMotion && !recorded.current) scheduleOnUI(nudgeCard);
+  }
+  return { pan, cardStyle, likeStyle, passStyle, outlineStyle, swipe, nudge };
 }

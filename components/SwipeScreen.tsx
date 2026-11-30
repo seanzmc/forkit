@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { router, useIsFocused } from "expo-router";
 import { SafeAreaView, useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
-import { useSharedValue } from "react-native-reanimated";
+import Animated, { FadeIn, FadeOut, useSharedValue } from "react-native-reanimated";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
@@ -20,7 +20,7 @@ import { dineRequest, preferredDineSettings, rememberDineSettings, type DineSett
 import { mealForTime, shuffleDishes, shuffleRecipes, type Dish, type SessionMode } from "@/lib/food-data";
 import { getMemberId } from "@/lib/member-id";
 import { getMatchPushRegistration } from "@/lib/push";
-import { playCue, ringForMatch } from "@/lib/sounds";
+import { playCue, ringForMatch, setSoundsMuted, useSoundsMuted } from "@/lib/sounds";
 import { apiRequest } from "@/lib/query-client";
 import { shareSessionCode } from "@/lib/share-session";
 import { rememberSwipes, type OwnVotes, type ReviewedSwipe, type SwipeVote } from "@/lib/swipe-review";
@@ -53,6 +53,11 @@ function rememberTourDismissal() {
   tourDismissed = true;
   void AsyncStorage.setItem(TOUR_KEY, "1").catch(() => {});
 }
+
+// A card left alone this long leans right then left, for anyone who skipped
+// the tour. A second nudge comes after a longer wait, then it stops until
+// the next card or the next touch.
+const NUDGE_DELAYS = [7000, 15000];
 
 const INITIAL_SETTINGS: DineSettings = { meal: "dinner", deck: "places", radius: 8047 };
 function cookDeck(): DeckState {
@@ -113,6 +118,9 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const savedName = useRef("");
   const [showHint, setShowHint] = useState(true);
   const [loadingRound, setLoadingRound] = useState(false);
+  const muted = useSoundsMuted();
+  const [soundToast, setSoundToast] = useState<{ id: number; muted: boolean } | null>(null);
+  const [touched, setTouched] = useState(0);
   const insets = useSafeAreaInsets();
   const { height } = useSafeAreaFrame();
   const compact = height - insets.top - insets.bottom < 620;
@@ -498,6 +506,26 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const front = outgoing?.dishes ?? top;
   const behind = outgoing ? top : remaining[1];
   const cardKeyPrefix = (tour ? "practice-" : "") + (deck.mode === "dine-out" ? `${deck.code}-${deck.round}-` : `cook-${deck.round}-`);
+  const topKey = top ? cardKeyPrefix + top[0].id : "";
+  const nudgeable = focused && !tour && !panel && !busy && canVote && !outgoing && !!topKey;
+  useEffect(() => {
+    if (!nudgeable) return;
+    let nudges = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = () => {
+      timer = setTimeout(() => {
+        if (AppState.currentState === "active") card.current?.nudge();
+        if (++nudges < NUDGE_DELAYS.length) wait();
+      }, NUDGE_DELAYS[nudges]);
+    };
+    wait();
+    return () => clearTimeout(timer);
+  }, [nudgeable, topKey, deck.dishIndex, touched]);
+  useEffect(() => {
+    if (!soundToast) return;
+    const timer = setTimeout(() => setSoundToast(null), 1600);
+    return () => clearTimeout(timer);
+  }, [soundToast]);
   function vote(direction: SwipeVote, item: Dish) {
     const current = tour?.deck ?? latest.current;
     if (
@@ -539,6 +567,13 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       saveVotes(restored);
       if (current.code) room.send({ type: "undo", dishId: last.dish.id, round: current.round });
     }
+    void Haptics.selectionAsync();
+  }
+  function toggleSounds() {
+    const next = !muted;
+    setSoundsMuted(next);
+    setSoundToast({ id: Date.now(), muted: next });
+    AccessibilityInfo.announceForAccessibility(next ? "Sounds muted" : "Sounds on");
     void Haptics.selectionAsync();
   }
   function newRound() {
@@ -594,6 +629,21 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               </Pressable>
             ))}
           </View>
+          <View style={s.headerEnd}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={muted ? "Unmute sounds" : "Mute sounds"}
+            disabled={!!tour}
+            hitSlop={4}
+            style={({ pressed }) => [s.sound, pressed && s.pressed]}
+            onPress={toggleSounds}
+          >
+            <Ionicons
+              name={muted ? "volume-mute-outline" : "volume-high-outline"}
+              size={21}
+              color={Colors.textSecondary}
+            />
+          </Pressable>
           <Pressable
             ref={tour?.step === "friends" ? target : undefined}
             accessibilityRole="button"
@@ -608,6 +658,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
             <Ionicons name="people-outline" size={19} color={Colors.accent} />
             <Text style={s.link}>{groupLabel}</Text>
           </Pressable>
+          </View>
         </View>
         {!cook && (
           <View pointerEvents={tour ? "none" : "auto"} aria-hidden={!!tour} style={s.context}>
@@ -674,6 +725,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                 showHint={showHint}
                 onSwipe={vote}
                 onSwipeEnd={finished => setOutgoing(current => current?.dishes === finished ? null : current)}
+                onGrab={() => setTouched(n => n + 1)}
                 onViewRecipe={cook ? viewDetails : undefined}
                 recipeDisabled={!!tour}
                 isTop
@@ -728,6 +780,22 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                 </>
               )}
             </View>
+          )}
+          {soundToast && (
+            <Animated.View
+              key={soundToast.id}
+              entering={FadeIn.duration(150)}
+              exiting={FadeOut.duration(250)}
+              pointerEvents="none"
+              style={s.toast}
+            >
+              <Ionicons
+                name={soundToast.muted ? "volume-mute" : "volume-high"}
+                size={16}
+                color={Colors.text}
+              />
+              <Text style={s.toastText}>{soundToast.muted ? "Sounds Muted" : "Sounds On"}</Text>
+            </Animated.View>
           )}
         </View>
         <View style={s.actions}>
@@ -891,6 +959,8 @@ const s = StyleSheet.create({
   activeTab: { backgroundColor: Colors.text },
   tabText: { color: Colors.textSecondary, fontFamily: "Poppins_600SemiBold", fontSize: 14 },
   activeTabText: { color: Colors.background },
+  headerEnd: { flexDirection: "row", alignItems: "center", gap: 2 },
+  sound: { width: 40, minHeight: 44, alignItems: "center", justifyContent: "center" },
   friends: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 },
   link: { color: Colors.accent, fontFamily: "Poppins_600SemiBold", fontSize: 14 },
   hint: { color: Colors.textSecondary, fontSize: 13, fontFamily: "Poppins_400Regular", textAlign: "center" },
@@ -905,6 +975,24 @@ const s = StyleSheet.create({
     gap: 5,
   },
   stack: { flex: 1, position: "relative", minHeight: 0 },
+  toast: {
+    // Mid-photo, clear of the View recipe button and the dish pager.
+    position: "absolute",
+    top: "38%",
+    alignSelf: "center",
+    zIndex: 10,
+    elevation: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 18,
+    backgroundColor: "rgba(15,15,15,0.88)",
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  toastText: { color: Colors.text, fontFamily: "Poppins_600SemiBold", fontSize: 14 },
   empty: { flex: 1, gap: 12, alignItems: "center", justifyContent: "center", padding: 12 },
   title: { color: Colors.text, fontSize: 20, fontFamily: "Poppins_700Bold", textAlign: "center" },
   status: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
