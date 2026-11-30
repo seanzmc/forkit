@@ -18,7 +18,7 @@ import { resolveImageUrl } from "@/lib/query-client";
 
 import { useDishCardMotion } from "./useDishCardMotion";
 
-export type DishCardHandle = { swipe: (direction: SwipeVote) => void };
+export type DishCardHandle = { swipe: (direction: SwipeVote) => void; nudge: () => void };
 
 // A restaurant's dishes, one at a time: tap the right half for the next
 // dish, the left half for the previous one. A swipe votes on the dish
@@ -30,6 +30,7 @@ export function DishCard({
   onIndexChange,
   onSwipe,
   onSwipeEnd,
+  onGrab,
   onViewRecipe,
   recipeDisabled = false,
   isTop,
@@ -44,6 +45,7 @@ export function DishCard({
   onIndexChange?: (index: number) => void;
   onSwipe?: (vote: SwipeVote, dish: Dish) => boolean;
   onSwipeEnd?: (dishes: Dish[]) => void;
+  onGrab?: () => void;
   onViewRecipe?: (dish: Dish) => void;
   recipeDisabled?: boolean;
   isTop: boolean;
@@ -55,12 +57,13 @@ export function DishCard({
   const count = dishes.length;
   const surface = useRef<React.ComponentRef<typeof View>>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const { pan, cardStyle, likeStyle, passStyle, outlineStyle, swipe } = useDishCardMotion(
+  const { pan, cardStyle, likeStyle, passStyle, outlineStyle, swipe, nudge } = useDishCardMotion(
     size.width, size.height, isTop, reveal,
     direction => onSwipe?.(direction, dish) ?? false,
     () => onSwipeEnd?.(dishes),
+    onGrab,
   );
-  useImperativeHandle(ref, () => ({ swipe }), [swipe]);
+  useImperativeHandle(ref, () => ({ swipe, nudge }), [swipe, nudge]);
 
   // A slow pulse so the hint reads as something to act on.
   const hintPulse = useSharedValue(1);
