@@ -97,7 +97,7 @@ const styles = StyleSheet.create({
   empty: {
     fontSize: 13,
     fontFamily: "Poppins_400Regular",
-    color: Colors.textMuted,
+    color: Colors.textSecondary,
   },
   row: {
     paddingLeft: 20,

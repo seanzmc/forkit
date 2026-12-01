@@ -88,7 +88,7 @@ export function RecipeDetails({ dish }: { dish: Dish }) {
                   <Ionicons
                     name={done ? "checkmark-circle" : "ellipse-outline"}
                     size={20}
-                    color={done ? Colors.green : Colors.textMuted}
+                    color={done ? Colors.green : Colors.textSecondary}
                   />
                   <Text style={[styles.ingredientText, done && styles.ingredientDone]}>{ingredientText(item, factor)}</Text>
                 </Pressable>
@@ -227,7 +227,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   ingredientDone: {
-    color: Colors.textMuted,
+    color: Colors.textSecondary,
     textDecorationLine: "line-through",
   },
   shareBtn: {

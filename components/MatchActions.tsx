@@ -116,7 +116,7 @@ function Action({
         { opacity: pressed ? 0.8 : 1 },
       ]}
     >
-      <Ionicons name={icon} size={18} color={primary ? "#fff" : Colors.accent} />
+      <Ionicons name={icon} size={18} color={primary ? Colors.onAccent : Colors.accent} />
       <Text style={[styles.actionText, primary && styles.actionTextPrimary]}>{label}</Text>
     </Pressable>
   );
@@ -159,11 +159,11 @@ const styles = StyleSheet.create({
     color: Colors.text,
   },
   actionTextPrimary: {
-    color: "#fff",
+    color: Colors.onAccent,
   },
   hint: {
     fontSize: 12,
     fontFamily: "Poppins_400Regular",
-    color: Colors.textMuted,
+    color: Colors.textSecondary,
   },
 });
