@@ -1,0 +1,13 @@
+# ForkIt media
+
+On Sean’s Mac, open `../ForkIt Media/index.html` for the visual library. The [app and website asset map](<../ForkIt Media/project-assets.html>) opens the actual files used by each consumer. The [file inventory](<../ForkIt Media/project-assets.csv>) includes original locations and checksums.
+
+| Work | Source |
+| --- | --- |
+| App icons, native splash and audio | [Expo artwork](assets/images/) and [sound cues](assets/sounds/) ship in the app. `app.json` configures the native assets and `components/LaunchSplash.tsx` selects the animated or reduced-motion image. |
+| Website and invite pages | [Express templates](server/templates/) load the [website images](server/public/home/) at `/home-media/` and the icon and favicon at `/assets/images/`. |
+| Tester guides | [Guide sources](docs/) embed `icon.svg` and `splash-icon.svg` via `npm run guide:build`. The [Duo launch image](docs/screenshots/launch-splash.webp) is a separate documentation capture. |
+| Apple and Google Play | [Listing sources and upload instructions](store/README.md), [device screenshots](store/screenshots/) and [Play feature graphic](store/graphics/feature-graphic.html) stay together for release review. |
+| Editable brand, social and campaign media | In the adjacent library, use [VectorCraft](<../ForkIt Media/brand/logo-kit/>), [AniCraft](<../ForkIt Media/brand/source/>), [FigCraft end cards](<../ForkIt Media/brand/end-cards/>), the [TikTok kit](<../ForkIt Media/organic/tiktok/README.md>) and the [December calendar](<../ForkIt Media/organic/2026-12/calendar.md>). |
+
+The app and server build from this repository alone. In the private library, the app, website and store submission shortcuts open this checkout. Store preview artwork and social exports have their own output folders. For new captures, use the current swipe UI, keep a real device image for each store size, and render the website and marketing versions from those captures.
