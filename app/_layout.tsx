@@ -57,8 +57,7 @@ export default function RootLayout() {
     Poppins_700Bold,
   });
 
-  // The native splash stays up until LaunchSplash, an identical copy that
-  // animates, is on screen; it then plays for about a second over the app.
+  // LaunchSplash takes over the native background while the first route mounts.
   const [splashDone, setSplashDone] = useState(false);
 
   if (!fontsLoaded) return null;

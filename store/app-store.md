@@ -93,10 +93,10 @@ https://forkit.seanzmc.com/privacy
 2026 <legal name of the Apple developer account holder>
 ```
 
-**What's New** [261 / 4000]
+**What's New** [363 / 4000]
 
 ```
-Want to swipe quietly? Tap the speaker at the top of the swipe screen to mute or unmute ForkIt's sounds, the dinner bell included. ForkIt remembers your choice. Not sure what to do with a card? Leave it alone for a few seconds and it leans each way to show you.
+ForkIt now opens with a quick animation: the crossed forks fly off and come back together as a heart. Want to swipe quietly? Tap the speaker at the top of the swipe screen to mute or unmute ForkIt's sounds, the dinner bell included. ForkIt remembers your choice. Not sure what to do with a card? Leave it alone for a few seconds and it leans each way to show you.
 ```
 
 ## TestFlight (external testing)
@@ -110,6 +110,7 @@ Swipe on recipes or nearby restaurants and invite a friend to your deck. Listen 
 **What to Test**
 
 ```
+• Close ForkIt completely and reopen it. The crossed forks should fly off, then come back together as a heart that stays until the app appears. With Reduce Motion on, you should see only the crossed forks for a moment.
 • Tap the speaker at the top of the swipe screen. “Sounds Muted” should appear and the icon should change. Swipe both ways and hear nothing. Close ForkIt completely and reopen it, then check it's still muted. Tap again for “Sounds On”.
 • Leave the top card alone for about 7 seconds. It should lean right, then left, once more after another 15 seconds, then stop until the next card. With Reduce Motion on, it should stay still.
 • With sound on, like one card and pass on the next. Listen for a different sound in each direction. Try the on-screen buttons too.
