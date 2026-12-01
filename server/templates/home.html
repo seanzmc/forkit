@@ -1,214 +1,105 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>APP_NAME_PLACEHOLDER | Swipe right on dinner</title>
-    <meta name="description" content="Pick a restaurant or recipe together. Start a ForkIt room, invite your group, and swipe privately until dinner is decided. Free on iPhone." />
-    <meta name="theme-color" content="#151815" />
-    <meta property="og:title" content="APP_NAME_PLACEHOLDER | Swipe right on dinner" />
-    <meta property="og:description" content="A room for your friends, a deck of dishes, and a dinner decision you can make together." />
-    <meta property="og:image" content="BASE_URL_PLACEHOLDER/home-media/dinner-table.webp" />
-    <meta name="apple-itunes-app" content="app-id=6819387031" />
-    <link rel="icon" type="image/png" href="/assets/images/favicon.png" />
-    <style>
-      :root {
-        color-scheme: dark;
-        --ink: #151815;
-        --paper: #faf7ef;
-        --muted: #c3c6b9;
-        --orange: #ff8957;
-        --line: #3b4038;
-        --gutter: clamp(1.2rem, 5vw, 4.5rem);
-      }
-      * { box-sizing: border-box; }
-      body { margin: 0; font: 1rem/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--ink); color: var(--paper); }
-      img { display: block; max-width: 100%; }
-      a { color: inherit; text-underline-offset: .22em; }
-      a:focus-visible { outline: 3px solid var(--orange); outline-offset: 5px; }
-      a:hover { text-decoration: underline; }
-      h1, h2, h3, p, figure { margin: 0; }
-      h1, h2, h3 { line-height: 1.08; text-wrap: balance; }
-      .wrap { max-width: 84rem; margin-inline: auto; padding-inline: var(--gutter); }
-      .topbar { border-bottom: 1px solid var(--line); }
-      .nav { min-height: 4.5rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-      .brand { display: inline-flex; align-items: center; gap: .55rem; font-weight: 750; font-size: 1.4rem; letter-spacing: -.055em; text-decoration: none; }
-      .brand img { width: 2rem; height: 2rem; border-radius: .5rem; }
-      nav { display: flex; flex-wrap: wrap; gap: clamp(1rem, 3vw, 2.5rem); }
-      nav a { font-size: .94rem; font-weight: 600; text-decoration: none; }
-      .hero { position: relative; isolation: isolate; overflow: hidden; background: #121713; }
-      .hero picture { position: absolute; inset: 0 0 0 38%; z-index: -2; }
-      .hero picture img { width: 100%; height: 100%; object-fit: cover; object-position: center; }
-      .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, #121713 36%, rgb(18 23 19 / 90%) 42%, transparent 67%); }
-      .intro { padding-block: clamp(4rem, 7vw, 6.6rem); }
-      h1 { font-size: clamp(3.7rem, 7.1vw, 7rem); line-height: .95; font-weight: 750; letter-spacing: -.065em; }
-      h1 em { color: var(--orange); font-family: Georgia, "Times New Roman", serif; font-weight: 500; }
-      .intro p { max-width: min(32rem, 45%); margin-block: 1.5rem 1.7rem; font-size: clamp(1.05rem, 1.5vw, 1.26rem); color: #e2e3d8; }
-      .stores { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.15rem; }
-      .store-badge { display: inline-block; border-radius: .5rem; }
-      .store-badge img { height: 3rem; width: auto; }
-      .store-status, .play-link { font-size: .91rem; color: var(--muted); }
-      .play-link { font-weight: 650; }
-      .gallery { background: var(--paper); color: #19221d; padding-block: clamp(3rem, 6vw, 5.6rem); }
-      h2 { font-size: clamp(2.25rem, 4.4vw, 4.1rem); letter-spacing: -.055em; }
-      .gallery h2 { margin-bottom: 2rem; }
-      .screens { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(1rem, 2.5vw, 2rem); }
-      .screen { display: grid; grid-template-rows: auto 1fr; align-content: start; }
-      .stage { display: grid; place-items: center; padding: clamp(1.15rem, 2.15vw, 2.1rem) .8rem; border-radius: 1.45rem; }
-      .stage { cursor: zoom-in; }
-      .stage.splash { background: #f0e2d4; }
-      .stage.room { background: #e6ebd9; }
-      .stage.swipe { background: #ffdfc9; }
-      .stage.match { background: #dee8e7; }
-      .phone { width: min(68%, 13.4rem); height: auto; aspect-ratio: 510 / 1109; border: 3px solid #222420; border-radius: 1.35rem; box-shadow: 0 .6rem 1.2rem rgb(24 30 21 / 17%); }
-      figcaption { padding-top: 1.15rem; }
-      h3 { font-size: clamp(1.35rem, 2vw, 1.75rem); letter-spacing: -.04em; }
-      .gallery p { margin-top: .55rem; color: #425047; }
-      .details { display: grid; grid-template-columns: 1.12fr .88fr; align-items: center; gap: clamp(2rem, 7vw, 6.5rem); padding-block: clamp(3rem, 7vw, 6.3rem); }
-      .details h2 { margin-bottom: .7rem; }
-      .mode { padding-block: 1.35rem; border-bottom: 1px solid var(--line); }
-      .mode:last-child { border-bottom: 0; }
-      .mode h3 { color: var(--orange); margin-bottom: .55rem; }
-      .mode p { max-width: 37rem; color: #d1d5c9; }
-      .mode-stage { background: #27352d; border-radius: 1.65rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(.8rem, 2vw, 1.5rem); padding: clamp(1.25rem, 2.5vw, 1.75rem); }
-      .mode-stage a { display: grid; place-items: center; border-radius: 1.35rem; cursor: zoom-in; }
-      .mode-stage .phone { width: min(100%, 13.5rem); }
-      .after { background: var(--paper); color: #19221d; }
-      .after-grid { display: grid; grid-template-columns: .82fr 1.18fr; align-items: center; gap: clamp(2rem, 7vw, 6.5rem); padding-block: clamp(3rem, 7vw, 6.3rem); }
-      .after-shot figcaption { padding-top: .8rem; font-size: .88rem; color: #5b675f; text-align: center; }
-      .match-stage { display: grid; place-items: center; padding: clamp(1.25rem, 2.5vw, 1.75rem); border-radius: 1.65rem; background: #ffdfc9; cursor: zoom-in; }
-      .match-stage .phone { width: min(70%, 14rem); }
-      .after-intro { max-width: 37rem; margin-top: .9rem; font-size: clamp(1.05rem, 1.4vw, 1.2rem); color: #33403a; }
-      .match-actions { list-style: none; margin: 1.4rem 0 0; padding: 0; }
-      .match-actions li { padding-block: 1rem; border-bottom: 1px solid #d9d6c8; }
-      .match-actions li:last-child { border-bottom: 0; }
-      .match-actions h3 { font-size: clamp(1.15rem, 1.6vw, 1.4rem); color: #a83e17; }
-      .match-actions p { max-width: 37rem; margin-top: .3rem; color: #425047; }
-      .footer { border-top: 1px solid var(--line); padding-block: 1.5rem; }
-      .footer .wrap { display: flex; justify-content: space-between; align-items: center; gap: 1rem 2rem; flex-wrap: wrap; }
-      .footer p, .footer a { font-size: .92rem; color: var(--muted); }
-      .footer-links { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; }
-      @media (max-width: 48rem) {
-        .hero picture { inset-inline-start: 28%; }
-        .hero::after { background: linear-gradient(90deg, #121713 20%, rgb(18 23 19 / 88%) 42%, transparent 84%); }
-        .intro p { max-width: min(26rem, 54%); }
-        .screens { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
-        .stage { padding: 1.1rem .5rem; }
-        .phone { width: 82%; }
-      }
-      @media (max-width: 38rem) {
-        .nav { min-height: 3.85rem; }
-        nav { gap: 1rem; }
-        nav a { font-size: .875rem; }
-        nav .nav-wide { display: none; }
-        .hero { display: flex; flex-direction: column; }
-        .intro { width: 100%; padding-block: 2.6rem 1.6rem; }
-        .intro p { max-width: 30rem; margin-block: 1.15rem; }
-        .hero picture { position: relative; inset: auto; order: 1; aspect-ratio: 2.05; z-index: 0; }
-        .hero::after { display: none; }
-        .screens { grid-template-columns: 1fr; gap: 1.25rem; }
-        .screen { grid-template: auto / minmax(7.25rem, .88fr) minmax(0, 1fr); align-items: center; gap: 1.15rem; }
-        .stage { padding: .8rem .5rem; border-radius: 1rem; }
-        .phone { width: 82%; border-width: 2px; border-radius: .85rem; }
-        figcaption { padding: 0; }
-        .gallery h2 { margin-bottom: 1.5rem; }
-        .details { grid-template-columns: 1fr; gap: 1.25rem; }
-        .mode-stage { padding: 1rem; border-radius: 1.1rem; }
-        .mode-stage .phone { width: min(100%, 11rem); border-width: 2px; border-radius: .85rem; }
-        .after-grid { grid-template-columns: 1fr; gap: 1.5rem; }
-        .after-shot { order: 1; }
-        .match-stage { padding: 1.1rem; border-radius: 1.1rem; }
-        .match-stage .phone { width: min(56%, 12rem); }
-      }
-      @media (max-width: 22rem) {
-        .nav { flex-wrap: wrap; padding-block: .55rem; gap: .25rem .8rem; }
-        nav { gap: .75rem; }
-        .screen { grid-template-columns: minmax(6.4rem, .78fr) 1fr; gap: .8rem; }
-      }
-    </style>
-  </head>
-  <body>
-    <header class="topbar">
-      <div class="wrap nav">
-        <a href="/" class="brand"><img src="/assets/images/icon.svg" width="32" height="32" alt="" />APP_NAME_PLACEHOLDER</a>
-        <nav aria-label="Main navigation">
-          <a href="#how-it-works">How it works</a>
-          <a href="#dinner-options">Dinner options</a>
-          <a class="nav-wide" href="#after-you-match">After you match</a>
-        </nav>
-      </div>
-    </header>
-    <main>
-      <section class="hero" aria-labelledby="hero-title">
-        <picture>
-          <source media="(max-width: 38rem)" srcset="/home-media/dinner-table-small.webp" />
-          <img src="/home-media/dinner-table.webp" width="1440" height="960" alt="Two forks sharing a plate of spaghetti with tomato and basil." fetchpriority="high" />
-        </picture>
-        <div class="wrap intro">
-          <h1 id="hero-title">What’s for<br /><em>dinner?</em></h1>
-          <p>Put it to a vote. With APP_NAME_PLACEHOLDER, your group can swipe on dishes to pick a nearby restaurant or find a recipe to cook together. Free on iPhone.</p>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>APP_NAME_PLACEHOLDER | Swipe right on dinner</title>
+  <meta name="description" content="Try ForkIt’s swipe deck. Pick recipes to cook or places to eat, invite your friends, and find a dinner you agree on.">
+  <meta name="theme-color" content="#171412">
+  <meta property="og:title" content="APP_NAME_PLACEHOLDER | Swipe right on dinner">
+  <meta property="og:description" content="A recipe or a restaurant? Try a swipe and find your dinner match.">
+  <meta property="og:image" content="BASE_URL_PLACEHOLDER/home-media/r7.webp">
+  <meta name="apple-itunes-app" content="app-id=6819387031">
+  <link rel="icon" href="/assets/images/favicon.png">
+  <link rel="stylesheet" href="/home-media/home.css?v=1">
+  <script defer src="/home-media/home.js?v=1"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/></symbol>
+    <symbol id="i-pass" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="m9 3-5 5 5 5M4 8h9a7 7 0 1 1-6.3 10"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 4 13 8-13 8z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></symbol>
+    <symbol id="i-muted" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm14 1 5 5m0-5-5 5"/></symbol>
+  </svg>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" aria-label="ForkIt home" href="#main"><img src="/assets/images/icon.png" width="38" height="38" alt="">Fork<span>It</span></a>
+      <nav aria-label="Main navigation"><a href="#swipe-demo">Swipe demo</a><a href="#how-it-works">Inside the app</a></nav>
+      <a class="nav-cta" href="#get-forkit">Get ForkIt <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap hero-grid">
+        <div class="intro">
+          <a class="preview-link" data-preview href="/home-media/app-preview.mp4"><span class="play-disc"><svg class="icon"><use href="#i-play"/></svg></span> Watch the app <span class="duration">15s</span></a>
+          <h1 id="hero-title">Swipe right <br>on <em>dinner.</em></h1>
+          <p class="lead">Find a recipe to cook or a spot to eat. Everyone swipes on their own phone. When your tastes line up, dinner is decided.</p>
           <div class="stores">STORE_BUTTONS_PLACEHOLDER</div>
         </div>
-      </section>
-      <section class="gallery" id="how-it-works" aria-labelledby="how-title">
-        <div class="wrap">
-          <h2 id="how-title">How APP_NAME_PLACEHOLDER works</h2>
-          <div class="screens">
-            <figure class="screen">
-              <a class="stage splash" href="/home-media/launch-splash.webp" aria-label="Enlarge the launch screen screenshot"><img class="phone" src="/home-media/launch-splash.webp" width="510" height="1109" alt="ForkIt’s crossed forks above the words “Swipe right on dinner.”" loading="lazy" /></a>
-              <figcaption><h3>Open ForkIt</h3><p>The crossed forks fade into your first recipe. Start swiping, or tap Dine Out for nearby restaurants.</p></figcaption>
-            </figure>
-            <figure class="screen">
-              <a class="stage swipe" href="/home-media/swipe-recipes.webp" aria-label="Enlarge the recipe swiping screenshot"><img class="phone" src="/home-media/swipe-recipes.webp" width="510" height="1109" alt="A chicken fajitas recipe card with View recipe, Pass, Undo, and Like buttons, and Cook In, Dine Out, and Friends at the top." loading="lazy" /></a>
-              <figcaption><h3>Swipe on dishes</h3><p>Right for something you’d eat, left to pass, each with its own sound. Your votes stay private, and Undo brings back the last card.</p></figcaption>
-            </figure>
-            <figure class="screen">
-              <a class="stage room" href="/home-media/friends.webp" aria-label="Enlarge the Friends screenshot"><img class="phone" src="/home-media/friends.webp" width="510" height="1109" alt="The Friends panel with a room code, a Share invite button, an optional name, and how far each member has swiped." loading="lazy" /></a>
-              <figcaption><h3>Invite your table</h3><p>Open Friends to send a link or share a six-character room code. Everyone joins on their own phone as Guest or with a name, and the swipes you’ve made already count.</p></figcaption>
-            </figure>
-            <figure class="screen">
-              <a class="stage match" href="/home-media/recipe-match.webp" aria-label="Enlarge the recipe match screenshot"><img class="phone" src="/home-media/recipe-match.webp" width="510" height="1109" alt="A group recipe match for homemade ramen with a See the recipe button." loading="lazy" /></a>
-              <figcaption><h3>Meet your match</h3><p>When at least two people and more than half the room like the same recipe or restaurant, a dinner bell rings and confetti flies. No match? Deal another round.</p></figcaption>
-            </figure>
+        <div class="demo" id="swipe-demo" aria-label="Interactive two-person swipe demo">
+          <div class="orbit orbit-one" aria-hidden="true"></div><div class="orbit orbit-two" aria-hidden="true"></div>
+          <div class="demo-inner">
+            <div class="demo-tools requires-js">
+              <div class="switcher" role="group" aria-label="Demo deck"><button type="button" data-mode="cook-in" aria-pressed="true">Cook In</button><button type="button" data-mode="dine-out" aria-pressed="false">Dine Out</button></div>
+              <button type="button" class="sound icon-button" aria-label="Demo sound" aria-pressed="false" title="Turn demo sound on"><svg class="icon"><use href="#i-muted"/></svg></button>
+            </div>
+            <div class="deck">
+              <div class="back-card back-far" aria-hidden="true"></div>
+              <div class="back-card back-near" aria-hidden="true"></div>
+              <article class="dish-card" id="dish" aria-label="Dish card">
+                <img class="dish-photo" src="/home-media/r7.webp" width="760" height="510" alt="" fetchpriority="high" draggable="false">
+                <div class="shade"></div>
+                <div class="card-header"><span class="card-tag">Cook In</span><button class="card-recipe requires-js" type="button">View recipe ↗</button><span class="counter">01 / 03</span></div>
+                <span class="stamp" aria-hidden="true"></span>
+                <div class="card-info"><span class="dish-meta">Italian · 30 min</span><h2 class="dish-name">Homemade Margherita Pizza</h2><p class="dish-detail">Hand-stretched dough, San Marzano sauce, fresh mozzarella, basil, olive oil</p></div>
+              </article>
+              <div class="result" hidden><div class="result-art"></div><div class="result-copy"><span class="result-label"></span><h2></h2><p></p><button class="matched-recipe" type="button" hidden>See the recipe ↗</button><button class="restart" type="button">Try another round <svg class="icon"><use href="#i-undo"/></svg></button></div></div>
+              <div class="confetti" aria-hidden="true"></div>
+            </div>
+            <div class="vote-row requires-js" role="group" aria-label="Vote on this dish">
+              <button type="button" class="vote pass" data-vote="pass"><svg class="icon"><use href="#i-pass"/></svg>Pass</button>
+              <button type="button" class="undo icon-button" title="Undo last vote" aria-label="Undo last vote" disabled><svg class="icon"><use href="#i-undo"/></svg></button>
+              <button type="button" class="vote like" data-vote="like"><svg class="icon"><use href="#i-heart"/></svg>Like</button>
+            </div>
           </div>
+          <div class="demo-note">Two-person demo <span>·</span> Alex has already voted</div>
+          <span class="drag-hint requires-js" aria-hidden="true">Try a swipe! <span>⤵</span></span>
+          <p class="sr-only" id="vote-status" role="status"></p>
         </div>
-      </section>
-      <section class="wrap details" id="dinner-options" aria-labelledby="options-title">
-        <div>
-          <h2 id="options-title">Going out or<br />cooking in?</h2>
-          <div class="mode"><h3>Dine Out</h3><p>Choose breakfast, lunch, or dinner and how far you want to look. Browse by place or by dish, and tap the sides of a restaurant card to see more of its dishes. You can like the pad thai while a friend picks the curry and still match on the same restaurant.</p></div>
-          <div class="mode"><h3>Cook In</h3><p>Swipe on recipes from home, and tap View recipe to read the steps before you decide. Once you match, adjust the servings, check off the ingredients you already have, and share the shopping list.</p></div>
-        </div>
-        <div class="mode-stage">
-          <a href="/home-media/dine-out.webp" aria-label="Enlarge the Dine Out screenshot"><img class="phone" src="/home-media/dine-out.webp" width="510" height="1109" alt="A Dine Out card for a salmon sashimi platter at a sample Japanese restaurant, set to lunch within 5 miles." loading="lazy" /></a>
-          <a href="/home-media/recipe.webp" aria-label="Enlarge the shopping list screenshot"><img class="phone" src="/home-media/recipe.webp" width="510" height="1109" alt="The recipe screen with adjustable servings, an ingredient checklist, a shareable shopping list, and cooking steps." loading="lazy" /></a>
-        </div>
-      </section>
-      <section class="after" id="after-you-match" aria-labelledby="after-title">
-        <div class="wrap after-grid">
-          <figure class="after-shot">
-            <a class="match-stage" href="/home-media/match-actions.webp" aria-label="Enlarge the restaurant match screenshot"><img class="phone" src="/home-media/match-actions.webp" width="510" height="1109" alt="A restaurant match for a truffle margherita with Directions, Order delivery, Google Maps, Call, and Website buttons." loading="lazy" /></a>
-            <figcaption>Shown with a sample restaurant.</figcaption>
-          </figure>
-          <div>
-            <h2 id="after-title">After you match</h2>
-            <p class="after-intro">Match on a real restaurant and APP_NAME_PLACEHOLDER helps you get there, or gets dinner to you.</p>
-            <ul class="match-actions">
-              <li><h3>Directions</h3><p>Open the route in Google Maps.</p></li>
-              <li><h3>Order delivery</h3><p>Search DoorDash or Uber Eats for the restaurant and order from it there.</p></li>
-              <li><h3>Menu and reservations</h3><p>Open the restaurant’s Google Maps page for its menu and reservations, where it offers them.</p></li>
-              <li><h3>Call or visit the website</h3><p>When the restaurant lists a phone number or website, they’re one tap away.</p></li>
-              <li><h3>Cooking in?</h3><p>A Cook In match opens the recipe and your shopping list.</p></li>
-            </ul>
-          </div>
-        </div>
-      </section>
-    </main>
-    <footer class="footer">
-      <div class="wrap">
-        <p>&copy; YEAR_PLACEHOLDER APP_NAME_PLACEHOLDER</p>
-        <div class="footer-links"><a href="mailto:CONTACT_EMAIL_PLACEHOLDER">Contact support</a><a href="/privacy">Privacy policy</a><a href="/terms">Terms of use</a></div>
       </div>
-    </footer>
-  </body>
+    </section>
+    <section class="tour" id="how-it-works" aria-labelledby="tour-title">
+      <div class="wrap">
+        <div class="tour-heading"><h2 id="tour-title">Inside <em>ForkIt.</em></h2><p>From your first swipe to your group’s pick.</p></div>
+        <div class="tour-grid">
+          <div class="chapters">
+            <details open data-images="cook,practice"><summary>Cook In <span aria-hidden="true"></span></summary><div><p>Open straight into a deck of 20 recipes. Swipe right for something you’d eat, left to pass, or tap Undo to bring a card back. View recipe shows what goes into dinner before you vote.</p><a href="/home-media/build18-cook.webp">View Cook In screen ↗</a></div></details>
+            <details data-images="places,outcome"><summary>Dine Out <span aria-hidden="true"></span></summary><div><p>Pick a meal and search radius, then browse by place or by dish. Tap the side of a restaurant card to flip through its dishes. Likes on different dishes at the same place can still make a match.</p><a href="/home-media/build18-places.webp">View Dine Out screen ↗</a></div></details>
+            <details data-images="group,cook"><summary>Invite friends <span aria-hidden="true"></span></summary><div><p>Open Friends to share an invite link or a six-character room code. The votes you’ve already made count. Everyone sees their own likes and passes.</p><a href="/home-media/build18-group.webp">View Friends screen ↗</a></div></details>
+            <details data-images="match,outcome"><summary>Meet your match <span aria-hidden="true"></span></summary><div><p>When at least two people and more than half the room agree, the dinner bell rings and confetti flies. Cook In lets you adjust servings and share a shopping list. Dine Out opens directions, delivery, and restaurant details. No match? Deal another round.</p><a href="/home-media/build18-match.webp">View match screen ↗</a></div></details>
+          </div>
+          <div class="screen-stage">
+            <a class="phone-shot rear" href="/home-media/build18-practice.webp"><img src="/home-media/build18-practice.webp" width="620" height="1347" loading="lazy" alt="Enlarge the practice swipe tutorial"></a>
+            <a class="phone-shot front" href="/home-media/build18-cook.webp"><img src="/home-media/build18-cook.webp" width="620" height="1347" loading="lazy" alt="Enlarge a Homemade Ramen card being swiped right"></a>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="get" id="get-forkit" aria-labelledby="get-title"><div class="wrap get-grid">
+      <div class="launch"><img width="260" height="260" src="/assets/images/splash-crossed-forks.webp" alt="ForkIt’s crossed forks"><button class="replay requires-js" type="button"><svg class="icon"><use href="#i-undo"/></svg> Replay launch</button></div>
+      <div><h2 id="get-title">What’s for <em>dinner?</em></h2><p>Invite your table and find out. ForkIt is free on iPhone.</p><div class="stores">STORE_BUTTONS_PLACEHOLDER</div></div>
+    </div></section>
+  </main>
+  <footer><div class="wrap foot"><span>© YEAR_PLACEHOLDER APP_NAME_PLACEHOLDER</span><div><a href="mailto:CONTACT_EMAIL_PLACEHOLDER">Contact support</a><a href="/privacy">Privacy policy</a><a href="/terms">Terms of use</a></div></div></footer>
+  <dialog id="preview" aria-label="ForkIt app preview"><div class="modal-bar"><b>ForkIt in action</b><button type="button" class="icon-button" aria-label="Close preview"><svg class="icon"><use href="#i-pass"/></svg></button></div><video controls playsinline preload="none" aria-label="15-second recording of ForkIt launching, swiping, and matching on a pizza"></video><p>The forks form a heart, the group swipes, and a pizza match rings the dinner bell.</p></dialog>
+  <dialog id="recipe-dialog" aria-labelledby="recipe-title"><div class="modal-bar"><b>Cook In recipe</b><button type="button" class="icon-button" aria-label="Close recipe"><svg class="icon"><use href="#i-pass"/></svg></button></div>
+    <div class="recipe-body"><h2 id="recipe-title"></h2><p class="recipe-meta"></p><h3>Ingredients</h3><div class="ingredients"></div><h3>Method</h3><ol class="steps"></ol></div>
+  </dialog>
+  <script id="demo-data" type="application/json">HOME_DECK_PLACEHOLDER</script>
+</body>
 </html>
