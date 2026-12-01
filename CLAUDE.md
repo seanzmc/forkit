@@ -37,6 +37,12 @@ Store listing text (App Store and Play descriptions, keywords, review notes, pri
 
 All changes go through a PR to `main` (see [CONTRIBUTING.md](CONTRIBUTING.md)). CI has two jobs, `check` (typecheck, lint, server build, smoke test) and `expo-config` (asserts release-critical `app.json` values, including the OTA update settings). Don't push to `main` directly.
 
+Rules for every coding agent (Claude, Codex; [AGENTS.md](AGENTS.md) points Codex here):
+
+- Never switch branches or edit files in the main checkout (`~/Projects/Fork-it`). Work in a worktree or a separate clone. The main checkout must stay on a clean `main`, or the sync agent stops updating it and anything run from it (Metro, the server) serves stale code.
+- `[skip eas]` in a commit or squash-merge subject keeps the EAS workflows from running for that push, so installed apps get no update. Use it only when the change touches no app code (`app/`, `components/`, `lib/`, `constants/`, `assets/`, `shared/`, `app.json`, `app.config.js`, `package.json`). To hold an app release, ask the user instead.
+- Push only to branches you created for the current task, never to another agent's branch.
+
 ## Keeping every part current
 
 Four copies of the code have to follow `main`; each is kept current automatically, and `npm run sync:status` checks all of them (exit 1 if anything is behind).
