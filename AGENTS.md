@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Read [CLAUDE.md](CLAUDE.md) before doing anything in this repository. It is the single source of truth for commands, architecture, environment, deployment and release, for every coding agent, Codex included. Do not add project facts here; put them in CLAUDE.md so the two never drift.
+Read [CLAUDE.md](CLAUDE.md) before doing anything in this repository. Together with the reference docs it links (`docs/architecture.md`, `docs/release.md`, `docs/environment.md`), it is the single source of truth for commands, architecture, environment, deployment and release, for every coding agent, Codex included. Do not add project facts here; put rules in CLAUDE.md and detail in those docs so nothing drifts.
 
 For social posts and calendars, follow [Social content](CLAUDE.md#social-content).
 
