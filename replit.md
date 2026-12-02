@@ -39,7 +39,7 @@ Mode is set on Home screen, sent in POST body when creating session, propagated 
 
 ## Environment Variables
 
-See CLAUDE.md for the full list. Main one:
+See docs/environment.md for the full list. Main one:
 
 - `GOOGLE_PLACES_API_KEY` - Nearby restaurant search (secret); absent means sample restaurants
 
