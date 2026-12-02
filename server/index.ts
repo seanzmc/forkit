@@ -1,5 +1,7 @@
 import express from "express";
 import type { Request, Response, NextFunction } from "express";
+import { DISHES, RECIPES } from "../lib/food-data";
+import { ingredientText, RECIPE_DETAILS } from "../lib/recipes";
 import { registerRoutes } from "./routes";
 import * as fs from "fs";
 import * as path from "path";
@@ -215,10 +217,30 @@ function configureExpoAndLanding(app: express.Application) {
     path.resolve(process.cwd(), "server", "templates", "home.html"),
     "utf-8",
   );
+  // The homepage ships smaller local copies of these six app photos.
+  const featuredIds = ["r7", "r2", "r3", "d2", "d3", "d8"];
+  const featuredDishes = [...RECIPES, ...DISHES]
+    .filter(({ id }) => featuredIds.includes(id))
+    .map(({ id, name, description, cuisine, restaurant, cookTime, servings, mode }) => {
+      const recipe = RECIPE_DETAILS[id];
+      return {
+        id, name, description, cuisine, restaurant, cookTime, servings, mode,
+        recipe: recipe && {
+          ingredients: recipe.ingredients.map(group => ({
+            title: group.title,
+            items: group.items.map(item => ingredientText(item)),
+          })),
+          steps: recipe.steps,
+        },
+      };
+    })
+    .sort((a, b) => featuredIds.indexOf(a.id) - featuredIds.indexOf(b.id));
+  const homeDeck = JSON.stringify(featuredDishes).replace(/</g, "\\u003c");
   const serveHome = (req: Request, res: Response) => {
     const protocol = req.header("x-forwarded-proto") || req.protocol || "https";
     const host = req.header("x-forwarded-host") || req.get("host");
     const html = homeTemplate
+      .replace("HOME_DECK_PLACEHOLDER", () => homeDeck)
       .replace(/STORE_BUTTONS_PLACEHOLDER/g, storeButtons())
       .replace(/BASE_URL_PLACEHOLDER/g, `${protocol}://${host}`)
       .replace(/CONTACT_EMAIL_PLACEHOLDER/g, PRIVACY_CONTACT_EMAIL)
