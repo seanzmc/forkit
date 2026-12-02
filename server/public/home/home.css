@@ -108,9 +108,10 @@ h1 em,.tour-heading em,.get h2 em { font-family: Georgia, "Times New Roman", ser
 .chapters summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 1rem; font: 700 clamp(1.3rem,2vw,1.92rem)/1.18 var(--display); letter-spacing: -.055em; padding: 1rem 0 }
 .chapters summary::-webkit-details-marker { display: none }
 .chapters summary span { width: 1.75rem; height: 1.75rem; display: grid; place-items: center; border: 1px solid #bcab98; border-radius: 50%; flex: none }
-.chapters summary span::before { content: "+"; font: 400 1.25rem/1 var(--body) }
+.chapters summary span::before, .chapters summary span::after { content: ""; grid-area: 1 / 1; width: .625rem; border-top: 2px solid currentColor }
+.chapters summary span::after { transform: rotate(90deg) }
 .chapters details[open] summary span { background: #38251b; color: #fff4e2; border-color: transparent }
-.chapters details[open] summary span::before { content: "−" }
+.chapters details[open] summary span::after { display: none }
 .chapters details p { max-width: 31rem; color: #5c4b3f; line-height: 1.6 }
 .chapters details a { display: inline-block; margin: .7rem 0 1.1rem; color: #91401e; font-size: .82rem; font-weight: 700 }
 .screen-stage { position: relative; height: clamp(22rem,35vw,30rem); isolation: isolate; overflow: hidden; border-radius: 1.4rem; background: radial-gradient(ellipse at 48% 70%,#ffcfa0,#e8ad7e 60%,#c68d65) }
