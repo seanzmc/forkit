@@ -58,6 +58,8 @@ function rememberTourDismissal() {
 // the tour. A second nudge comes after a longer wait, then it stops until
 // the next card or the next touch.
 const NUDGE_DELAYS = [7000, 15000];
+const SOLO_INVITE_SWIPES = 5;
+const INVITE_TIP = "Tap Friends to invite someone to this room.";
 
 const INITIAL_SETTINGS: DineSettings = { meal: "dinner", deck: "places", radius: 8047 };
 function cookDeck(): DeckState {
@@ -121,8 +123,10 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const muted = useSoundsMuted();
   const [soundToast, setSoundToast] = useState<{ id: number; muted: boolean } | null>(null);
   const [touched, setTouched] = useState(0);
+  const soloSwipes = useRef(0);
+  const [inviteTip, setInviteTip] = useState<"unseen" | "visible" | "dismissed">("unseen");
   const insets = useSafeAreaInsets();
-  const { height } = useSafeAreaFrame();
+  const { height, width } = useSafeAreaFrame();
   const compact = height - insets.top - insets.bottom < 620;
   useEffect(() => {
     mounted.current = true;
@@ -309,6 +313,21 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   );
   const connected =
     focused && room.status === "connected" && !!liveDeck.session?.members.some((m) => m.id === userId) && !lost;
+  // Cook In starts locally. For a room with a code, wait for confirmed
+  // membership and count away members too.
+  const solo = !lost && (!liveDeck.code ||
+    (connected && liveDeck.session?.status === "swiping" && liveDeck.session.members.length === 1));
+  const canSuggestInvite = focused && solo && !touring && !panel && !busy && !loadingRound && !waitingForDeck;
+  if (inviteTip === "visible" && !canSuggestInvite) setInviteTip("dismissed");
+  useEffect(() => {
+    soloSwipes.current = 0;
+  }, [liveDeck.code, liveDeck.mode, liveDeck.round, solo]);
+  useEffect(() => {
+    if (inviteTip !== "visible") return;
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(INVITE_TIP);
+    const timer = setTimeout(() => setInviteTip("dismissed"), 8000);
+    return () => clearTimeout(timer);
+  }, [inviteTip]);
   const send = room.send;
   // Only rooms from older apps wait in a lobby (this app's rooms start
   // swiping when created). Hosting one can fall to this device when the old
@@ -361,6 +380,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     }
   }
   function switchDeck(next: DeckState) {
+    if (inviteTip === "visible") setInviteTip("dismissed");
     setOutgoing(null);
     sharePending.current = false;
     setLost(false);
@@ -544,6 +564,12 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     if (tour) {
       advanceTour("undo", next);
     } else {
+      if (inviteTip === "unseen" && canSuggestInvite) {
+        soloSwipes.current += 1;
+        if (soloSwipes.current === SOLO_INVITE_SWIPES) setInviteTip("visible");
+      } else if (inviteTip === "visible") {
+        setInviteTip("dismissed");
+      }
       saveVotes(next);
       if (current.code) room.send({ type: "swipe", dishId: item.id, vote: direction, round: current.round });
     }
@@ -564,6 +590,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     if (tour) {
       advanceTour("mode", restored);
     } else {
+      if (solo && inviteTip === "unseen") soloSwipes.current = Math.max(0, soloSwipes.current - 1);
       saveVotes(restored);
       if (current.code) room.send({ type: "undo", dishId: last.dish.id, round: current.round });
     }
@@ -596,6 +623,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const radiusLabel = Math.round(settings.radius / 1609) + " mi";
   const cook = deck.mode === "cook-in";
   const groupLabel = deck.shared && members.length ? `Friends (${members.length})` : "Friends";
+  const compactGroupHeader = deck.shared && width - insets.left - insets.right < 360;
   const guide = focused && tour && <HowItWorks key={tour.step} step={tour.step} target={target}
     cook={cook} shared={deck.shared} onBack={tour.step !== "swipe" && !outgoing ? backInTour : undefined} onClose={closeTutorial} />;
   const practiceCard = !tour || tour.step === "swipe";
@@ -621,7 +649,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                 accessibilityState={{ selected: mode === deck.mode }}
                 disabled={busy || (!!tour && (tour.step !== "mode" || mode === deck.mode))}
                 onPress={() => selectMode(mode)}
-                style={[s.tab, mode === deck.mode && s.activeTab]}
+                style={[s.tab, compactGroupHeader && s.compactTab, mode === deck.mode && s.activeTab]}
               >
                 <Text style={[s.tabText, mode === deck.mode && s.activeTabText]}>
                   {mode === "cook-in" ? "Cook In" : "Dine Out"}
@@ -644,20 +672,28 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               color={Colors.textSecondary}
             />
           </Pressable>
-          <Pressable
-            ref={tour?.step === "friends" ? target : undefined}
-            accessibilityRole="button"
-            accessibilityLabel={groupLabel}
-            disabled={busy || (!!tour && tour.step !== "friends")}
-            style={s.friends}
-            onPress={() => {
-              if (tour) advanceTour("invite");
-              open("friends");
-            }}
-          >
-            <Ionicons name="people-outline" size={19} color={Colors.accent} />
-            <Text style={s.link}>{groupLabel}</Text>
-          </Pressable>
+          <View>
+            <Pressable
+              ref={tour?.step === "friends" ? target : undefined}
+              accessibilityRole="button"
+              accessibilityLabel={groupLabel}
+              disabled={busy || (!!tour && tour.step !== "friends")}
+              style={s.friends}
+              onPress={() => {
+                if (tour) advanceTour("invite");
+                open("friends");
+              }}
+            >
+              <Ionicons name="people-outline" size={19} color={Colors.accent} />
+              <Text style={s.link}>{groupLabel}</Text>
+            </Pressable>
+            {inviteTip === "visible" && canSuggestInvite && (
+              <View pointerEvents="none" style={s.inviteTipAnchor}>
+                <Text accessibilityLiveRegion="polite" style={s.inviteTip}>{INVITE_TIP}</Text>
+                <View style={s.inviteTipPointer} />
+              </View>
+            )}
+          </View>
           </View>
         </View>
         {!cook && (
@@ -947,7 +983,7 @@ const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Colors.background },
   inner: { flex: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4, gap: 9, overflow: "hidden" },
   compact: { gap: 3, paddingTop: 2 },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4 },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, zIndex: 1 },
   tabs: { flexDirection: "row", backgroundColor: Colors.surface, padding: 3, borderRadius: 15 },
   tab: {
     paddingHorizontal: 12,
@@ -956,12 +992,23 @@ const s = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 12,
   },
+  compactTab: { paddingHorizontal: 6 },
   activeTab: { backgroundColor: Colors.text },
   tabText: { color: Colors.textSecondary, fontFamily: "Poppins_600SemiBold", fontSize: 14 },
   activeTabText: { color: Colors.background },
   headerEnd: { flexDirection: "row", alignItems: "center", gap: 2 },
   sound: { width: 40, minHeight: 44, alignItems: "center", justifyContent: "center" },
   friends: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 },
+  inviteTipAnchor: { position: "absolute", top: "100%", right: 0, left: 0, alignItems: "center", paddingTop: 6 },
+  inviteTip: {
+    alignSelf: "flex-end", width: 210, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9,
+    backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.accent,
+    color: Colors.text, fontFamily: "Poppins_500Medium", fontSize: 14, lineHeight: 20,
+  },
+  inviteTipPointer: {
+    position: "absolute", top: 1, width: 11, height: 11, transform: [{ rotate: "45deg" }],
+    backgroundColor: Colors.surfaceElevated, borderColor: Colors.accent, borderTopWidth: 1, borderLeftWidth: 1,
+  },
   link: { color: Colors.accent, fontFamily: "Poppins_600SemiBold", fontSize: 14 },
   hint: { color: Colors.textSecondary, fontSize: 13, fontFamily: "Poppins_400Regular", textAlign: "center" },
   sample: { color: Colors.accentGold, fontFamily: "Poppins_500Medium", fontSize: 13 },

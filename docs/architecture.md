@@ -40,6 +40,8 @@ The swipe screen keeps personal Cook In and Dine Out decks when switching modes.
 
 **Swipe tutorial**: The first visit to a swipe screen after installing or upgrading guides the user on the actual swipe card, Undo, mode tabs and Friends invitation. Dismissing or finishing writes `seenOnScreenSwipeTourV2`. Friends → How it works replays it. Practice swipes, mode changes and invitations stay local to the tutorial. Outside the tour, a top card left untouched for 7 s leans right then left (`nudge()` in `useDishCardMotion`, half-showing YUMMY and NOPE), once more after another 15 s, then waits for the next card or touch; Reduce Motion skips it.
 
+After five solo votes on the same deck, a small tooltip points to Friends. It appears once per visit to the swipe screen and clears after eight seconds, on the next vote, when a panel opens, or when someone joins. A member marked away still counts as part of the room.
+
 ## Server as Expo host
 
 `server/index.ts` does more than serve `/api`. It inspects the `expo-platform` header on `/` and `/manifest` to serve native manifests out of `static-build/<platform>/manifest.json`, and otherwise renders `server/templates/home.html` (the Expo Go preview, `landing-page.html`, is at `/preview`). `scripts/build.js` produces `static-build/` by booting Metro, downloading the ios/android bundles and manifests from it, then killing it.
