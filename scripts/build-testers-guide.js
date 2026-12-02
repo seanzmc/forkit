@@ -1,7 +1,7 @@
 // Builds the tester guides (docs/testers-guide.html for TestFlight,
 // docs/android-testers-guide.html for the Play closed test) into single
-// self-contained pages. Artifact hosting blocks external images, so the logo
-// and splash SVGs are inlined as data URIs in place of __ICON__ / __SPLASH__.
+// self-contained pages. Artifact hosting blocks external images, so the app icon
+// SVG is inlined as a data URI in place of __ICON__.
 const fs = require("fs");
 const path = require("path");
 
@@ -18,8 +18,7 @@ for (const name of guides) {
   const out = path.join(root, "dist", name);
   const html = fs
     .readFileSync(path.join(root, "docs", name), "utf8")
-    .replaceAll("__ICON__", dataUri("icon.svg"))
-    .replaceAll("__SPLASH__", dataUri("splash-icon.svg"));
+    .replaceAll("__ICON__", dataUri("icon.svg"));
 
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, html);
