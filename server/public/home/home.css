@@ -18,8 +18,8 @@ button:disabled { opacity: .45; cursor: default }
 .icon { pointer-events: none; width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round }
 header { background: #181513; border-bottom: 1px solid var(--line); position: relative; z-index: 2 }
 .nav { min-height: 4.8rem; display: flex; align-items: center; gap: 2.5rem }
-.brand { display: inline-flex; align-items: center; font: 700 1.66rem/1 var(--display); letter-spacing: -.085em; text-decoration: none; margin-right: auto }
-.brand img { border-radius: .65rem; margin-right: .5rem }
+.brand { display: inline-flex; align-items: center; font: 700 1.66rem/1 var(--display); letter-spacing: .01em; text-decoration: none; margin-right: auto }
+.brand img { width: 1.6em; height: 1.6em; border-radius: .38em; margin-right: .32em }
 .brand span { color: var(--accent) }
 nav { display: flex; gap: 2rem }
 nav a,.nav-cta { font-size: .88rem; font-weight: 650; text-decoration: none }
@@ -152,7 +152,6 @@ dialog p { font-size: .8rem; color: var(--muted); padding: .65rem .3rem .1rem }
   .nav nav a:first-child { display: none }
   .nav nav a { font-size: .78rem }
   .brand { font-size: 1.47rem }
-  .brand img { width: 2rem; height: 2rem }
   .nav-cta { padding: .44rem .78rem; font-size: .79rem }
   .hero { background: radial-gradient(ellipse at 64% 70%,#65402a,#29201b 34%,#171412 78%) }
   .hero-grid { grid-template-columns: 1fr; padding-block: 2.15rem 2.4rem; gap: 1.7rem }
