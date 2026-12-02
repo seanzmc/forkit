@@ -43,6 +43,12 @@ Rules for every coding agent (Claude, Codex; [AGENTS.md](AGENTS.md) points Codex
 - `[skip eas]` in a commit or squash-merge subject keeps the EAS workflows from running for that push, so installed apps get no update. Use it only when the change touches no app code (`app/`, `components/`, `lib/`, `constants/`, `assets/`, `shared/`, `app.json`, `app.config.js`, `package.json`). To hold an app release, ask the user instead.
 - Push only to branches you created for the current task, never to another agent's branch.
 
+## Social content
+
+Before planning, creating or reviewing ForkIt social posts, read the **Accounts** table in `~/Projects/ForkIt Media/3 Social Posts/Social Accounts.md` on Sean’s Mac. Cover every active account, including active Pages, unless Sean specifies a narrower set of platforms. If the log is unavailable, use a current list from Sean or flag that full coverage is unverified.
+
+For a calendar, assign a post and format to each account in scope. For a batch of posts, prepare the copy and any media each platform needs. Before marking the batch complete, match each account to its draft or files in the calendar or handoff and flag any account still missing content.
+
 ## Keeping every part current
 
 Four copies of the code have to follow `main`; each is kept current automatically, and `npm run sync:status` checks all of them (exit 1 if anything is behind).
