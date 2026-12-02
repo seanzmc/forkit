@@ -2,6 +2,8 @@
 
 Read [CLAUDE.md](CLAUDE.md) before doing anything in this repository. It is the single source of truth for commands, architecture, environment, deployment and release, for every coding agent, Codex included. Do not add project facts here; put them in CLAUDE.md so the two never drift.
 
+For social posts and calendars, follow [Social content](CLAUDE.md#social-content).
+
 The rules that matter most, repeated from CLAUDE.md:
 
 - **Never work in the main checkout.** Do not switch branches or edit files in `~/Projects/Fork-it`. Create a worktree (`git worktree add ../forkit-<task> -b codex/<task> origin/main`) or a clone, and work there. The main checkout must stay on a clean `main`: a launchd agent fast-forwards it every 15 minutes only when it is, and the user runs Metro and the server from it.
