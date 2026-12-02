@@ -77,7 +77,7 @@ Its settings (builder, build and start commands, healthcheck, restart policy, re
 
 **Replicas must stay 1.** Session state is an in-memory `Map`, so a second replica would split members of one session across servers. Any deploy also drops every live session.
 
-`/api/health` backs the platform healthcheck and reports the deployed `commit`. `/privacy` serves the store-required privacy policy from `server/templates/privacy-policy.html`. `/` serves the public home page (`server/templates/home.html`, the URL for store listings and the Play developer profile) to browsers; the Expo Go QR preview page moved to `/preview`.
+`/api/health` backs the platform healthcheck and reports the deployed `commit`. `/privacy` serves the store-required privacy policy from `server/templates/privacy-policy.html`. `/` serves the public home page (`server/templates/home.html`, the URL for store listings and the Play developer profile) to browsers; the Expo Go QR preview page moved to `/preview`. `/get` (alias `/download`) is the link for social bios and ads: it redirects iPhones to the App Store, Android to `PLAY_STORE_URL` or the closed-test signup form while that is unset, and everything else to `/`.
 
 ## Architecture
 

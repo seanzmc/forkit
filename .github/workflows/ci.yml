@@ -74,6 +74,15 @@ jobs:
             -d '{"mode":"cook-in"}' \
             http://localhost:5055/api/sessions | grep -q '"code"'
           echo "Session creation OK"
+
+          # The social-bio link sends each device to its own store
+          get_redirect() {
+            curl -s -o /dev/null -m 5 -w "%{redirect_url}" -A "$1" http://localhost:5055/get
+          }
+          get_redirect "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Instagram" | grep -q "^https://apps.apple.com/"
+          get_redirect "Mozilla/5.0 (Linux; Android 15; Pixel 9)" | grep -qE "^https://(play.google.com|docs.google.com/forms)/"
+          get_redirect "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" | grep -q "^http://localhost:5055/$"
+          echo "Store redirect OK"
           node scripts/test-swipe-progress.mjs
           npx tsx scripts/test-match-push.ts
 
