@@ -116,6 +116,6 @@ const s = StyleSheet.create({
   },
   primary: { backgroundColor: Colors.accent },
   buttonText: { color: Colors.text, fontFamily: "Poppins_600SemiBold", fontSize: 15, textAlign: "center" },
-  primaryText: { color: "#201008" },
+  primaryText: { color: Colors.onAccent },
   dim: { opacity: 0.55 },
 });

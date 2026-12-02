@@ -155,7 +155,7 @@ export default function MatchScreen() {
                   style={styles.imageGradient}
                 />
                 <View style={styles.heartBadge}>
-                  <Ionicons name="heart" size={20} color="#fff" />
+                  <Ionicons name="heart" size={20} color={Colors.onAccent} />
                 </View>
                 {/* On the photo so it shows on every screen size: the recipe
                     itself starts below the fold. */}
@@ -169,7 +169,7 @@ export default function MatchScreen() {
                     style={({ pressed }) => [styles.recipeBtn, { opacity: pressed ? 0.85 : 1 }]}
                   >
                     <Text style={styles.recipeBtnText}>See the recipe</Text>
-                    <Ionicons name="arrow-down" size={18} color="#fff" />
+                    <Ionicons name="arrow-down" size={18} color={Colors.onAccent} />
                   </Pressable>
                 )}
               </View>
@@ -301,7 +301,7 @@ export default function MatchScreen() {
               end={{ x: 1, y: 0 }}
               style={styles.primaryBtnGradient}
             >
-              <Ionicons name="home" size={20} color="#fff" />
+              <Ionicons name="home" size={20} color={Colors.onAccent} />
               <Text style={styles.primaryBtnText}>Back to Home</Text>
             </LinearGradient>
           </Pressable>
@@ -480,7 +480,7 @@ const styles = StyleSheet.create({
   },
   metaDot: {
     fontSize: 14,
-    color: Colors.textMuted,
+    color: Colors.disabled,
   },
   metaPrice: {
     fontSize: 14,
@@ -514,7 +514,7 @@ const styles = StyleSheet.create({
   recipeBtnText: {
     fontSize: 16,
     fontFamily: "Poppins_600SemiBold",
-    color: "#fff",
+    color: Colors.onAccent,
   },
   priceText: {
     fontSize: 20,
@@ -549,7 +549,7 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     fontSize: 17,
     fontFamily: "Poppins_600SemiBold",
-    color: "#fff",
+    color: Colors.onAccent,
   },
   secondaryBtn: {
     flexDirection: "row",

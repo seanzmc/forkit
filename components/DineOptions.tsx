@@ -30,7 +30,7 @@ function Choices<T extends string | number>({
             style={[styles.option, v === selected && styles.selected]}
             onPress={() => onSelect(v)}
           >
-            <Text style={styles.text}>{label(v)}</Text>
+            <Text style={[styles.text, v === selected && styles.selectedText]}>{label(v)}</Text>
           </Pressable>
         ))}
       </View>
@@ -110,6 +110,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 12,
   },
-  selected: { backgroundColor: Colors.accentDeep },
+  selected: { backgroundColor: Colors.accent },
+  selectedText: { color: Colors.onAccent, fontFamily: "Poppins_600SemiBold" },
   text: { color: Colors.text, fontFamily: "Poppins_500Medium" },
 });

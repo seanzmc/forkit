@@ -17,7 +17,7 @@ const styles = StyleSheet.create({
   text: {
     fontSize: 11,
     fontFamily: "Poppins_400Regular",
-    color: Colors.textMuted,
+    color: Colors.textSecondary,
     textAlign: "center",
   },
 });

@@ -108,7 +108,7 @@ export function DishCard({
         />
       ) : (
         <View style={[styles.cardImage, styles.noPhoto]}>
-          <Ionicons name="restaurant-outline" size={58} color={Colors.textMuted} />
+          <Ionicons name="restaurant-outline" size={58} color={Colors.disabled} />
         </View>
       )}
       {count > 1 && (
@@ -144,7 +144,7 @@ export function DishCard({
       {count > 1 && showHint && (
         <View style={styles.dishHintWrap} pointerEvents="none">
           <Animated.View style={[styles.dishHint, hintStyle]}>
-            <Ionicons name="hand-left-outline" size={16} color="#fff" />
+            <Ionicons name="hand-left-outline" size={16} color={Colors.onAccent} />
             <Text style={styles.dishHintText} numberOfLines={1}>
               Tap for more dishes
             </Text>
@@ -369,7 +369,7 @@ const styles = StyleSheet.create({
   dishHintText: {
     fontSize: 13,
     fontFamily: "Poppins_600SemiBold",
-    color: "#fff",
+    color: Colors.onAccent,
   },
   cardGradient: {
     position: "absolute",
