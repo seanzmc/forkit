@@ -16,6 +16,9 @@ const PRIVACY_CONTACT_EMAIL =
 const APP_STORE_URL = process.env.APP_STORE_URL ||
   "https://apps.apple.com/us/app/forkit-swipe-to-decide/id6819387031";
 const PLAY_STORE_URL = process.env.PLAY_STORE_URL;
+// Until the Play listing is public, Android people request the closed test.
+const ANDROID_SIGNUP_URL =
+  "https://docs.google.com/forms/d/e/1FAIpQLSdT20TuugOF8F2Axs1h2ID_9IR5RMJs584phhH9FrKOma3EMA/viewform";
 
 declare module "http" {
   interface IncomingMessage {
@@ -194,7 +197,7 @@ function storeButtons(): string {
   const apple = `<a class="store-badge" href="${escapeHtml(APP_STORE_URL)}"><img src="/home-media/app-store-badge.svg" width="144" height="48" alt="Download on the App Store"></a>`;
   const android = PLAY_STORE_URL
     ? `<a class="play-link" href="${escapeHtml(PLAY_STORE_URL)}">Get it on Google Play</a>`
-    : '<a class="play-link" href="https://docs.google.com/forms/d/e/1FAIpQLSdT20TuugOF8F2Axs1h2ID_9IR5RMJs584phhH9FrKOma3EMA/viewform">Join the Android test</a>';
+    : `<a class="play-link" href="${escapeHtml(ANDROID_SIGNUP_URL)}">Join the Android test</a>`;
   return apple + android;
 }
 
@@ -246,6 +249,20 @@ function configureExpoAndLanding(app: express.Application) {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.status(200).send(html);
   };
+
+  // One link for social bios and ads: iPhones and iPads go to the App Store,
+  // Android phones to Google Play (or the closed-test signup until the Play
+  // listing is public), and everything else to the home page with both.
+  app.get(["/get", "/download"], (req: Request, res: Response) => {
+    const ua = req.header("user-agent") || "";
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Vary", "User-Agent");
+    if (/iPhone|iPad|iPod/i.test(ua)) return res.redirect(302, APP_STORE_URL);
+    if (/Android/i.test(ua)) {
+      return res.redirect(302, PLAY_STORE_URL || ANDROID_SIGNUP_URL);
+    }
+    res.redirect(302, "/");
+  });
 
   app.get("/preview", (req: Request, res: Response) => {
     serveLandingPage({ req, res, landingPageTemplate, appName });
