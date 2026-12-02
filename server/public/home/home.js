@@ -3,9 +3,11 @@
 (() => {
   const $ = (selector, root = document) => root.querySelector(selector);
   const all = (selector, root = document) => [...root.querySelectorAll(selector)];
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const card = $("#dish");
-  const dishPhoto = $(".dish-photo");
+  const motionQuery = "(prefers-reduced-motion: reduce)";
+  const prefersReducedMotion = () => window.matchMedia(motionQuery).matches;
+  const template = $("#dish");
+  const deck = template.parentElement;
+  let card;
   const result = $(".result");
   const status = $("#vote-status");
   const undo = $(".undo");
@@ -34,7 +36,7 @@
   }
 
   function celebrate() {
-    if (reducedMotion.matches) return;
+    if (prefersReducedMotion()) return;
     const colors = ["#ff6b35", "#ffd93d", "#ff6b9d", "#4ecdc4", "#fff", "#9b5de5"];
     const layer = $(".confetti");
     const travel = layer.clientWidth;
@@ -56,81 +58,126 @@
     }
   }
 
+  function createCard(dish, index, dishes) {
+    const view = template.cloneNode(true);
+    view.removeAttribute("id");
+    view.tabIndex = 0;
+    view.setAttribute("aria-label", "Dish card. Use the left arrow to pass or the right arrow to like.");
+    const image = $(".dish-photo", view);
+    image.fetchPriority = index === 0 ? "high" : "auto";
+    image.src = photo(dish);
+    $(".dish-name", view).textContent = dish.name;
+    $(".dish-meta", view).textContent = dish.cookTime ? dish.cuisine + " · " + dish.cookTime : dish.restaurant + " · Sample place";
+    $(".dish-detail", view).textContent = dish.description;
+    $(".counter", view).textContent = [index + 1, dishes.length].map(n => String(n).padStart(2, "0")).join(" / ");
+    $(".card-tag", view).textContent = modeLabel();
+    const recipeButton = $(".card-recipe", view);
+    recipeButton.hidden = !dish.recipe;
+    recipeButton.addEventListener("click", () => { if (!busy) showRecipe(dish); });
+    deck.insertBefore(view, result);
+    return view;
+  }
+
   function resetPosition() {
     drag = null;
-    card.classList.remove("leaving", "dragging");
+    card.classList.remove("dragging");
     card.style.transform = "";
     card.style.boxShadow = "";
-    $(".stamp").style.opacity = "0";
+    $(".stamp", card).style.opacity = "0";
+  }
+
+  function setResult(dish, match) {
+    $(".matched-recipe").hidden = !match || !dish.recipe;
+    $(".result-label").textContent = match ? "It’s a match" : "Round complete";
+    $("h2", result).textContent = match ? (mode === "cook-in" ? dish.name : dish.restaurant) : "Different tastes this round.";
+    $("p", result).textContent = match ? "You and Alex both liked " + dish.name + "." : "You and Alex didn’t pick the same dinner. Try the deck again.";
+    $(".result-art").style.backgroundImage = match ? 'url("' + photo(dish) + '")' : "";
   }
 
   function render() {
-    const { cards, votes } = modes[mode];
+    const state = modes[mode];
+    const { cards, votes } = state;
     const last = votes.at(-1);
     const match = last?.vote === "like" && alexLikes.has(last.dish.id);
     const ended = match || votes.length === cards.length;
-    const current = cards[votes.length];
-    resetPosition();
+    // Each dish keeps its own image and transform as it moves up the stack.
+    state.views ??= cards.map(createCard);
+    const remaining = ended ? [] : state.views.slice(votes.length, votes.length + 3);
+    if (card) {
+      resetPosition();
+      card.removeAttribute("id");
+    }
+    for (const view of all(".dish-card", deck)) {
+      const depth = remaining.indexOf(view);
+      view.hidden = depth < 0;
+      view.inert = depth !== 0;
+      view.setAttribute("aria-hidden", String(depth !== 0));
+      view.dataset.depth = depth;
+    }
+    card = remaining[0];
+    if (card) card.id = "dish";
     $(".confetti").replaceChildren();
     undo.disabled = !votes.length;
     all("[data-mode]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
     all("[data-vote]").forEach(button => { button.disabled = ended; });
-    card.hidden = ended;
     result.hidden = !ended;
-    $(".card-recipe").hidden = !current?.recipe;
-    $(".matched-recipe").hidden = !match || !last?.dish.recipe;
+    result.inert = !ended;
     if (ended) {
-      $(".result-label").textContent = match ? "It’s a match" : "Round complete";
-      $("h2", result).textContent = match ? (mode === "cook-in" ? last.dish.name : last.dish.restaurant) : "Different tastes this round.";
-      $("p", result).textContent = match ? "You and Alex both liked " + last.dish.name + "." : "You and Alex didn’t pick the same dinner. Try the deck again.";
-      $(".result-art").style.backgroundImage = match ? 'url("' + photo(last.dish) + '")' : "";
+      setResult(last?.dish, match);
       status.textContent = $(".result-label").textContent + ". " + $("p", result).textContent;
-      return;
+    } else {
+      status.textContent = modeLabel() + ", card " + (votes.length + 1) + " of " + cards.length + ". " + cards[votes.length].name;
     }
-    dishPhoto.src = photo(current);
-    $(".dish-name").textContent = current.name;
-    $(".dish-meta").textContent = current.cookTime ? current.cuisine + " · " + current.cookTime : current.restaurant + " · Sample place";
-    $(".dish-detail").textContent = current.description;
-    $(".counter").textContent = [votes.length + 1, cards.length].map(n => String(n).padStart(2, "0")).join(" / ");
-    $(".card-tag").textContent = modeLabel();
-    const behind = cards[(votes.length + 1) % cards.length];
-    const far = cards[(votes.length + 2) % cards.length];
-    $(".back-near").style.backgroundImage = 'linear-gradient(#33271e38,#17100de0),url("' + photo(behind) + '")';
-    $(".back-far").style.backgroundImage = 'linear-gradient(#33271e70,#12100ed9),url("' + photo(far) + '")';
-    status.textContent = modeLabel() + ", card " + (votes.length + 1) + " of " + cards.length + ". " + current.name;
   }
 
   function showDirection(direction, intensity) {
     card.dataset.direction = direction;
-    const stamp = $(".stamp");
+    const stamp = $(".stamp", card);
     stamp.textContent = direction === "like" ? "YUMMY" : "NOPE";
     stamp.style.opacity = intensity;
     const rgb = direction === "like" ? "72,225,156" : "255,95,85";
     card.style.boxShadow = 'inset 0 0 0 3px rgba(' + rgb + ',' + intensity + '), 0 0 0 3px rgba(' + rgb + ',' + intensity + ')';
   }
 
-  function vote(direction) {
-    if (busy || card.hidden) return;
+  async function vote(direction) {
+    if (busy || !card) return;
     busy = true;
     drag = null;
     const { cards, votes } = modes[mode];
     const dish = cards[votes.length];
     const isMatch = direction === "like" && alexLikes.has(dish.id);
     const focusInDeck = $(".demo-inner").contains(document.activeElement);
+    const focusOnCard = card.contains(document.activeElement);
     $(".drag-hint").hidden = true;
     playCue(direction);
-    card.classList.remove("dragging");
     showDirection(direction, 1);
-    card.classList.add("leaving");
-    const sign = direction === "like" ? 1 : -1;
-    card.style.transform = 'translateX(' + (sign * 95) + '%) rotate(' + (sign * 21) + 'deg)';
-    window.setTimeout(() => {
-      votes.push({ dish, vote: direction });
-      render();
-      busy = false;
-      if (isMatch) { celebrate(); playCue("match"); }
-      if (!result.hidden && focusInDeck) $(".restart").focus({ preventScroll: true });
-    }, reducedMotion.matches ? 0 : 220);
+
+    let flight;
+    if (!prefersReducedMotion()) {
+      const from = getComputedStyle(card).transform;
+      const sign = direction === "like" ? 1 : -1;
+      const width = card.offsetWidth;
+      const startX = from === "none" ? 0 : new DOMMatrixReadOnly(from).m41;
+      const endX = sign * (Math.max(width, sign * startX) + width * .35);
+      if (isMatch || votes.length + 1 === cards.length) {
+        setResult(dish, isMatch);
+        result.hidden = false;
+      }
+      deck.classList.add("advancing");
+      flight = card.animate([
+        { transform: from, opacity: 1 },
+        { transform: 'translateX(' + endX + 'px) rotate(' + sign * 21 + 'deg)', opacity: 0 },
+      ], { duration: 230, easing: "ease-in", fill: "forwards" });
+      await flight.finished.catch(() => {});
+    }
+    votes.push({ dish, vote: direction });
+    render();
+    deck.classList.remove("advancing");
+    flight?.cancel();
+    busy = false;
+    if (isMatch) { celebrate(); playCue("match"); }
+    if (!result.hidden && focusInDeck) $(".restart").focus({ preventScroll: true });
+    else if (focusOnCard) card?.focus({ preventScroll: true });
   }
 
   all("[data-vote]").forEach(button => button.addEventListener("click", () => vote(button.dataset.vote)));
@@ -143,12 +190,12 @@
     if (busy) return;
     modes[mode].votes.pop();
     render();
-    if (undo.disabled) card.focus({ preventScroll: true });
+    if (undo.disabled) card?.focus({ preventScroll: true });
   });
   $(".restart").addEventListener("click", () => {
     modes[mode].votes = [];
     render();
-    card.focus({ preventScroll: true });
+    card?.focus({ preventScroll: true });
   });
   sound.addEventListener("click", () => {
     audible = !audible;
@@ -158,36 +205,34 @@
     if (!audible) players.forEach(player => player.pause());
   });
 
-  card.tabIndex = 0;
-  card.setAttribute("aria-label", "Dish card. Use the left arrow to pass or the right arrow to like.");
-  card.addEventListener("keydown", event => {
+  deck.addEventListener("keydown", event => {
     if (event.target !== card) return;
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
     if (!event.repeat) vote(event.key === "ArrowRight" ? "like" : "pass");
   });
-  card.addEventListener("pointerdown", event => {
-    if (event.target.closest("button") || busy || !event.isPrimary || event.button !== 0) return;
+  deck.addEventListener("pointerdown", event => {
+    if (!card?.contains(event.target) || event.target.closest("button") || busy || !event.isPrimary || event.button !== 0) return;
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
     card.setPointerCapture(event.pointerId);
     card.classList.add("dragging");
   });
-  card.addEventListener("pointermove", event => {
+  deck.addEventListener("pointermove", event => {
     if (drag?.id !== event.pointerId) return;
     const x = event.clientX - drag.x;
     const y = event.clientY - drag.y;
     card.style.transform = 'translate(' + x + 'px,' + Math.max(-16, Math.min(16, y * .15)) + 'px) rotate(' + Math.max(-19, Math.min(19, x / 8)) + 'deg)';
     showDirection(x > 0 ? "like" : "pass", Math.min(1, Math.abs(x) / 85));
   });
-  card.addEventListener("pointerup", event => {
+  deck.addEventListener("pointerup", event => {
     if (drag?.id !== event.pointerId) return;
     const x = event.clientX - drag.x;
     const y = event.clientY - drag.y;
     if (Math.abs(x) > Math.min(68, card.clientWidth * .2) && Math.abs(x) > Math.abs(y)) vote(x > 0 ? "like" : "pass");
     else resetPosition();
   });
-  card.addEventListener("lostpointercapture", () => { if (drag) resetPosition(); });
-  card.addEventListener("pointercancel", resetPosition);
+  deck.addEventListener("lostpointercapture", event => { if (drag?.id === event.pointerId) resetPosition(); });
+  deck.addEventListener("pointercancel", event => { if (drag?.id === event.pointerId) resetPosition(); });
 
   const chapters = all(".chapters details");
   const descriptions = {
@@ -260,9 +305,6 @@
     recipeDialog.showModal();
     recipeDialog.scrollTop = 0;
   }
-  $(".card-recipe").addEventListener("click", () => {
-    if (!busy) showRecipe(modes[mode].cards[modes[mode].votes.length]);
-  });
   $(".matched-recipe").addEventListener("click", () => showRecipe(modes[mode].votes.at(-1)?.dish));
 
   all("dialog").forEach(modal => {
@@ -282,7 +324,7 @@
   let run = 0;
   async function launch() {
     const currentRun = ++run;
-    if (reducedMotion.matches) return;
+    if (prefersReducedMotion()) return;
     try {
       if (!flightBlob) {
         const response = await fetch("/assets/images/splash-fork-flight.webp");
@@ -300,10 +342,10 @@
     ++run;
     logo.src = still;
     logo.alt = "ForkIt’s crossed forks";
-    replay.hidden = reducedMotion.matches;
+    replay.hidden = prefersReducedMotion();
   }
   replay.addEventListener("click", launch);
-  reducedMotion.addEventListener("change", syncMotion);
+  window.matchMedia(motionQuery).addEventListener("change", syncMotion);
   syncMotion();
   if ("IntersectionObserver" in window) {
     const observer = new IntersectionObserver(entries => {
@@ -314,6 +356,9 @@
     }, { threshold: .5 });
     observer.observe(logo);
   }
+  template.remove();
+  $(".dish-photo", template).removeAttribute("src");
+  all(".back-card", deck).forEach(view => view.remove());
   render();
   document.documentElement.classList.add("interactive");
 })();

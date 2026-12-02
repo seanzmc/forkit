@@ -63,7 +63,12 @@ h1 em,.tour-heading em,.get h2 em { font-family: Georgia, "Times New Roman", ser
 .back-near { background-image: linear-gradient(#33271e38,#17100de0),url("./r2.webp"); transform: translate(-4%,1%) rotate(-7deg) }
 .dish-card { overflow: hidden; background: #322a22; color: white; cursor: grab; touch-action: pan-y; user-select: none; transform: rotate(2deg); transition: transform .36s cubic-bezier(.2,.9,.25,1.2), box-shadow .2s }
 .dish-card.dragging { cursor: grabbing; transition: none }
-.dish-card.leaving { transition: transform .23s ease-in,opacity .23s ease-in; opacity: 0 }
+.dish-card[data-depth="1"] { z-index: -1; transform: translate(-4%,1%) rotate(-7deg) }
+.dish-card[data-depth="2"] { z-index: -2; transform: translate(5%,1%) rotate(10deg) }
+.deck.advancing #dish { z-index: 1 }
+.deck.advancing .dish-card[inert] { transition: transform .2s ease-out }
+.deck.advancing .dish-card[data-depth="1"] { transform: rotate(2deg) }
+.deck.advancing .dish-card[data-depth="2"] { transform: translate(-4%,1%) rotate(-7deg) }
 .dish-photo,.shade,.result-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none }
 .shade { background: linear-gradient(180deg,#160a063d,transparent 29%,#130b080a 39%,#100a07b8 72%,#0b0806f2 100%) }
 .card-header,.card-info { position: absolute; left: 6%; right: 6% }
