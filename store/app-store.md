@@ -30,7 +30,7 @@ Commons images under CC licenses, credited on each card.
 
 **Age rating:** see [review-and-privacy.md](review-and-privacy.md#age-rating).
 
-## Version 1.0.4
+## Version 1.0.5
 
 **Promotional text** [131 / 170] — editable any time without a new build.
 
@@ -93,10 +93,10 @@ https://forkit.seanzmc.com/privacy
 2026 <legal name of the Apple developer account holder>
 ```
 
-**What's New** [363 / 4000]
+**What's New** [203 / 4000]
 
 ```
-ForkIt now opens with a quick animation: the crossed forks fly off and come back together as a heart. Want to swipe quietly? Tap the speaker at the top of the swipe screen to mute or unmute ForkIt's sounds, the dinner bell included. ForkIt remembers your choice. Not sure what to do with a card? Leave it alone for a few seconds and it leans each way to show you.
+Swiping on your own? After a few cards, ForkIt points to Friends so you can invite someone to your deck. Orange buttons now use dark text and small gray text is brighter, so everything is easier to read.
 ```
 
 ## TestFlight (external testing)
@@ -110,9 +110,8 @@ Swipe on recipes or nearby restaurants and invite a friend to your deck. Listen 
 **What to Test**
 
 ```
-• Close ForkIt completely and reopen it. The crossed forks should fly off, then come back together as a heart that stays until the app appears. With Reduce Motion on, you should see only the crossed forks for a moment.
-• Tap the speaker at the top of the swipe screen. “Sounds Muted” should appear and the icon should change. Swipe both ways and hear nothing. Close ForkIt completely and reopen it, then check it's still muted. Tap again for “Sounds On”.
-• Leave the top card alone for about 7 seconds. It should lean right, then left, once more after another 15 seconds, then stop until the next card. With Reduce Motion on, it should stay still.
+• Swipe five cards on your own (after the practice tour). A tip under Friends should say “Tap Friends to invite someone to this room.” It should go away after about 8 seconds, on your next swipe, or when you open Friends. Undo a swipe before the fifth and it should wait one more card. With a friend in the room, it shouldn't appear.
+• Check the orange buttons (See the recipe, Directions, and the selected Meal, Distance and Cards options). Their text should be dark and easy to read.
 • With sound on, like one card and pass on the next. Listen for a different sound in each direction. Try the on-screen buttons too.
 • Browse Cook In alone. Open a recipe, adjust servings and share the shopping list.
 • Like a card before inviting. Open Friends, share the link, and join on a second device. Like the same card there. With both apps open and sound on, listen for one dinner bell per device and look for confetti. With Reduce Motion on, the match should appear without confetti.
