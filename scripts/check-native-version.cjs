@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-// Fails a PR that changes native code (the Expo fingerprint) without bumping
-// the app version in app.json.
+// Fails a PR that changes iOS native code (the Expo fingerprint) without
+// bumping the iOS app version in app.json.
 //
 // Merging a native change makes .eas/workflows/production-builds.yml build
 // and submit new binaries. Once a version is approved, App Store Connect
 // refuses new builds for it ("The train version '1.0.4' is closed", build 19,
-// 2026-12-02), so the build is wasted and testers never get it.
+// 2026-12-02), so the build is wasted and testers never get it. The iOS
+// version is ios.version when set (it overrides the root version), else
+// version. Android is not checked: Play only needs a new versionCode, which
+// EAS increments for every build.
 //
 // While a version is still in TestFlight and not yet approved, more native
 // builds of it are fine: add the PR label "same-version-build" to skip this
@@ -31,12 +34,7 @@ async function inspect(dir) {
     });
     hashes[platform] = fp.hash;
   }
-  const version = JSON.stringify({
-    version: expo.version,
-    ios: expo.ios?.version ?? null,
-    android: expo.android?.version ?? null,
-  });
-  return { hashes, version };
+  return { hashes, iosVersion: expo.ios?.version ?? expo.version };
 }
 
 async function main() {
@@ -48,33 +46,30 @@ async function main() {
   const base = await inspect(baseDir);
   const head = await inspect(headDir);
 
-  const changed = ["ios", "android"].filter(
-    (p) => base.hashes[p] !== head.hashes[p],
-  );
-  console.log(`base version ${base.version}, head version ${head.version}`);
+  console.log(`iOS version: ${base.iosVersion} -> ${head.iosVersion}`);
   for (const p of ["ios", "android"]) {
-    console.log(`${p}: ${base.hashes[p]} -> ${head.hashes[p]}`);
+    console.log(`${p} fingerprint: ${base.hashes[p]} -> ${head.hashes[p]}`);
   }
 
-  if (changed.length === 0) {
-    console.log("No native change: merging ships an over-the-air update.");
+  if (base.hashes.ios === head.hashes.ios) {
+    console.log("No iOS native change: no new iOS build to be rejected.");
     return;
   }
-  if (base.version !== head.version) {
-    console.log(`Native change (${changed.join(", ")}) with a version bump: OK.`);
+  if (base.iosVersion !== head.iosVersion) {
+    console.log("iOS native change with an iOS version bump: OK.");
     return;
   }
   if (process.env.SAME_VERSION_BUILD === "1") {
     console.log(
-      `Native change (${changed.join(", ")}) without a version bump, allowed by the "same-version-build" label.`,
+      'iOS native change without an iOS version bump, allowed by the "same-version-build" label.',
     );
     return;
   }
   console.error(
     [
-      `Native change (${changed.join(", ")}) without a version bump.`,
-      "Merging builds new binaries, and App Store Connect rejects new builds of an approved version.",
-      'Bump "version" (and "ios.version") in app.json, or, if this version is not approved yet,',
+      `iOS native change without an iOS version bump (still ${head.iosVersion}).`,
+      "Merging builds a new iOS binary, and App Store Connect rejects new builds of an approved version.",
+      'Bump "version" and "ios.version" in app.json, or, if this version is not approved yet,',
       'add the PR label "same-version-build".',
     ].join("\n"),
   );
