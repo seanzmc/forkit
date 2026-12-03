@@ -53,6 +53,3 @@ google-services.json
 
 # Play service-account key for eas submit (see docs/release.md)
 play-service-account.json
-
-# App Store video previews: staged locally for metadata:push, kept in the ForkIt Media library
-store/previews/

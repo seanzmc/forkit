@@ -1,0 +1,5 @@
+# App Store video previews, staged here for metadata:push (see store.config.js).
+# Kept out of git, and ignored here rather than in the root .gitignore,
+# which is part of the native fingerprint.
+*
+!.gitignore
