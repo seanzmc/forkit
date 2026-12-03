@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Starts a store release: npm run release:prep -- 1.0.6
+// Starts a store release: node scripts/release-prep.mjs 1.0.6
 //
 // Does the mechanical part and lists what a person (or agent) still has to
 // write, all in the working tree for one PR:
@@ -7,7 +7,7 @@
 //    apps and sends them to TestFlight and the Play closed track
 //    (fingerprint.config.js puts the version in the native fingerprint).
 // 2. Renames "## Version <old>" in store/app-store.md, which store.config.js
-//    reads for `npm run store:push`.
+//    reads for `npx eas-cli@latest metadata:push --non-interactive`.
 // 3. Prints the commits merged since the last version bump, to write the
 //    release text from.
 //
@@ -38,7 +38,7 @@ function greater(a, b) {
 }
 
 const next = process.argv[2];
-if (!parse(next)) fail("Usage: npm run release:prep -- <major.minor.patch>, e.g. 1.0.6");
+if (!parse(next)) fail("Usage: node scripts/release-prep.mjs <major.minor.patch>, e.g. 1.0.6");
 
 const appJsonText = fs.readFileSync(appJsonPath, "utf8");
 const { expo } = JSON.parse(appJsonText);
@@ -77,5 +77,5 @@ Still to write in this PR (describe what users see, in on-screen words):
   store/google-play.md Testing track notes: Release notes (500 chars)
   store/screenshots/   retake if a pictured screen changed (see store/README.md)
 Then: node store/check-lengths.js --fix
-After the merge builds ${next}: npm run store:push (needs STORE_COPYRIGHT), add the build to
+After the merge builds ${next}: npx eas-cli@latest metadata:push --non-interactive (needs STORE_COPYRIGHT), add the build to
 Friends in TestFlight, and submit for App Review. Full list: docs/release.md "Cutting a release".`);

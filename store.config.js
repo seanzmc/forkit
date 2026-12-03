@@ -1,5 +1,5 @@
 /* global __dirname */
-// App Store listing for `eas metadata:push` (npm run store:push), built from
+// App Store listing for `eas metadata:push` (npx eas-cli@latest metadata:push --non-interactive), built from
 // store/app-store.md so the listing text has one source: the markdown that PRs
 // review. eas.json points submit.production.ios.metadataPath here.
 //
@@ -121,7 +121,7 @@ function buildConfig() {
   if (!versionSection) {
     const found = Object.keys(all).filter((h) => h.startsWith("Version "));
     throw new Error(
-      `store/app-store.md has ${found.join(", ") || "no version section"}, but app.json's iOS version is ${version}. Rename the section (npm run release:prep does this) before pushing.`,
+      `store/app-store.md has ${found.join(", ") || "no version section"}, but app.json's iOS version is ${version}. Rename the section (node scripts/release-prep.mjs does this) before pushing.`,
     );
   }
 

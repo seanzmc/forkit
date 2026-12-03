@@ -1,7 +1,7 @@
 # Store listings
 
 Source of truth for the App Store and Google Play listing text.
-`npm run store:push` sends the App Store name, subtitle, categories, the
+`npx eas-cli@latest metadata:push --non-interactive` sends the App Store name, subtitle, categories, the
 `## Version` section of app-store.md and the iPhone screenshots to App Store
 Connect ([store.config.js](../store.config.js) reads them from here; it needs
 `STORE_COPYRIGHT` set). Everything else, including TestFlight text, review
