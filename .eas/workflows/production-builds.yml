@@ -5,7 +5,7 @@
 #
 # Per platform: if no production build exists for the current native
 # fingerprint (new native dependency, Expo SDK bump, app.json/app.config.js
-# change, ...), build one and ship it: iOS to TestFlight (add it to the
+# change, app version bump via fingerprint.config.js, ...), build one and ship it: iOS to TestFlight (add it to the
 # external "Friends" group by hand in App Store Connect), Android to the Play
 # closed track ("alpha", where the
 # forkit-testers Google Group gets it), rolled out (releaseStatus in
