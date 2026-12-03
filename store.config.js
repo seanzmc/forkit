@@ -35,20 +35,25 @@ const SCREENSHOTS = {
   APP_IPHONE_DUO: "store/screenshots/iphone-duo",
 };
 
-// Live video previews (made from build 18, in the ForkIt Media library under
-// "6 App & Store"). To replace one, put the new file at its path with a new
-// file name and update it here.
+// Video previews. The files are too big for the repo: copy them from the
+// ForkIt Media library ("6 App & Store", the 15-second "Clean Match" cuts) into
+// store/previews/ (gitignored) before pushing. A listed file that isn't there
+// is skipped and the live preview stays. To replace one, give the new file a
+// new name and update it here; eas-cli matches by file name and size.
+// eas-cli 27.11 can't upload IPHONE_DUO previews ("Unknown preview type"), so
+// upload the Duo video by hand in App Store Connect. Keep the entry: an
+// unlisted type would have its live preview deleted.
 const PREVIEWS = {
   IPHONE_67: {
-    path: "store/previews/1.0.4-18-dynamic-island.mp4",
+    path: "store/previews/1.0.5-clean-match.mp4",
     previewFrameTimeCode: "00:00:10:05",
   },
   IPHONE_61: {
-    path: "store/previews/1.0.4-18-dynamic-island.mp4",
+    path: "store/previews/1.0.5-clean-match.mp4",
     previewFrameTimeCode: "00:00:10:05",
   },
   IPHONE_DUO: {
-    path: "store/previews/1.0.4-18-duo.mp4",
+    path: "store/previews/1.0.5-clean-match-duo.mp4",
     previewFrameTimeCode: "00:00:10:05",
   },
 };
