@@ -11,14 +11,26 @@
 # forkit-testers Google Group gets it), rolled out (releaseStatus in
 # eas.json). Each closed release goes through Google review first. Otherwise do nothing.
 #
-# Runs are never cancelled, so a newer push can't kill a build or submit
-# halfway; that is why this is separate from the updates workflow, which is
-# cancelled. See "Keeping every part current" in CLAUDE.md.
+# A started run is never cancelled, so a newer push can't kill a build or
+# submit halfway; that is why this is separate from the updates workflow,
+# which is cancelled. See "Keeping every part current" in CLAUDE.md.
 name: Production builds
 
 on:
   push:
     branches: ['main']
+
+# One run at a time: a run waits until the previous one has finished its
+# builds and submits, so its "Check for existing build" jobs find them.
+# wait_for_in_progress alone missed builds still in the queue: three merges
+# within 25 minutes on 2026-12-02 each built and shipped Android (builds 14,
+# 15 and 16, one fingerprint). queue: single keeps only the newest waiting
+# run, which covers the commits before it, since builds follow main's latest
+# native code.
+concurrency:
+  group: ${{ workflow.filename }}-${{ github.ref }}
+  cancel_in_progress: false
+  queue: single
 
 jobs:
   fingerprint:
@@ -85,3 +97,18 @@ jobs:
     type: submit
     params:
       build_id: ${{ needs.build_ios.outputs.build_id }}
+
+  # Emails the account owner when any job above fails. Before this, a failed
+  # TestFlight upload (build 19, 2026-12-02) went unnoticed for a day.
+  notify_failure:
+    name: Email on failure
+    after: [fingerprint, get_android_build, get_ios_build, build_android, build_ios, submit_android, submit_ios]
+    if: ${{ failure() }}
+    type: email
+    params:
+      usernames: ['seanzmc9613']
+      subject: 'ForkIt: a production builds run failed'
+      body: |
+        A job in .eas/workflows/production-builds.yml failed for the latest push to main.
+        See which one under expo.dev > forkit > Workflows > Production builds.
+        Fixes and by-hand commands: docs/release.md ("Keeping every part current").

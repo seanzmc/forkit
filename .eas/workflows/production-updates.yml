@@ -73,3 +73,18 @@ jobs:
     params:
       channel: production
       platform: ios
+
+  # Emails the account owner when a job above fails. A run cancelled by a
+  # newer push is not a failure.
+  notify_failure:
+    name: Email on failure
+    after: [fingerprint, get_android_build, get_ios_build, update_android, update_ios]
+    if: ${{ failure() }}
+    type: email
+    params:
+      usernames: ['seanzmc9613']
+      subject: 'ForkIt: a production updates run failed'
+      body: |
+        A job in .eas/workflows/production-updates.yml failed for the latest push to main.
+        Installed apps did not get that update. See which job failed under
+        expo.dev > forkit > Workflows > Production updates.

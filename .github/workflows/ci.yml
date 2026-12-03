@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # labeled/unlabeled rerun CI when the "same-version-build" label changes
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -123,3 +125,39 @@ jobs:
             if (errs.length) { console.error(errs.join("\n")); process.exit(1); }
             console.log("Release config OK");
           '
+
+  # A PR that changes native code must bump the app version, or the store
+  # build it triggers is rejected for an already-approved version. See
+  # scripts/check-native-version.cjs.
+  native-version:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: head
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            head/package-lock.json
+            base/package-lock.json
+
+      - name: Install dependencies (head and base)
+        run: |
+          (cd head && npm ci)
+          (cd base && npm ci)
+
+      - name: Native change needs a version bump
+        env:
+          SAME_VERSION_BUILD: ${{ contains(github.event.pull_request.labels.*.name, 'same-version-build') && '1' || '0' }}
+        run: node head/scripts/check-native-version.cjs base head
