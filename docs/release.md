@@ -20,9 +20,19 @@ Merges to `main` build, submit or update the apps on their own (see "Keeping eve
 
 Android builds: `npx eas-cli@latest build --profile production --platform android` (AAB; EAS holds the upload keystore). Google rejects API uploads for an app's first release, so upload the first AAB by hand in Play Console; after that `--auto-submit` (and the builds workflow) sends it to the closed testing track (`alpha`, testers = the `forkit-testers@googlegroups.com` Google Group) and rolls it out after Google review (`releaseStatus: "completed"`; Play allows only `draft` until an app's first release is rolled out by hand, which happened 2026-10-21) via `submit.production.android` in eas.json, using the Play service-account key stored on EAS (`npx eas-cli@latest credentials -p android` → Google Service Account → key for submissions). Never commit the key; `play-service-account.json` stays gitignored. Android push needs Firebase (see `GOOGLE_SERVICES_JSON` in [environment.md](environment.md)).
 
+## Cutting a release
+
+A store release is one PR plus a few steps after it merges.
+
+1. On a task branch: `npm run release:prep -- <next version>`. It sets `version` and `ios.version` in app.json, renames the `## Version` section of `store/app-store.md`, and lists the app commits since the last version.
+2. In the same PR, from that list, write the text users and testers see: What's New (and promotional text or keywords if they should change) in `store/app-store.md`, the TestFlight Beta App Description and What to Test, and the Play testing-track release notes in `store/google-play.md`. Retake screenshots in `store/screenshots/` if a pictured screen changed ([store/README.md](../store/README.md#screenshots)). Run `node store/check-lengths.js --fix`; CI fails if a field is over its limit.
+3. Merge. The builds workflow builds both apps and submits them to TestFlight and the Play closed track.
+4. Once the iOS build has processed in App Store Connect: `STORE_COPYRIGHT="<year> <account holder's legal name>" npm run store:push`. This creates the App Store version if needed and sends the listing text and screenshots from `store.config.js` (built from `store/app-store.md`). It does not touch review details, age rating, release settings, TestFlight text or video previews.
+5. By hand: add the build to the TestFlight group Friends, paste the TestFlight text, paste the Play release notes, select the build on the App Store version page, and submit it for App Review.
+
 ## Store listings
 
-Store listing text (App Store and Play descriptions, keywords, review notes, privacy labels, Data safety, age ratings) lives in [store/](../store/README.md) and is pasted into the consoles by hand. If a change alters what data the app collects or where it goes, update `server/templates/privacy-policy.html` and `store/review-and-privacy.md` in the same PR.
+Store listing text (App Store and Play descriptions, keywords, review notes, privacy labels, Data safety, age ratings) lives in [store/](../store/README.md). The App Store name, subtitle, categories, version text and screenshots go up with `npm run store:push`; everything else is pasted into the consoles by hand. If a change alters what data the app collects or where it goes, update `server/templates/privacy-policy.html` and `store/review-and-privacy.md` in the same PR.
 
 ## Server on Railway
 

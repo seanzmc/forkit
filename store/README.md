@@ -1,8 +1,12 @@
 # Store listings
 
-Source of truth for the App Store and Google Play listing text. Nothing here
-is uploaded automatically: copy each field into App Store Connect or Play
-Console by hand. Keeping it in the repo means listing changes get reviewed in
+Source of truth for the App Store and Google Play listing text.
+`npm run store:push` sends the App Store name, subtitle, categories, the
+`## Version` section of app-store.md and the iPhone screenshots to App Store
+Connect ([store.config.js](../store.config.js) reads them from here; it needs
+`STORE_COPYRIGHT` set). Everything else, including TestFlight text, review
+details, privacy labels and all of Google Play, is still copied into App Store
+Connect or Play Console by hand. Keeping it in the repo means listing changes get reviewed in
 a PR alongside the app changes that make them necessary.
 
 | File | What's in it |

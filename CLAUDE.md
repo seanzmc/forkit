@@ -12,6 +12,8 @@ npm run typecheck     # tsc --noEmit
 npm run lint          # expo lint; lint:fix to fix
 npm run db:push       # drizzle-kit push (requires DATABASE_URL)
 npm run sync:status   # are local main, its node_modules, the server and both apps on origin/main?
+npm run release:prep -- 1.0.6   # start a store release (docs/release.md#cutting-a-release)
+npm run store:push    # send App Store listing text + screenshots (needs STORE_COPYRIGHT)
 ```
 
 The app needs both processes running. There is **no test suite**: typecheck and lint are the only local checks. CI (`.github/workflows/ci.yml`) also builds the server, runs a boot/health/create-session smoke test, and asserts release-critical `app.json` values. On a fresh checkout run `npx expo customize tsconfig.json` once first: it generates the gitignored `expo-env.d.ts`, and without it typecheck fails with implicit-any errors.

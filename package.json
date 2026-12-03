@@ -18,7 +18,9 @@
     "lint": "npx expo lint",
     "lint:fix": "npx expo lint --fix",
     "guide:build": "node scripts/build-testers-guide.js",
-    "sync:status": "node scripts/sync-status.mjs"
+    "sync:status": "node scripts/sync-status.mjs",
+    "release:prep": "node scripts/release-prep.mjs",
+    "store:push": "npx eas-cli@latest metadata:push --non-interactive"
   },
   "dependencies": {
     "@expo-google-fonts/poppins": "^0.4.1",
