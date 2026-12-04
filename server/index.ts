@@ -10,7 +10,7 @@ const app = express();
 const log = console.log;
 
 // Bump this when the privacy policy text changes.
-const PRIVACY_LAST_UPDATED = "18 November 2026";
+const PRIVACY_LAST_UPDATED = "4 December 2026";
 const PRIVACY_CONTACT_EMAIL =
   process.env.PRIVACY_CONTACT_EMAIL || "seanzmc9613@gmail.com";
 const APP_STORE_URL = process.env.APP_STORE_URL ||

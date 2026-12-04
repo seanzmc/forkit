@@ -128,12 +128,16 @@
       <p>
         Session data — display names, swipes, notification tokens, the search
         location, and the generated dish list — is
-        held in the server's memory only, for the length of the session. It is
-        deleted when the last person is gone (someone who leaves the app stays
-        in the room for 15 minutes), when the server restarts, or after an hour
-        with no activity, whichever comes first. A room that found a match
-        stays until that hour is up, so people coming back still get the
-        result. There is no
+        held in the server's memory only, for the length of the session.
+        Choosing Leave group removes you and your notification token from the
+        room right away, so you will not receive a match notification if the
+        rest of the group decides later. Leaving or backgrounding the app
+        without choosing Leave group keeps you in the room as away for 15
+        minutes and keeps your token for that session so you still hear about a
+        match. The room itself is deleted when the last person is gone, when the
+        server restarts, or after an hour with no activity, whichever comes
+        first. A room that found a match stays until that hour is up, so people
+        coming back still get the result. There is no
         database or backup of completed sessions on the server.
       </p>
       <p>
