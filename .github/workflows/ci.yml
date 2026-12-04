@@ -44,6 +44,13 @@ jobs:
       - name: Lint
         run: npx expo lint
 
+      - name: Check store listing
+        env:
+          STORE_COPYRIGHT: CI placeholder
+        run: |
+          node store/check-lengths.js
+          node -e 'require("./store.config.js")'
+
       - name: Build server
         run: npm run server:build
 
