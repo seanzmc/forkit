@@ -1,8 +1,12 @@
 # Store listings
 
-Source of truth for the App Store and Google Play listing text. Nothing here
-is uploaded automatically: copy each field into App Store Connect or Play
-Console by hand. Keeping it in the repo means listing changes get reviewed in
+Source of truth for the App Store and Google Play listing text.
+`npx eas-cli@latest metadata:push --non-interactive` sends the App Store name, subtitle, categories, the
+`## Version` section of app-store.md and the iPhone screenshots to App Store
+Connect ([store.config.js](../store.config.js) reads them from here; it needs
+`STORE_COPYRIGHT` set). Everything else, including TestFlight text, review
+details, privacy labels and all of Google Play, is still copied into App Store
+Connect or Play Console by hand. Keeping it in the repo means listing changes get reviewed in
 a PR alongside the app changes that make them necessary.
 
 | File | What's in it |
@@ -24,7 +28,7 @@ a PR alongside the app changes that make them necessary.
 
 ## Screenshots
 
-The English (U.S.) galleries show the swipe-first flow (unchanged since version 1.0.2). Upload the opaque PNG files in filename order.
+The iPhone galleries are 1.0.5 (21) captures from 2026-12-03: a local Release simulator build of `main` (iPhone 18 Pro, iPhone 18 Pro Max, and the iPhone Duo cover display via `simctl io <sim> screenshot --display=<cover display UUID>`), production server, WebSocket test members named Maya and Sam. The Play gallery still shows the swipe-first flow from version 1.0.2. Upload the opaque PNG files in filename order.
 
 Leave the launch splash out of the store galleries. Apple guideline 2.3.3 says screenshots must show the app in use, not merely the splash screen, and Google Play asks for screenshots of the actual in-app experience. Mention a new splash in the release notes instead.
 
