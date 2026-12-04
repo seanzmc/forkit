@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { on, once } from "node:events";
+import type { AddressInfo } from "node:net";
+import express from "express";
+import WebSocket from "ws";
 import { DISHES } from "../lib/food-data";
 import { matchPushTarget, sendMatchPush } from "../server/push";
+import { registerRoutes } from "../server/routes";
+
+type PushMessage = { to: string; sound: string; channelId: string; data: { code: string } };
 
 async function checkMatchPush() {
   // No push leaves this process. A missing Android channel drops the whole
@@ -10,10 +18,10 @@ async function checkMatchPush() {
   const upgraded = matchPushTarget("ExpoPushToken[newinstall3]", "matches-dinner-bell")!;
   assert.equal(matchPushTarget("invalid", "default"), undefined);
   assert.deepEqual(matchPushTarget(legacy.token, "unknown"), legacy);
-  const requests: { to: string; sound: string; channelId: string; data: { code: string } }[][] = [];
+  const requests: PushMessage[][] = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (_url, init) => {
-    const messages = JSON.parse(String(init?.body));
+    const messages = JSON.parse(String(init?.body)) as PushMessage[];
     requests.push(messages);
     return Response.json({ data: messages.map(() => ({ status: "ok" })) });
   };
@@ -31,4 +39,168 @@ async function checkMatchPush() {
   }
 }
 
-void checkMatchPush().then(() => console.log("Mixed-version match notification sounds passed."));
+async function checkLeaveAndAwayRecipients() {
+  const app = express();
+  app.use(express.json());
+  const httpServer = await registerRoutes(app);
+  await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+  const { port } = httpServer.address() as AddressInfo;
+  const origin = `http://127.0.0.1:${port}`;
+  const signal = AbortSignal.timeout(15_000);
+  const sockets: WebSocket[] = [];
+  const queuedPushes: PushMessage[][] = [];
+  let waitForPush: ((messages: PushMessage[]) => void) | undefined;
+
+  const nextPush = () =>
+    queuedPushes.length > 0
+      ? Promise.resolve(queuedPushes.shift()!)
+      : new Promise<PushMessage[]>((resolve, reject) => {
+          const onAbort = () => reject(new Error("Timed out waiting for match push"));
+          signal.addEventListener("abort", onAbort, { once: true });
+          waitForPush = (messages) => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(messages);
+          };
+        });
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.startsWith("https://exp.host/")) {
+      const messages = JSON.parse(String(init?.body)) as PushMessage[];
+      if (waitForPush) {
+        const resolve = waitForPush;
+        waitForPush = undefined;
+        resolve(messages);
+      } else {
+        queuedPushes.push(messages);
+      }
+      return Response.json({ data: messages.map(() => ({ status: "ok" })) });
+    }
+    return originalFetch(input, init);
+  };
+
+  async function createRoom() {
+    const res = await originalFetch(`${origin}/api/sessions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "cook-in", swipeFirst: true }),
+      signal,
+    });
+    assert.equal(res.status, 200);
+    return (await res.json()) as { code: string; dishes: { id: string }[] };
+  }
+
+  async function joinRoom(code: string, name: string, pushToken?: string) {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    sockets.push(ws);
+    const messages = on(ws, "message", { signal });
+    const send = (message: object) => ws.send(JSON.stringify(message));
+    async function next(type: string) {
+      while (true) {
+        const { value, done } = await messages.next();
+        assert.ok(!done, `Socket closed before ${type}`);
+        const msg = JSON.parse(String(value[0]));
+        if (msg.type === type) return msg;
+      }
+    }
+    await once(ws, "open", { signal });
+    const id = randomUUID();
+    send({ type: "join", code, name, userId: id, ...(pushToken ? { pushToken, matchChannel: "default" } : {}) });
+    const joined = await next("joined");
+    return { id, ws, send, next, joined };
+  }
+
+  try {
+    // 1. Intentional leave removes the member's push token before a later match,
+    //    while a disconnected (away) member still receives the match push.
+    {
+      const { code, dishes } = await createRoom();
+      const hostToken = "ExpoPushToken[hostmember01]";
+      const voterToken = "ExpoPushToken[votermember02]";
+      const awayToken = "ExpoPushToken[awaymember03]";
+      const leaverToken = "ExpoPushToken[leavemember04]";
+
+      const host = await joinRoom(code, "Host", hostToken);
+      const voter = await joinRoom(code, "Voter");
+      voter.send({ type: "push_token", pushToken: voterToken, matchChannel: "default" });
+      voter.send({ type: "ping" });
+      await voter.next("pong");
+
+      const away = await joinRoom(code, "Away", awayToken);
+      const leaver = await joinRoom(code, "Leaver");
+      leaver.send({ type: "push_token", pushToken: leaverToken, matchChannel: "default" });
+      leaver.send({ type: "ping" });
+      await leaver.next("pong");
+
+      away.ws.close();
+      const awayNotice = await host.next("member_left");
+      assert.equal(
+        awayNotice.session.members.find((m: { id: string; away: boolean }) => m.id === away.id)?.away,
+        true
+      );
+
+      leaver.send({ type: "leave" });
+      const leaveNotice = await host.next("member_left");
+      assert.equal(
+        leaveNotice.session.members.some((m: { id: string }) => m.id === leaver.id),
+        false
+      );
+
+      const pushPromise = nextPush();
+      host.send({ type: "swipe", dishId: dishes[0].id, vote: "like" });
+      voter.send({ type: "swipe", dishId: dishes[0].id, vote: "like" });
+      await host.next("match");
+
+      const recipients = (await pushPromise).map((m) => m.to).sort();
+      assert.deepEqual(recipients, [awayToken, hostToken, voterToken].sort());
+    }
+
+    // 2. When an intentional leave lowers the majority and triggers an
+    //    immediate match, the leaving member's token is already gone while
+    //    an away member still gets the push.
+    {
+      const { code, dishes } = await createRoom();
+      const hostToken = "ExpoPushToken[hostmember11]";
+      const voterToken = "ExpoPushToken[votermember12]";
+      const awayToken = "ExpoPushToken[awaymember13]";
+      const leaverToken = "ExpoPushToken[leavemember14]";
+
+      const host = await joinRoom(code, "Host", hostToken);
+      const voter = await joinRoom(code, "Voter", voterToken);
+      const away = await joinRoom(code, "Away", awayToken);
+      const leaver = await joinRoom(code, "Leaver", leaverToken);
+
+      host.send({ type: "swipe", dishId: dishes[0].id, vote: "like" });
+      voter.send({ type: "swipe", dishId: dishes[0].id, vote: "like" });
+      voter.send({ type: "ping" });
+      await voter.next("pong");
+
+      away.ws.close();
+      await host.next("member_left");
+
+      const pushPromise = nextPush();
+      leaver.send({ type: "leave" });
+      await host.next("match");
+
+      const recipients = (await pushPromise).map((m) => m.to).sort();
+      assert.deepEqual(recipients, [awayToken, hostToken, voterToken].sort());
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const ws of sockets) ws.terminate();
+    await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+  }
+}
+
+void Promise.resolve()
+  .then(checkMatchPush)
+  .then(checkLeaveAndAwayRecipients)
+  .then(() => {
+    console.log("Mixed-version match notification sounds and leave/away push recipients passed.");
+    process.exit(0);
+  })
+  .catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });

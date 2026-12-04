@@ -10,7 +10,7 @@ const app = express();
 const log = console.log;
 
 // Bump this when the privacy policy text changes.
-const PRIVACY_LAST_UPDATED = "18 November 2026";
+const PRIVACY_LAST_UPDATED = "4 December 2026";
 const PRIVACY_CONTACT_EMAIL =
   process.env.PRIVACY_CONTACT_EMAIL || "seanzmc9613@gmail.com";
 const APP_STORE_URL = process.env.APP_STORE_URL ||
@@ -92,30 +92,28 @@ function setupBodyParsing(app: express.Application) {
 function setupRequestLogging(app: express.Application) {
   app.use((req, res, next) => {
     const start = Date.now();
-    const path = req.path;
-    let capturedJsonResponse: Record<string, unknown> | undefined = undefined;
-
-    const originalResJson = res.json;
-    res.json = function (bodyJson, ...args) {
-      capturedJsonResponse = bodyJson;
-      return originalResJson.apply(res, [bodyJson, ...args]);
-    };
+    const requestPath = req.path;
 
     res.on("finish", () => {
-      if (!path.startsWith("/api")) return;
+      if (requestPath !== "/api" && !requestPath.startsWith("/api/")) return;
 
       const duration = Date.now() - start;
+      // Log the matched route template rather than the literal path (which
+      // carries room codes on /api/sessions/:code) and never log response
+      // bodies (which carry newly created room codes).
+      const routePath =
+        typeof req.route?.path === "string"
+          ? `${req.baseUrl}${req.route.path}`
+          : "/api/*";
 
-      let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse) {
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
+      const logLine = `${req.method} ${routePath} ${res.statusCode} in ${duration}ms`;
+      if (res.statusCode >= 500) {
+        console.error(logLine);
+      } else if (res.statusCode >= 400) {
+        console.warn(logLine);
+      } else {
+        log(logLine);
       }
-
-      if (logLine.length > 80) {
-        logLine = logLine.slice(0, 79) + "…";
-      }
-
-      log(logLine);
     });
 
     next();
