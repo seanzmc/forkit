@@ -30,7 +30,7 @@ Commons images under CC licenses, credited on each card.
 
 **Age rating:** see [review-and-privacy.md](review-and-privacy.md#age-rating).
 
-## Version 1.0.5
+## Version 1.0.6
 
 **Promotional text** [131 / 170] — editable any time without a new build.
 
@@ -93,10 +93,10 @@ https://forkit.seanzmc.com/privacy
 2026 <legal name of the Apple developer account holder>
 ```
 
-**What's New** [203 / 4000]
+**What's New** [143 / 4000]
 
 ```
-Swiping on your own? After a few cards, ForkIt points to Friends so you can invite someone to your deck. Orange buttons now use dark text and small gray text is brighter, so everything is easier to read.
+ForkIt has a new icon. On iOS 26 and later, the crossed forks appear in Liquid Glass and follow your Home Screen’s dark, clear, or tinted look.
 ```
 
 ## TestFlight (external testing)
@@ -104,12 +104,13 @@ Swiping on your own? After a few cards, ForkIt points to Friends so you can invi
 **Beta App Description**
 
 ```
-Swipe on recipes or nearby restaurants and invite a friend to your deck. Listen for the new swipe sounds, then try to match on dinner together.
+Try ForkIt’s new Liquid Glass icon on your Home Screen, then invite a friend to swipe on recipes or nearby restaurants until you agree on dinner.
 ```
 
 **What to Test**
 
 ```
+• On iOS 26 or later, switch between the default, dark, clear, and tinted Home Screen styles. Check that both crossed forks are visible in each style, then tap the icon to open ForkIt.
 • Swipe five cards on your own (after the practice tour). A tip under Friends should say “Tap Friends to invite someone to this room.” It should go away after about 8 seconds, on your next swipe, or when you open Friends. Undo a swipe before the fifth and it should wait one more card. With a friend in the room, it shouldn't appear.
 • Check the orange buttons (See the recipe, Directions, and the selected Meal, Distance and Cards options). Their text should be dark and easy to read.
 • With sound on, like one card and pass on the next. Listen for a different sound in each direction. Try the on-screen buttons too.
