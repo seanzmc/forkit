@@ -87,5 +87,5 @@ An optional tour points out the controls on your swipe screen. Try a swipe and w
 - **Release notes** for the testing track (500 chars each language):
 
   ```
-  Swiping on your own? After five cards, ForkIt points to Friends so you can invite someone. Orange buttons now use dark text and gray text is brighter. Open ForkIt to see the forks fly together into a heart, and tap the speaker at the top to mute or unmute sounds. Invite a friend and like the same recipe or restaurant to hear the dinner bell and see confetti when you match.
+  For this test build, start a room, invite a friend, and like the same recipe or restaurant on both phones. Check that you both see the match.
   ```
