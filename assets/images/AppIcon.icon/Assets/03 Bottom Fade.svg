@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1024">
+      <stop offset="0.000000" stop-color="#141E25" stop-opacity="0" />
+      <stop offset="0.749023" stop-color="#141E25" stop-opacity="0" />
+      <stop offset="0.766602" stop-color="#141E25" stop-opacity="0.015" />
+      <stop offset="0.791016" stop-color="#141E25" stop-opacity="0.18" />
+      <stop offset="0.815430" stop-color="#141E25" stop-opacity="0.4" />
+      <stop offset="0.839844" stop-color="#141E25" stop-opacity="0.63" />
+      <stop offset="0.864258" stop-color="#141E25" stop-opacity="0.84" />
+      <stop offset="0.886719" stop-color="#141E25" stop-opacity="0.96" />
+      <stop offset="0.910156" stop-color="#141E25" stop-opacity="1" />
+      <stop offset="1.000000" stop-color="#141E25" stop-opacity="1" />
+    </linearGradient>
+  </defs>
+  <rect x="0" y="760" width="1024" height="264" fill="url(#fade)" />
+</svg>

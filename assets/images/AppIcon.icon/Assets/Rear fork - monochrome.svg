@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="handle-fade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1024">
+      <stop offset="0.00000000" stop-color="#ffffff" stop-opacity="1.00000" />
+      <stop offset="0.75195312" stop-color="#ffffff" stop-opacity="1.00000" />
+      <stop offset="0.76660156" stop-color="#ffffff" stop-opacity="0.98500" />
+      <stop offset="0.79101562" stop-color="#ffffff" stop-opacity="0.84000" />
+      <stop offset="0.81542969" stop-color="#ffffff" stop-opacity="0.64000" />
+      <stop offset="0.83984375" stop-color="#ffffff" stop-opacity="0.40000" />
+      <stop offset="0.86425781" stop-color="#ffffff" stop-opacity="0.19000" />
+      <stop offset="0.88671875" stop-color="#ffffff" stop-opacity="0.06000" />
+      <stop offset="0.90429688" stop-color="#ffffff" stop-opacity="0.01200" />
+      <stop offset="0.91796875" stop-color="#ffffff" stop-opacity="0.00000" />
+      <stop offset="1.00000000" stop-color="#ffffff" stop-opacity="0.00000" />
+    </linearGradient>
+    <mask id="handle-opacity" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect x="0" y="0" width="1024" height="1024" fill="url(#handle-fade)" />
+    </mask>
+  </defs>
+  <path id="rear-fork" d="M 282,251 C 270,238 252,252 265,267 L 400,453 C 415,470 380,492 370,477 L 224,289 C 214,276 196,285 205,300 L 324,498 C 337,516 306,536 294,522 L 168,328 C 159,313 141,325 148,339 L 246,544 C 269,597 306,628 365,621 C 391,617 406,623 420,645 L 454,700 L 527,816 L 612.5824,948 L 727.2359,948 L 574,746 L 495,643 L 473,612 C 452,583 460,570 472,542 C 491,498 472,457 441,424 Z" fill="#ffffff" mask="url(#handle-opacity)" />
+</svg>

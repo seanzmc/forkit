@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="warm-halo">
+      <stop offset="0" stop-color="#f08155" stop-opacity="0.32" />
+      <stop offset="0.48" stop-color="#d8613f" stop-opacity="0.19" />
+      <stop offset="1" stop-color="#d8613f" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <ellipse cx="510" cy="462" rx="462" ry="377" fill="url(#warm-halo)" opacity="0.8" />
+</svg>
