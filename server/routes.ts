@@ -60,8 +60,9 @@ interface Session {
   createdAt: number;
   // Last message or join from anyone, for the idle sweep.
   lastActive: number;
-  // Expo push tokens by member id. Kept when a member disconnects, since the
-  // members who left the app are the ones a match notification is for.
+  // Expo push tokens by member id. Kept when a member disconnects (away),
+  // since members who backgrounded the app are who match notifications are
+  // for; removed when a member explicitly leaves the group.
   pushTokens: Map<string, PushTarget>;
   // Starts at 1; a room where everyone swiped through without a match can
   // ask for another round with fresh places (or the same deck reshuffled).
@@ -1100,9 +1101,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
             announceMatch(session);
           }
         } else if (msg.type === "leave") {
-          // Left the room on purpose: don't hold their place.
+          // Left the room on purpose: don't hold their place or send them a
+          // match notification if the rest of the group matches.
           const session = sessions.get(sessionCode);
           if (session && session.members.get(memberId)?.ws === ws) {
+            session.pushTokens.delete(memberId);
             removeMember(session, memberId);
           }
           memberId = "";
