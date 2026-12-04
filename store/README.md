@@ -28,7 +28,7 @@ a PR alongside the app changes that make them necessary.
 
 ## Screenshots
 
-The iPhone galleries are the build 1.0.4 (18) captures from 2026-12-01 (ForkIt Media library, "6 App & Store/Build 18 Review"); the Play gallery still shows the swipe-first flow from version 1.0.2. Upload the opaque PNG files in filename order.
+The iPhone galleries are 1.0.5 (21) captures from 2026-12-03: a local Release simulator build of `main` (iPhone 18 Pro, iPhone 18 Pro Max, and the iPhone Duo cover display via `simctl io <sim> screenshot --display=<cover display UUID>`), production server, WebSocket test members named Maya and Sam. The Play gallery still shows the swipe-first flow from version 1.0.2. Upload the opaque PNG files in filename order.
 
 Leave the launch splash out of the store galleries. Apple guideline 2.3.3 says screenshots must show the app in use, not merely the splash screen, and Google Play asks for screenshots of the actual in-app experience. Mention a new splash in the release notes instead.
 
