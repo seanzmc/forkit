@@ -237,18 +237,18 @@
   const chapters = all(".chapters details");
   const descriptions = {
     cook: "a Homemade Ramen card being swiped right",
-    places: "a sample Wagyu Burger restaurant card",
+    places: "a sample Prawn Laksa restaurant card",
     practice: "the practice swipe tutorial",
     outcome: "the directions and delivery actions for a restaurant match",
     group: "the Friends room and invite controls",
-    match: "a Homemade Margherita Pizza group match with confetti",
+    match: "a Chicken Parmesan group match with confetti",
   };
   chapters.forEach(chapter => chapter.addEventListener("toggle", () => {
     if (!chapter.open) return;
     chapters.forEach(other => { if (other !== chapter) other.open = false; });
     chapter.dataset.images.split(",").forEach((key, index) => {
       const anchor = $(index ? ".phone-shot.rear" : ".phone-shot.front");
-      const url = "/home-media/build18-" + key + ".webp";
+      const url = "/home-media/app-1.0.5-" + key + ".webp";
       anchor.href = url;
       $("img", anchor).src = url;
       $("img", anchor).alt = "Enlarge " + descriptions[key];
