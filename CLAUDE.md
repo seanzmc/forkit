@@ -10,19 +10,20 @@ npm start             # plain `expo start` for local dev
 npm run expo:dev      # Metro / Expo on :8081 (needs REPLIT_DEV_DOMAIN)
 npm run typecheck     # tsc --noEmit
 npm run lint          # expo lint; lint:fix to fix
-npm run db:push       # drizzle-kit push (requires DATABASE_URL)
+npm run db:push       # unused scaffolding: the app has no database (docs/architecture.md)
 npm run sync:status   # are local main, its node_modules, the server and both apps on origin/main?
 node scripts/release-prep.mjs 1.0.6   # start a store release (docs/release.md#cutting-a-release)
 npx eas-cli@latest metadata:push --non-interactive    # send App Store listing text + screenshots (needs STORE_COPYRIGHT)
 ```
 
-The app needs both processes running. There is **no test suite**: typecheck and lint are the only local checks. CI (`.github/workflows/ci.yml`) also builds the server, runs a boot/health/create-session smoke test, and asserts release-critical `app.json` values. On a fresh checkout run `npx expo customize tsconfig.json` once first: it generates the gitignored `expo-env.d.ts`, and without it typecheck fails with implicit-any errors.
+The app needs both processes running. There is no `npm test`. Local checks are typecheck, lint and `node --test scripts/android-testers/tests/workflow.cjs`; CI's smoke-test step also boots the server and runs `scripts/test-swipe-progress.mjs` and `scripts/test-match-push.ts` against it. CI (`.github/workflows/ci.yml`) also builds the server, runs a boot/health/create-session smoke test, and asserts release-critical `app.json` values. On a fresh checkout run `npx expo customize tsconfig.json` once first: it generates the gitignored `expo-env.d.ts`, and without it typecheck fails with implicit-any errors.
 
 ## Rules for every coding agent
 
 [AGENTS.md](AGENTS.md) points Codex here.
 
 - **Never work in the main checkout.** Don't switch branches or edit files in `~/Projects/Fork-it`; use a worktree or a clone. It must stay on a clean `main`, or the sync agent stops updating it and Metro and the server run from it serve stale code.
+- **Clean up after yourself.** A worktree costs about 1 GB (`node_modules`), and up to 5 GB more after a local native build. Delete the generated `ios/` and `android/` folders once that build is done. After the task's PR merges or closes, remove its worktree from the main checkout with `git worktree remove <path>`. Never remove a worktree you didn't create or one with uncommitted work.
 - **Every change goes through a PR to `main`** ([CONTRIBUTING.md](CONTRIBUTING.md)). Never push to `main`, and push only to branches you created for this task.
 - **Merging to `main` ships everything**: Railway deploys the server, and EAS sends the apps an over-the-air update, or a new store build when the native fingerprint changes.
 - **A native change needs a version bump.** If a PR changes the native fingerprint (native dependency, SDK, `app.json`/`app.config.js` config, plugins, even `package.json` scripts), bump both `version` and `ios.version` in `app.json` (`ios.version` wins on iOS), or CI's `native-version` job fails. Use the `same-version-build` PR label only while that version is not yet approved by Apple.

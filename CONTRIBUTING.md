@@ -4,17 +4,26 @@
 
 ## Flow
 
-1. Branch from `main`: `git switch -c <type>/<short-name>` (e.g. `fix/join-validation`).
+1. Never branch or edit in the main checkout (`~/Projects/Fork-it`): it must stay on a clean `main`
+   ([CLAUDE.md](CLAUDE.md)). Work in a worktree on a new branch from `origin/main`:
+   ```bash
+   cd ~/Projects/Fork-it && git fetch origin
+   git worktree add ../forkit-<short-name> -b <type>/<short-name> origin/main   # e.g. fix/join-validation
+   cd ../forkit-<short-name> && npm ci
+   ```
+   Remove the worktree (`git worktree remove`) once its PR merges or closes.
 2. Commit in small, focused steps.
 3. Run the checks locally:
    ```bash
    npx expo customize tsconfig.json   # once per fresh checkout; generates expo-env.d.ts
    npm run typecheck
    npm run lint
+   node --test scripts/android-testers/tests/workflow.cjs
    ```
 4. Push and open a PR against `main`. Fill in the PR template.
-5. CI (`.github/workflows/ci.yml`) must pass. It runs typecheck, lint, an Expo config
-   check, a server build, and a boot/health/create-session smoke test.
+5. CI (`.github/workflows/ci.yml`) must pass. It runs typecheck, lint, the tester-onboarding tests,
+   an Expo config check, a server build, a boot/health/create-session smoke test with the
+   swipe-progress and match-push scripts, and, on PRs, the native-version check.
 6. Squash-merge once CI is green. Merging to `main` deploys the server on Railway
    and ships the iOS and Android apps through EAS (an over-the-air update, or a
    new store build when native code changed). `npm run sync:status` shows
@@ -29,4 +38,6 @@ iOS build must not target tablets. Change the guard in `ci.yml` if you change th
 ## Repo settings (maintainer, one time)
 
 In GitHub → Settings → Branches, add a rule for `main`: require a pull request,
-require the `CI / check` and `CI / expo-config` status checks, require branches to be up to date.
+require the `CI / check`, `CI / expo-config` and `CI / native-version` status checks, require branches to be up to date.
+`native-version` fails a PR that changes the native fingerprint without bumping `version` and `ios.version`
+in `app.json`; the PR label `same-version-build` lets another build of a version Apple hasn't approved yet through.
