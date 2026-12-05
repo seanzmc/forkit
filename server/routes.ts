@@ -2,6 +2,12 @@ import type { Express } from "express";
 import { createServer, type Server } from "node:http";
 import type { Deck, Dish, Meal, SampleReason, SessionMode } from "../lib/food-data";
 import { DECKS, MEALS, shuffleDishes, shuffleRecipes } from "../lib/food-data";
+import {
+  clientIpFromIncoming,
+  isValidCoords,
+  MAX_ACTIVE_SESSIONS,
+  sessionCreateLimiter,
+} from "./limits";
 import { dealDeck, mealTime } from "./matching";
 import { fetchNearbyRestaurants, logIntegrations, MAX_RADIUS_METERS } from "./places";
 import {
@@ -20,7 +26,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const httpServer = createServer(app);
   attachWebSocket(httpServer);
 
-  setInterval(cleanupStaleSessions, 300000);
+  setInterval(cleanupStaleSessions, 300000).unref();
 
   app.get("/api/health", (_req, res) => {
     res.json({
@@ -34,6 +40,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   app.post("/api/sessions", async (req, res) => {
+    const clientIp = clientIpFromIncoming(req);
+    if (!sessionCreateLimiter.allow(clientIp)) {
+      return res
+        .status(429)
+        .json({ error: "Too many rooms created. Please wait a moment and try again." });
+    }
+    if (sessions.size >= MAX_ACTIVE_SESSIONS) {
+      cleanupStaleSessions();
+      if (sessions.size >= MAX_ACTIVE_SESSIONS) {
+        return res.status(503).json({ error: "Server is busy. Please try again in a moment." });
+      }
+    }
+
     const {
       lat,
       lng,
@@ -86,12 +105,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
         dishes.sort((a, b) => (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
       }
       console.log(`Created cook-in session with ${dishes.length} recipes`);
-    } else if (Number.isFinite(lat) && Number.isFinite(lng) && Number.isFinite(radius) && radius > 0) {
-      const radiusMeters = Math.min(Math.max(radius, 500), MAX_RADIUS_METERS);
-      console.log(`Fetching ${meal} restaurants within ${radiusMeters}m`);
-      ({ dishes, sample } = await fetchNearbyRestaurants(lat, lng, radiusMeters, meal, when));
-      console.log(`Found ${dishes.length} dishes from nearby restaurants`);
-      if (!sample) search = { lat, lng, radius: radiusMeters, meal, when };
+    } else if (lat !== undefined || lng !== undefined) {
+      if (!isValidCoords(lat, lng)) {
+        return res.status(400).json({ error: "Invalid location coordinates." });
+      }
+      if (radius !== undefined && (!Number.isFinite(radius) || radius <= 0)) {
+        return res.status(400).json({ error: "Invalid search radius." });
+      }
+      if (Number.isFinite(radius) && radius > 0) {
+        const radiusMeters = Math.min(Math.max(radius, 500), MAX_RADIUS_METERS);
+        console.log(`Fetching ${meal} restaurants within ${radiusMeters}m`);
+        ({ dishes, sample } = await fetchNearbyRestaurants(
+          lat,
+          lng,
+          radiusMeters,
+          meal,
+          when,
+          undefined,
+          clientIp
+        ));
+        console.log(`Found ${dishes.length} dishes from nearby restaurants`);
+        if (!sample) search = { lat, lng, radius: radiusMeters, meal, when };
+      } else {
+        dishes = shuffleDishes(meal);
+        sample = "no-location";
+      }
     } else {
       dishes = shuffleDishes(meal);
       sample = "no-location";

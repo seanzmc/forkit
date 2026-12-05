@@ -4,11 +4,14 @@ import { chainMenusEnabled, fetchChainDishes, type ChainDish } from "./chain-men
 import { CUISINE_DISHES } from "./cuisine-dishes";
 import { curatedChainDishes } from "./curated-chains";
 import { examplePhotoFor, type DishPhoto } from "./dish-photos";
+import { tryAcquirePlacesSlot } from "./limits";
 import { dealDeck, openAt, pickRandom, type OpeningPeriod } from "./matching";
 import { fetchPopularDishes, menuGroundingEnabled, type GroundedMenu } from "./menu-grounding";
 
 const GOOGLE_API_KEY = process.env.GOOGLE_PLACES_API_KEY || "";
 const PLACES_API_BASE = "https://places.googleapis.com/v1";
+const PLACES_SEARCH_TIMEOUT_MS = 10_000;
+const PHOTO_RESOLVE_TIMEOUT_MS = 6_000;
 
 // Each new round of a dine-out room searches this much farther out (up to
 // Places' 50 km limit), so it has places the last round didn't.
@@ -157,7 +160,10 @@ function pickPhotoIndex(photos: { widthPx?: number; heightPx?: number }[]): numb
 async function resolvePhotoUrl(photoName: string): Promise<string> {
   const url = `${PLACES_API_BASE}/${photoName}/media?maxHeightPx=${CARD_PHOTO_HEIGHT_PX}&maxWidthPx=${CARD_PHOTO_WIDTH_PX}&key=${GOOGLE_API_KEY}`;
   try {
-    const res = await fetch(url, { redirect: "manual" });
+    const res = await fetch(url, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(PHOTO_RESOLVE_TIMEOUT_MS),
+    });
     // Only the redirect target (a googleusercontent URL) is safe to hand to
     // clients. The request URL carries our API key, so never fall back to it;
     // an unresolved photo is skipped instead.
@@ -188,10 +194,17 @@ export async function fetchNearbyRestaurants(
   when: { day: number; minutes: number } | null,
   // Place ids and lowercased names to leave out: ones an earlier round of
   // the room already dealt.
-  exclude?: Set<string>
+  exclude?: Set<string>,
+  clientKey = "global"
 ): Promise<{ dishes: Dish[]; sample?: SampleReason }> {
   if (!GOOGLE_API_KEY) {
     console.warn("No Google Places API key set, using fallback dishes");
+    return { dishes: shuffleDishes(meal), sample: "lookup-failed" };
+  }
+
+  const release = tryAcquirePlacesSlot(clientKey);
+  if (!release) {
+    console.warn("Dine Out lookup budget exhausted, using fallback dishes");
     return { dishes: shuffleDishes(meal), sample: "lookup-failed" };
   }
 
@@ -218,6 +231,7 @@ export async function fetchNearbyRestaurants(
         },
         rankPreference: "POPULARITY",
       }),
+      signal: AbortSignal.timeout(PLACES_SEARCH_TIMEOUT_MS),
     });
 
     if (!response.ok) {
@@ -445,6 +459,8 @@ export async function fetchNearbyRestaurants(
   } catch (error) {
     console.error("Error fetching restaurants:", error);
     return { dishes: shuffleDishes(meal), sample: "lookup-failed" };
+  } finally {
+    release();
   }
 }
 
@@ -468,7 +484,10 @@ export interface RoundSession {
 // The next round's deck: places farther out that haven't been dealt yet, or,
 // when there are none (or it's cook-in, or a sample room), the same deck
 // reshuffled.
-export async function dealNextRound(session: RoundSession): Promise<{ dishes: Dish[]; repeat: boolean }> {
+export async function dealNextRound(
+  session: RoundSession,
+  clientKey = "global"
+): Promise<{ dishes: Dish[]; repeat: boolean }> {
   const search = session.search;
   if (search) {
     const radius = Math.min(search.radius * ROUND_RADIUS_GROWTH, MAX_RADIUS_METERS);
@@ -479,7 +498,8 @@ export async function dealNextRound(session: RoundSession): Promise<{ dishes: Di
       radius,
       search.meal,
       search.when,
-      session.seenPlaces
+      session.seenPlaces,
+      clientKey
     );
     search.radius = radius;
     // A sample result means nothing new was found (or the lookup failed):

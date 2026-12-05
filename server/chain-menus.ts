@@ -282,4 +282,4 @@ export async function fetchChainDishes(placeName: string, meal: Meal): Promise<C
 setInterval(() => {
   const now = Date.now();
   for (const [k, v] of cache) if (now - v.at >= CACHE_TTL_MS) cache.delete(k);
-}, 10 * 60 * 1000);
+}, 10 * 60 * 1000).unref();

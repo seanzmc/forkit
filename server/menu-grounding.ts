@@ -7,12 +7,19 @@
 //     dishes, reachable within one tap (see components/GroundedSource.tsx);
 //   - output is served for the life of a session only, never persisted.
 //
-// Disabled unless GEMINI_API_KEY is set. Any failure returns null and the
-// caller falls back to cuisine-based "suggested" dishes.
+// Off by default. Standard Gemini Developer API terms restrict apps directed
+// to users under 18, and Maps grounding limits displaying output to the user
+// who initiated the request. A configured API key alone must never start
+// lookups; require explicit ENABLE_GEMINI_MENU_GROUNDING=true alongside the
+// key once an appropriate agreement is recorded. Any failure returns null and
+// the caller falls back to cuisine-based "suggested" dishes.
 
 import type { GroundedSource } from "../lib/food-data";
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
+const GEMINI_API_KEY =
+  process.env.ENABLE_GEMINI_MENU_GROUNDING === "true"
+    ? (process.env.GEMINI_API_KEY || "").trim()
+    : "";
 // Measured 2026-10-02 against a real restaurant: gemini-3.5-flash-lite calls
 // the Maps tool but returns no groundingChunks (answers can't be attributed,
 // so all get dropped); gemini-3.5-flash was inconsistent; gemini-3.8-flash
@@ -33,7 +40,9 @@ export interface GroundedMenu {
   sources: GroundedSource[];
 }
 
-export const menuGroundingEnabled = () => !!GEMINI_API_KEY;
+export function menuGroundingEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env.ENABLE_GEMINI_MENU_GROUNDING === "true" && !!(env.GEMINI_API_KEY || "").trim();
+}
 
 interface MapsChunk {
   maps?: { uri?: string; title?: string; placeId?: string };

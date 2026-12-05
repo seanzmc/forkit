@@ -17,7 +17,7 @@ npx eas-cli@latest workflow:run .eas/workflows/production-updates.yml   # publis
 npx eas-cli@latest metadata:push --non-interactive    # send App Store listing text + screenshots (needs STORE_COPYRIGHT)
 ```
 
-The app needs both processes running. There is no `npm test`. Local checks are typecheck, lint, `npx tsx --test scripts/test-matching.ts`, and `node --test scripts/android-testers/tests/workflow.cjs`; CI's smoke-test step also boots the server and runs `scripts/test-swipe-progress.mjs` and `scripts/test-match-push.ts` against it. CI (`.github/workflows/ci.yml`) also builds the server, runs a boot/health/create-session smoke test, and asserts release-critical `app.json` values. In a fresh worktree, run `npm ci && npx expo customize tsconfig.json` before typecheck, lint or tests (`expo customize` generates the gitignored `expo-env.d.ts`, without which typecheck fails with implicit-any errors).
+The app needs both processes running. There is no `npm test`. Local checks are typecheck, lint, `npx tsx --test scripts/test-matching.ts`, `npx tsx --test scripts/test-server-guardrails.ts`, and `node --test scripts/android-testers/tests/workflow.cjs`; CI's smoke-test step also boots the server and runs `scripts/test-swipe-progress.mjs` and `scripts/test-match-push.ts` against it. CI (`.github/workflows/ci.yml`) also builds the server, runs a boot/health/create-session smoke test, and asserts release-critical `app.json` values. In a fresh worktree, run `npm ci && npx expo customize tsconfig.json` before typecheck, lint or tests (`expo customize` generates the gitignored `expo-env.d.ts`, without which typecheck fails with implicit-any errors).
 
 ## Rules for every coding agent
 
