@@ -3,12 +3,38 @@
 // and `railway config apply`.
 import { defineRailway, github, project, service } from "railway/iac";
 
+// Runtime inputs that require a Railway redeploy. Docs, store listings, and
+// client-only changes are excluded so merging them does not restart the server
+// and drop live in-memory rooms. Keep in sync with
+// .github/workflows/verify-deploy.yml and SERVER_PATHS in scripts/sync-status.mjs.
+const SERVER_WATCH_PATTERNS = [
+  "server/**",
+  "lib/food-data.ts",
+  "lib/recipes.ts",
+  "shared/**",
+  "assets/dishes/**",
+  "assets/sounds/**",
+  "assets/images/icon.svg",
+  "assets/images/icon.png",
+  "assets/images/favicon.png",
+  "assets/images/splash-crossed-forks.webp",
+  "assets/images/splash-fork-flight.webp",
+  "app.json",
+  "package.json",
+  "package-lock.json",
+  "tsconfig.json",
+];
+
 export default defineRailway(() => {
   const forkitServer = service("forkit-server", {
     // "Wait for CI" (checkSuites) must stay off: on, Railway waits for
     // verify-deploy while verify-deploy waits for Railway, and every deploy is skipped.
     source: github("seanzmc/forkit", { branch: "main", checkSuites: false }),
-    build: { builder: "NIXPACKS", buildCommand: "npm run server:build" },
+    build: {
+      builder: "NIXPACKS",
+      buildCommand: "npm run server:build",
+      watchPatterns: SERVER_WATCH_PATTERNS,
+    },
     start: "npm run server:prod",
     healthcheck: "/api/health",
     healthcheckTimeout: 30,
