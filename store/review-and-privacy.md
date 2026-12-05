@@ -12,7 +12,7 @@ Facts the answers below rest on. Verify them again before submitting.
 | Data | Where it goes | How long |
 | --- | --- | --- |
 | Display name (optional; defaults to Guest, max 24 chars, server-side profanity/slur filter) | Server memory; shown to others in the room | Until you leave the group or the session ends (every member has left or been away 15 min, server restart, or 1 h idle) |
-| Random member ID (app-generated UUID, not tied to the device or any account) | AsyncStorage on the device; server memory while in a room | On the device until the app is deleted; on the server session only |
+| Random member ID & private reconnect token (app-generated per room, never reused across rooms) | AsyncStorage on the device (latest room only); server memory while in a room (reconnect token is never broadcast) | Replaced on the next room or cleared on Leave group / app deletion; on the server session only |
 | Location (lat/lng, `Accuracy.Balanced`), dine-out only, from whoever creates the room | Server, then Google Places, at creation and on each new round. Never sent to Gemini (which is off by default and would receive only restaurants' names, addresses and coordinates) | Server memory while the room is open (`session.search`, for the next round's search); never logged or written to disk |
 | Local weekday and time of day, dine-out only | Server, to check opening hours | Same as location |
 | Swipes | Personal Cook In votes stay on the device until an invite. Dine Out and shared Cook In votes go to server memory. Native also keeps the last room’s votes on the device for reconnects. | On the server for the session. The local record is replaced by the next room or removed when the app is deleted. |
@@ -103,7 +103,6 @@ field.
 | Play data type | Collected | Shared | Processed ephemerally | Required / optional | Purpose |
 | --- | --- | --- | --- | --- | --- |
 | Location → Approximate location | Yes | No* | No | Optional | App functionality |
-| Location → Precise location | Yes | No* | No | Optional | App functionality |
 | Personal info → Name | Yes | No | No | Optional | App functionality |
 | App activity → Other actions (swipes) | Yes | No | No | Required | App functionality |
 | App info and performance → Crash logs (`expo-updates`) | Yes | No | No | Required | Analytics |
@@ -111,8 +110,11 @@ field.
 
 Notes (closed testing is in scope — keep Play Console in sync during alpha):
 
-- **Both location types**, because the manifest declares
-  `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION`.
+- **Approximate location only on Android:** `app.json` requests only
+  `ACCESS_COARSE_LOCATION` and blocks `ACCESS_FINE_LOCATION` via
+  `android.blockedPermissions` (`tools:node="remove"` in the merged manifest),
+  so Android never requests precise GPS location (satisfying Google Play's
+  January 27, 2027 fine-location policy without a fine-location declaration).
 - **\*Google Places sharing basis:** Play exempts transfers to service
   providers acting solely on our behalf (Expo, FCM, Railway), and showing your
   display name to friends in a room you joined. Google Maps Platform's standard

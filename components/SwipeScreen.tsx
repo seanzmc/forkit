@@ -18,7 +18,7 @@ import { SheetButton, SwipeSheet, sheetStyles } from "./SwipeSheet";
 import { SwipeReview } from "./SwipeReview";
 import { dineRequest, preferredDineSettings, rememberDineSettings, type DineSettings } from "@/lib/dine-out";
 import { mealForTime, shuffleDishes, shuffleRecipes, type Dish, type SessionMode } from "@/lib/food-data";
-import { getMemberId } from "@/lib/member-id";
+import { getRoomIdentity, type RoomIdentity } from "@/lib/member-id";
 import { getMatchPushRegistration } from "@/lib/push";
 import { playCue, ringForMatch, setSoundsMuted, useSoundsMuted } from "@/lib/sounds";
 import { apiRequest } from "@/lib/query-client";
@@ -112,7 +112,11 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const [lost, setLost] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const [detail, setDetail] = useState<Dish | null>(null);
-  const [userId, setUserId] = useState("");
+  const [roomIdentityState, setRoomIdentityState] = useState<(RoomIdentity & { code: string }) | null>(null);
+  const activeRoomCode = liveDeck.code?.toUpperCase();
+  const roomIdentity = activeRoomCode && roomIdentityState?.code === activeRoomCode ? roomIdentityState : null;
+  const userId = roomIdentity?.memberId ?? "";
+  const reconnectToken = roomIdentity?.reconnectToken ?? "";
   const [name, setName] = useState("");
   const nameRef = useRef("");
   // The name last written to storage and sent to the room, so blur,
@@ -131,20 +135,31 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   useEffect(() => {
     mounted.current = true;
     let active = true;
-    Promise.all([getMemberId(), AsyncStorage.getItem("userName").catch(() => null)]).then(([id, stored]) => {
-      if (!active) return;
-      if (!nameRef.current) {
-        nameRef.current = stored ?? "";
-        savedName.current = nameRef.current.trim();
-        setName(nameRef.current);
-      }
-      setUserId(id);
-    });
+    void AsyncStorage.getItem("userName")
+      .catch(() => null)
+      .then((stored) => {
+        if (!active) return;
+        if (!nameRef.current) {
+          nameRef.current = stored ?? "";
+          savedName.current = nameRef.current.trim();
+          setName(nameRef.current);
+        }
+      });
     return () => {
       active = false;
       mounted.current = false;
     };
   }, []);
+  useEffect(() => {
+    if (!activeRoomCode) return;
+    let active = true;
+    void getRoomIdentity(activeRoomCode).then((id) => {
+      if (active) setRoomIdentityState({ code: activeRoomCode, ...id });
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeRoomCode]);
   const startTour = useCallback(() => {
     const current = latest.current;
     // Keep the current card and group visible. A completed deck needs a card
@@ -302,6 +317,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const room = useSwipeRoom(
     focused ? liveDeck.code : undefined,
     userId,
+    reconnectToken,
     () => {
       const current = latest.current;
       return {
@@ -899,7 +915,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                 name={name}
                 total={cards.length}
                 count={count}
-                busy={!tour && (busy || !userId)}
+                busy={!tour && (busy || (!!liveDeck.code && !userId))}
                 tourTarget={tour?.step === "invite" ? target : undefined}
                 onName={(value) => {
                   nameRef.current = value;

@@ -30,7 +30,7 @@ Commons images under CC licenses, credited on each card.
 
 **Age rating:** see [review-and-privacy.md](review-and-privacy.md#age-rating).
 
-## Version 1.0.6
+## Version 1.0.7
 
 **Promotional text** [131 / 170] — editable any time without a new build.
 
@@ -93,10 +93,10 @@ https://forkit.seanzmc.com/privacy
 2026 <legal name of the Apple developer account holder>
 ```
 
-**What's New** [143 / 4000]
+**What's New** [158 / 4000]
 
 ```
-ForkIt has a new icon. On iOS 26 and later, the crossed forks appear in Liquid Glass and follow your Home Screen’s dark, clear, or tinted look.
+Privacy and reliability improvements: each room now uses its own member ID with a private reconnect token, and choosing Leave group stops match notifications.
 ```
 
 ## TestFlight (external testing)
@@ -104,20 +104,18 @@ ForkIt has a new icon. On iOS 26 and later, the crossed forks appear in Liquid G
 **Beta App Description**
 
 ```
-Try ForkIt’s new Liquid Glass icon on your Home Screen, then invite a friend to swipe on recipes or nearby restaurants until you agree on dinner.
+Invite a friend to swipe on recipes or nearby restaurants until you agree on dinner. Version 1.0.7 strengthens room privacy and reconnect security.
 ```
 
 **What to Test**
 
 ```
-• On iOS 26 or later, switch between the default, dark, clear, and tinted Home Screen styles. Check that both crossed forks are visible in each style, then tap the icon to open ForkIt.
-• Swipe five cards on your own (after the practice tour). A tip under Friends should say “Tap Friends to invite someone to this room.” It should go away after about 8 seconds, on your next swipe, or when you open Friends. Undo a swipe before the fifth and it should wait one more card. With a friend in the room, it shouldn't appear.
-• Check the orange buttons (See the recipe, Directions, and the selected Meal, Distance and Cards options). Their text should be dark and easy to read.
-• With sound on, like one card and pass on the next. Listen for a different sound in each direction. Try the on-screen buttons too.
-• Browse Cook In alone. Open a recipe, adjust servings and share the shopping list.
-• Like a card before inviting. Open Friends, share the link, and join on a second device. Like the same card there. With both apps open and sound on, listen for one dinner bell per device and look for confetti. With Reduce Motion on, the match should appear without confetti.
-• Try a Dine Out deck by place and by dish. Check directions, delivery, maps, call and website actions where offered.
-• Finish the deck with no agreement, start a new round, and try returning to a room from a link or match notification.
+• Start a room, swipe a few cards, background or force-close ForkIt, then reopen it and confirm your swipes and place in the room are restored.
+• Open Friends and tap Leave group in a shared room. When the remaining members match, confirm the device that left does not receive a match notification, while a member who only backgrounded the app still does.
+• Try setting a display name in Friends (normal names should stay as typed; profanity should fall back to Guest).
+• Browse Cook In alone, open a recipe, adjust servings, and share the shopping list.
+• Try a Dine Out deck by place and by dish at 1, 3, and 5 miles. Check directions, delivery, maps, call, and website actions where offered.
+• Finish a deck with no agreement, start a new round, and return to a room from an invite link or match notification.
 ```
 
 **Feedback email:** the same address as the contact on `/privacy`.

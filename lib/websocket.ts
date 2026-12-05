@@ -33,7 +33,10 @@ export type SessionState = {
   matchedDish?: import("./food-data").Dish;
 };
 
-// On join the client sends its code, userId, name and optional pushToken.
+// On join the client sends its code, room-scoped userId, private reconnectToken
+// (never broadcast; required to reclaim a protected member slot), name and
+// optional pushToken. Older clients that omit reconnectToken can still join
+// and reconnect as unprotected legacy members, but cannot replace protected ones.
 // New push_token registrations also send matchChannel for the bundled bell.
 // The swipe screen asks for absolute counts with supportsSwipeCounts. On
 // reconnect it can also send its own private swipes and their round.

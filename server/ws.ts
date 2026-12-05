@@ -20,7 +20,9 @@ import {
   broadcastToSession,
   cleanMemberName,
   getSessionState,
+  isValidReconnectToken,
   passHostIfAway,
+  reconnectTokensMatch,
   rememberPlaces,
   removeMember,
   sessions,
@@ -104,7 +106,18 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
             return;
           }
 
-          if (!session.members.has(msg.userId) && session.members.size >= MAX_MEMBERS_PER_SESSION) {
+          if (msg.reconnectToken !== undefined && !isValidReconnectToken(msg.reconnectToken)) {
+            ws.send(JSON.stringify({ type: "error", message: "Invalid reconnect token" }));
+            return;
+          }
+
+          const existing = session.members.get(msg.userId);
+          if (existing?.reconnectToken && !reconnectTokensMatch(existing.reconnectToken, msg.reconnectToken)) {
+            ws.send(JSON.stringify({ type: "error", message: "Unable to rejoin as this member" }));
+            return;
+          }
+
+          if (!existing && session.members.size >= MAX_MEMBERS_PER_SESSION) {
             ws.send(JSON.stringify({ type: "error", message: "This room is full" }));
             return;
           }
@@ -115,7 +128,6 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
           const target = matchPushTarget(msg.pushToken, msg.matchChannel);
           if (target) session.pushTokens.set(memberId, target);
 
-          const existing = session.members.get(memberId);
           clearTimeout(existing?.awayTimer);
 
           // A swipe screen that lost its socket rejoins with every swipe it
@@ -134,12 +146,21 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
             msg.swipes === undefined || (msg.round ?? 1) !== session.round
               ? (existing?.swipes ?? {})
               : replayed;
+          // Preserve a protected member's credential on reconnect; legacy
+          // members without a token stay unprotected so older clients can still
+          // reconnect without being locked out.
+          const reconnectToken = existing
+            ? existing.reconnectToken
+            : isValidReconnectToken(msg.reconnectToken)
+              ? msg.reconnectToken
+              : undefined;
           session.members.set(memberId, {
             id: memberId,
             name: cleanMemberName(msg.name),
             ws,
             supportsSwipeCounts: msg.supportsSwipeCounts === true,
             swipes,
+            reconnectToken,
           });
 
           // The first one in hosts; so does whoever arrives while the host
@@ -179,7 +200,13 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
           memberId = "";
         } else if (msg.type === "start") {
           const session = sessions.get(sessionCode);
-          if (!session || session.status !== "lobby" || session.hostId !== memberId) return;
+          if (
+            !session ||
+            session.status !== "lobby" ||
+            session.hostId !== memberId ||
+            session.members.get(memberId)?.ws !== ws
+          )
+            return;
           if (session.members.size < 1) return;
 
           session.status = "swiping";
@@ -219,7 +246,7 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
           // Anyone can ask once everyone has swiped through with no match;
           // a second ask while the first is dealing is ignored.
           const session = sessions.get(sessionCode);
-          if (!session || !session.members.has(memberId) || session.refreshing) return;
+          if (!session || session.members.get(memberId)?.ws !== ws || session.refreshing) return;
           if (!roundFinished(session)) return;
 
           session.refreshing = true;
@@ -254,7 +281,9 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
           // while on iOS, or wait on the permission prompt).
           const session = sessions.get(sessionCode);
           const target = matchPushTarget(msg.pushToken, msg.matchChannel);
-          if (session && memberId && target) session.pushTokens.set(memberId, target);
+          if (session && memberId && session.members.get(memberId)?.ws === ws && target) {
+            session.pushTokens.set(memberId, target);
+          }
         } else if (msg.type === "ping") {
           ws.send(JSON.stringify({ type: "pong" }));
         }

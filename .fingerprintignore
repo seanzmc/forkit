@@ -1,0 +1,3 @@
+# Prevent non-native .gitignore edits from changing Expo's native fingerprint
+# (runtimeVersion) and breaking OTA compatibility with installed binaries.
+.gitignore

@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { WebSocket } from "ws";
 import type { Deck, Dish, Meal, SampleReason, SessionMode } from "../lib/food-data";
 import { checkForMatch } from "./matching";
@@ -20,8 +21,23 @@ export interface SessionMember {
   ws: WebSocket;
   supportsSwipeCounts: boolean;
   swipes: Record<string, "like" | "pass">;
+  // Unbroadcast secret bound to this member on join; required to reclaim
+  // this member slot on reconnect. Absent for legacy pre-1.0.7 clients.
+  reconnectToken?: string;
   // Set while the member's socket is closed; drops them when it fires.
   awayTimer?: ReturnType<typeof setTimeout>;
+}
+
+export function isValidReconnectToken(value: unknown): value is string {
+  return typeof value === "string" && value.length >= 16 && value.length <= 128;
+}
+
+export function reconnectTokensMatch(expected: string, actual: unknown): boolean {
+  if (!isValidReconnectToken(actual)) return false;
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(actual, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
 }
 
 export interface Session {
