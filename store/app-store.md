@@ -93,10 +93,12 @@ https://forkit.seanzmc.com/privacy
 2026 <legal name of the Apple developer account holder>
 ```
 
-**What's New** [158 / 4000]
+**What's New** [327 / 4000]
 
 ```
-Privacy and reliability improvements: each room now uses its own member ID with a private reconnect token, and choosing Leave group stops match notifications.
+ForkIt has a new icon. On iOS 26 and later, the crossed forks appear in Liquid Glass and follow your Home Screen’s dark, clear, or tinted look.
+
+This update also brings privacy and reliability improvements: each room now uses its own member ID with a private reconnect token, and choosing Leave group stops match notifications.
 ```
 
 ## TestFlight (external testing)
@@ -104,12 +106,13 @@ Privacy and reliability improvements: each room now uses its own member ID with 
 **Beta App Description**
 
 ```
-Invite a friend to swipe on recipes or nearby restaurants until you agree on dinner. Version 1.0.7 strengthens room privacy and reconnect security.
+Try ForkIt’s new Liquid Glass icon on your Home Screen, then invite a friend to swipe on recipes or nearby restaurants until you agree on dinner. Version 1.0.7 also strengthens room privacy and reconnect security.
 ```
 
 **What to Test**
 
 ```
+• On iOS 26 or later, switch between the default, dark, clear, and tinted Home Screen styles. Check that both crossed forks are clearly visible in each style (especially dark mode), then tap the icon to open ForkIt.
 • Start a room, swipe a few cards, background or force-close ForkIt, then reopen it and confirm your swipes and place in the room are restored.
 • Open Friends and tap Leave group in a shared room. When the remaining members match, confirm the device that left does not receive a match notification, while a member who only backgrounded the app still does.
 • Try setting a display name in Friends (normal names should stay as typed; profanity should fall back to Guest).
