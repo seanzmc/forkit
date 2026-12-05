@@ -3,9 +3,9 @@
 //
 // Does the mechanical part and lists what a person (or agent) still has to
 // write, all in the working tree for one PR:
-// 1. Sets "version" and "ios.version" in app.json. Merging that PR builds both
-//    apps and sends them to TestFlight and the Play closed track
-//    (fingerprint.config.js puts the version in the native fingerprint).
+// 1. Sets "version" and "ios.version" in app.json. Merging that PR and pushing
+//    the v<next> tag builds both apps and sends them to TestFlight and the Play
+//    closed track (fingerprint.config.js puts the version in the native fingerprint).
 // 2. Renames "## Version <old>" in store/app-store.md, which store.config.js
 //    reads for `npx eas-cli@latest metadata:push --non-interactive`.
 // 3. Prints the commits merged since the last version bump, to write the
@@ -77,5 +77,7 @@ Still to write in this PR (describe what users see, in on-screen words):
   store/google-play.md Testing track notes: Release notes (500 chars)
   store/screenshots/   retake if a pictured screen changed (see store/README.md)
 Then: node store/check-lengths.js --fix
-After the merge builds ${next}: npx eas-cli@latest metadata:push --non-interactive (needs STORE_COPYRIGHT), add the build to
+After merging to main, tag and push to trigger the EAS builds:
+  git tag v${next} && git push origin v${next}
+Once the ${next} build processes: npx eas-cli@latest metadata:push --non-interactive (needs STORE_COPYRIGHT), add the build to
 Friends in TestFlight, and submit for App Review. Full list: docs/release.md "Cutting a release".`);

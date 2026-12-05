@@ -13,6 +13,7 @@ npm run lint          # expo lint; lint:fix to fix
 npm run db:push       # unused scaffolding: the app has no database (docs/architecture.md)
 npm run sync:status   # are local main, its node_modules, the server and both apps on origin/main?
 node scripts/release-prep.mjs 1.0.6   # start a store release (docs/release.md#cutting-a-release)
+npx eas-cli@latest workflow:run .eas/workflows/production-updates.yml   # publish a manual production OTA update
 npx eas-cli@latest metadata:push --non-interactive    # send App Store listing text + screenshots (needs STORE_COPYRIGHT)
 ```
 
@@ -25,10 +26,10 @@ The app needs both processes running. There is no `npm test`. Local checks are t
 - **Never work in the main checkout.** Don't switch branches or edit files in `~/Projects/Fork-it`; use a worktree or a clone. It must stay on a clean `main`, or the sync agent stops updating it and Metro and the server run from it serve stale code.
 - **Clean up after yourself.** A worktree costs about 1 GB (`node_modules`), and up to 5 GB more after a local native build. Delete the generated `ios/` and `android/` folders once that build is done. After the task's PR merges or closes, remove its worktree from the main checkout with `git worktree remove <path>`. Never remove a worktree you didn't create or one with uncommitted work.
 - **Every change goes through a PR to `main`** ([CONTRIBUTING.md](CONTRIBUTING.md)). Never push to `main`, and push only to branches you created for this task.
-- **Merging to `main` ships everything**: Railway deploys the server, and EAS sends the apps an over-the-air update, or a new store build when the native fingerprint changes.
+- **Merging to `main` deploys the server only**: Railway auto-deploys `main`. Mobile apps do **not** build or publish automatically on merge: store builds run when a version tag (`v*`, e.g. `v1.0.7`) is pushed (`.eas/workflows/production-builds.yml`), and production over-the-air updates are triggered manually (`.eas/workflows/production-updates.yml`, reserved for eligible bug fixes / small tweaks per Apple Guideline 2.5.2).
 - **A native change needs a version bump.** If a PR changes the native fingerprint (native dependency, SDK, `app.json`/`app.config.js` config, plugins, even `package.json` scripts), bump both `version` and `ios.version` in `app.json` (`ios.version` wins on iOS), or CI's `native-version` job fails. Use the `same-version-build` PR label only while that version is not yet approved by Apple.
-- **`[skip eas]`** in a commit or squash-merge subject stops the app update. Use it only when the change touches no app code (`app/`, `components/`, `lib/`, `constants/`, `assets/`, `shared/`, `app.json`, `app.config.js`, `package.json`). To hold a release, ask the user.
-- **Never run `eas update` without `--environment production`.** Run EAS as `npx eas-cli@latest`; it is deliberately not a dependency.
+- **`[skip eas]`** is still recognized by `scripts/release-prep.mjs` to exclude non-app commits (`server/`, `docs/`, `store/`, `scripts/`) from release-note commit lists; use it on PRs that touch no app code (`app/`, `components/`, `lib/`, `constants/`, `assets/`, `shared/`, `app.json`, `app.config.js`, `package.json`).
+- **Never run `eas update` without `--environment production`.** Prefer triggering `.eas/workflows/production-updates.yml` manually. Run EAS as `npx eas-cli@latest`; it is deliberately not a dependency.
 - **Privacy changes travel together.** If a change alters what data the app collects or where it goes, update `server/templates/privacy-policy.html` and `store/review-and-privacy.md` in the same PR.
 - **Tester guides quote on-screen labels.** A PR that renames a button or label they quote must update `docs/testers-guide.html` and `docs/android-testers-guide.html` and republish them ([docs/release.md](docs/release.md#tester-guides)).
 
