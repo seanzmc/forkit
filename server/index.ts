@@ -2,11 +2,15 @@ import express from "express";
 import type { Request, Response, NextFunction } from "express";
 import { DISHES, RECIPES } from "../lib/food-data";
 import { ingredientText, RECIPE_DETAILS } from "../lib/recipes";
+import { escapeHtml, escapeJsString, resolvePublicOrigin, type PublicOrigin } from "./origin";
 import { registerRoutes } from "./routes";
 import * as fs from "fs";
 import * as path from "path";
 
 const app = express();
+// Railway sits behind one reverse proxy hop; trust that hop so req.ip
+// reflects the client IP for rate limiting without trusting arbitrary chains.
+app.set("trust proxy", 1);
 const log = console.log;
 
 // Bump this when the privacy policy text changes.
@@ -154,41 +158,26 @@ function serveExpoManifest(platform: string, res: Response) {
 }
 
 function serveLandingPage({
-  req,
   res,
   landingPageTemplate,
   appName,
+  publicOrigin,
 }: {
-  req: Request;
   res: Response;
   landingPageTemplate: string;
   appName: string;
+  publicOrigin: PublicOrigin;
 }) {
-  const forwardedProto = req.header("x-forwarded-proto");
-  const protocol = forwardedProto || req.protocol || "https";
-  const forwardedHost = req.header("x-forwarded-host");
-  const host = forwardedHost || req.get("host");
-  const baseUrl = `${protocol}://${host}`;
-  const expsUrl = `${host}`;
-
-  log(`baseUrl`, baseUrl);
-  log(`expsUrl`, expsUrl);
-
   const html = landingPageTemplate
-    .replace(/BASE_URL_PLACEHOLDER/g, baseUrl)
-    .replace(/EXPS_URL_PLACEHOLDER/g, expsUrl)
-    .replace(/APP_NAME_PLACEHOLDER/g, appName);
+    .replace(/EXPS_DEEP_LINK_JS_PLACEHOLDER/g, () =>
+      escapeJsString(`exps://${publicOrigin.host}`),
+    )
+    .replace(/BASE_URL_PLACEHOLDER/g, () => escapeHtml(publicOrigin.origin))
+    .replace(/EXPS_URL_PLACEHOLDER/g, () => escapeHtml(publicOrigin.host))
+    .replace(/APP_NAME_PLACEHOLDER/g, () => escapeHtml(appName));
 
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.status(200).send(html);
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function storeButtons(): string {
@@ -199,7 +188,7 @@ function storeButtons(): string {
   return apple + android;
 }
 
-function configureExpoAndLanding(app: express.Application) {
+function configureExpoAndLanding(app: express.Application, publicOrigin: PublicOrigin) {
   const templatePath = path.resolve(
     process.cwd(),
     "server",
@@ -234,16 +223,14 @@ function configureExpoAndLanding(app: express.Application) {
     })
     .sort((a, b) => featuredIds.indexOf(a.id) - featuredIds.indexOf(b.id));
   const homeDeck = JSON.stringify(featuredDishes).replace(/</g, "\\u003c");
-  const serveHome = (req: Request, res: Response) => {
-    const protocol = req.header("x-forwarded-proto") || req.protocol || "https";
-    const host = req.header("x-forwarded-host") || req.get("host");
+  const serveHome = (_req: Request, res: Response) => {
     const html = homeTemplate
       .replace("HOME_DECK_PLACEHOLDER", () => homeDeck)
-      .replace(/STORE_BUTTONS_PLACEHOLDER/g, storeButtons())
-      .replace(/BASE_URL_PLACEHOLDER/g, `${protocol}://${host}`)
-      .replace(/CONTACT_EMAIL_PLACEHOLDER/g, PRIVACY_CONTACT_EMAIL)
+      .replace(/STORE_BUTTONS_PLACEHOLDER/g, () => storeButtons())
+      .replace(/BASE_URL_PLACEHOLDER/g, () => escapeHtml(publicOrigin.origin))
+      .replace(/CONTACT_EMAIL_PLACEHOLDER/g, () => escapeHtml(PRIVACY_CONTACT_EMAIL))
       .replace(/YEAR_PLACEHOLDER/g, String(new Date().getFullYear()))
-      .replace(/APP_NAME_PLACEHOLDER/g, appName);
+      .replace(/APP_NAME_PLACEHOLDER/g, () => escapeHtml(appName));
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.status(200).send(html);
   };
@@ -262,8 +249,8 @@ function configureExpoAndLanding(app: express.Application) {
     res.redirect(302, "/");
   });
 
-  app.get("/preview", (req: Request, res: Response) => {
-    serveLandingPage({ req, res, landingPageTemplate, appName });
+  app.get("/preview", (_req: Request, res: Response) => {
+    serveLandingPage({ res, landingPageTemplate, appName, publicOrigin });
   });
 
   // The App Store and Play Console both require a publicly reachable privacy
@@ -403,17 +390,19 @@ function setupErrorHandler(app: express.Application) {
 }
 
 (async () => {
+  const port = parseInt(process.env.PORT || "5000", 10);
+  const publicOrigin = resolvePublicOrigin(process.env, port);
+
   setupCors(app);
   setupBodyParsing(app);
   setupRequestLogging(app);
 
-  configureExpoAndLanding(app);
+  configureExpoAndLanding(app, publicOrigin);
 
   const server = await registerRoutes(app);
 
   setupErrorHandler(app);
 
-  const port = parseInt(process.env.PORT || "5000", 10);
   server.listen(
     {
       port,

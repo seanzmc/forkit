@@ -99,7 +99,27 @@ async function checkRestaurantMajority() {
   assert.equal((await host.next("match")).dish.restaurant, samePlace[0].restaurant);
 }
 
+async function checkOversizedPayloadContained() {
+  const abuser = new WebSocket(origin.replace("http:", "ws:") + "/ws");
+  sockets.push(abuser);
+  await once(abuser, "open", { signal });
+  const closed = once(abuser, "close", { signal });
+  abuser.send(JSON.stringify({ type: "ping", pad: "x".repeat(20 * 1024) }));
+  const [closeCode] = await closed;
+  assert.equal(closeCode, 1009);
+
+  // Server must still be alive and serving normal sockets afterwards.
+  const healthy = new WebSocket(origin.replace("http:", "ws:") + "/ws");
+  sockets.push(healthy);
+  await once(healthy, "open", { signal });
+  const reply = once(healthy, "message", { signal });
+  healthy.send(JSON.stringify({ type: "ping" }));
+  const [raw] = await reply;
+  assert.deepEqual(JSON.parse(String(raw)), { type: "pong" });
+}
+
 try {
+  await checkOversizedPayloadContained();
   await checkInviteAfterSwiping();
   await checkRestaurantMajority();
   const response = await fetch(origin + "/api/sessions", {

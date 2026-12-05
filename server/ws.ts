@@ -1,5 +1,15 @@
 import type { Server } from "node:http";
 import { WebSocketServer } from "ws";
+import {
+  clientIpFromIncoming,
+  MAX_MEMBERS_PER_SESSION,
+  MAX_WS_CONNECTIONS,
+  MAX_WS_CONNECTIONS_PER_IP,
+  MAX_WS_PAYLOAD_BYTES,
+  SlidingWindowLimiter,
+  WS_MESSAGES_PER_WINDOW,
+  WS_WINDOW_MS,
+} from "./limits";
 import { checkForMatch, dealDeck, replayedSwipes, roundFinished } from "./matching";
 import { dealNextRound } from "./places";
 import { matchPushTarget } from "./push";
@@ -17,13 +27,54 @@ import {
 } from "./sessions";
 
 export function attachWebSocket(httpServer: Server): WebSocketServer {
-  const wss = new WebSocketServer({ server: httpServer, path: "/ws" });
+  const wss = new WebSocketServer({
+    server: httpServer,
+    path: "/ws",
+    maxPayload: MAX_WS_PAYLOAD_BYTES,
+  });
 
-  wss.on("connection", (ws) => {
+  wss.on("error", (err) => {
+    console.error("WSS error:", err.message);
+  });
+
+  let activeConnections = 0;
+  const connectionsByIp = new Map<string, number>();
+
+  wss.on("connection", (ws, req) => {
+    // Always attach an error listener before any close/read so protocol or
+    // maxPayload violations close only this socket instead of crashing Node.
+    ws.on("error", (err) => {
+      console.warn("WS socket error:", err.message);
+    });
+
+    const clientIp = clientIpFromIncoming(req);
+    const ipCount = connectionsByIp.get(clientIp) ?? 0;
+    if (activeConnections >= MAX_WS_CONNECTIONS || ipCount >= MAX_WS_CONNECTIONS_PER_IP) {
+      ws.close(1013, "Too many connections");
+      return;
+    }
+    activeConnections += 1;
+    connectionsByIp.set(clientIp, ipCount + 1);
+
+    let connectionReleased = false;
+    const releaseConnection = () => {
+      if (connectionReleased) return;
+      connectionReleased = true;
+      activeConnections = Math.max(0, activeConnections - 1);
+      const nextCount = (connectionsByIp.get(clientIp) ?? 1) - 1;
+      if (nextCount <= 0) connectionsByIp.delete(clientIp);
+      else connectionsByIp.set(clientIp, nextCount);
+    };
+
+    const msgLimiter = new SlidingWindowLimiter(WS_MESSAGES_PER_WINDOW, WS_WINDOW_MS, 1);
     let memberId = "";
     let sessionCode = "";
 
     ws.on("message", (data) => {
+      if (!msgLimiter.allow("ws")) {
+        ws.send(JSON.stringify({ type: "error", message: "Too many messages" }));
+        return;
+      }
       try {
         const msg = JSON.parse(data.toString());
         const current = sessions.get(sessionCode);
@@ -50,6 +101,11 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
 
           if (typeof msg.userId !== "string" || !msg.userId || msg.userId.length > 64) {
             ws.send(JSON.stringify({ type: "error", message: "Invalid user id" }));
+            return;
+          }
+
+          if (!session.members.has(msg.userId) && session.members.size >= MAX_MEMBERS_PER_SESSION) {
+            ws.send(JSON.stringify({ type: "error", message: "This room is full" }));
             return;
           }
 
@@ -168,7 +224,7 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
 
           session.refreshing = true;
           broadcastToSession(session, { type: "round_loading" });
-          void dealNextRound(session)
+          void dealNextRound(session, clientIp)
             .catch((err) => {
               console.error("New round error:", err);
               return { dishes: dealDeck(session.dishes, session.deck), repeat: true };
@@ -208,6 +264,7 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
     });
 
     ws.on("close", () => {
+      releaseConnection();
       if (!sessionCode || !memberId) return;
       const session = sessions.get(sessionCode);
       if (!session) return;
