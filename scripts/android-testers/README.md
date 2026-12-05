@@ -2,6 +2,13 @@
 
 Share the [Android signup form](https://docs.google.com/forms/d/e/1FAIpQLSdT20TuugOF8F2Axs1h2ID_9IR5RMJs584phhH9FrKOma3EMA/viewform). It collects the verified Google account used in the Play Store and requires the tester to acknowledge the 14-day commitment. The published Alpha track uses `forkit-testers@googlegroups.com`.
 
+## Tester privacy notice (Google Form)
+
+Because this signup form is off-app and collects verified Google email addresses in a linked Google Sheet and Google Group, keep a short notice in the form description covering:
+- **Purpose:** Used only to add the account to `forkit-testers@googlegroups.com` for Google Play closed testing and to send the opt-in/install email.
+- **Retention:** Addresses are kept only for the duration of the closed test and removed from the sheet and group once ForkIt launches publicly on Google Play (or sooner on request).
+- **Withdrawal / deletion:** Testers can leave `forkit-testers@googlegroups.com` at any time or email `seanzmc9613@gmail.com` to have their signup row and group membership deleted.
+
 ## Add a tester
 
 1. A submission adds a **Pending** row in the linked spreadsheet’s **Testers** tab. You receive an email with the address and the group’s [Members page](https://groups.google.com/g/forkit-testers/members). For a batch, open **ForkIt testers → Show emails to add to the group**.

@@ -11,14 +11,15 @@ Facts the answers below rest on. Verify them again before submitting.
 
 | Data | Where it goes | How long |
 | --- | --- | --- |
-| Display name (typed, max 24 chars) | Server memory; shown to others in the room | Until the session ends (every member has left or been away 15 min, server restart, or 1 h idle) |
+| Display name (optional; defaults to Guest, max 24 chars, server-side profanity/slur filter) | Server memory; shown to others in the room | Until you leave the group or the session ends (every member has left or been away 15 min, server restart, or 1 h idle) |
 | Random member ID (app-generated UUID, not tied to the device or any account) | AsyncStorage on the device; server memory while in a room | On the device until the app is deleted; on the server session only |
-| Location (lat/lng, `Accuracy.Balanced`), dine-out only, from whoever creates the room | Server, then Google Places, at creation and on each new round. Never sent to Gemini, which gets only the restaurants' names, addresses and coordinates | Server memory while the room is open (`session.search`, for the next round's search); never logged or written to disk |
+| Location (lat/lng, `Accuracy.Balanced`), dine-out only, from whoever creates the room | Server, then Google Places, at creation and on each new round. Never sent to Gemini (which is off by default and would receive only restaurants' names, addresses and coordinates) | Server memory while the room is open (`session.search`, for the next round's search); never logged or written to disk |
 | Local weekday and time of day, dine-out only | Server, to check opening hours | Same as location |
 | Swipes | Personal Cook In votes stay on the device until an invite. Dine Out and shared Cook In votes go to server memory. Native also keeps the last room’s votes on the device for reconnects. | On the server for the session. The local record is replaced by the next room or removed when the app is deleted. |
 | Push token, if allowed | Server memory, then Expo push → APNs / FCM | Session only: deleted immediately if you choose Leave group; kept after a disconnect (away) until the session ends or is swept |
+| Stock food photos (Cook In & sample Dine Out cards) | Device loads image URLs directly from Unsplash's CDN (`images.unsplash.com`), which receives the request and device IP | Governed by Unsplash's privacy policy; never logged by our server |
 | Display name, search radius, card style (By place / By dish), walkthrough seen | AsyncStorage on the device | Until the app is deleted |
-| Update check: app version, platform, random install ID (expo-updates) | Expo's update service (EAS Update), on each launch | Held by Expo; never reaches our server |
+| Update check & launch diagnostics: app version, platform, random install ID, failed update IDs & short launch-error message (`expo-updates`) | Expo's update service (EAS Update), automatically on launch | Held by Expo (raw logs with launch-error messages deleted after 3 days); never reaches our server |
 
 No accounts, no analytics or crash SDKs, no ads, no advertising ID, no
 background location, no database. All traffic is HTTPS / WSS.
@@ -41,7 +42,7 @@ To test a match, use two devices.
 
 For Dine Out, tap Dine Out and allow location to see nearby restaurants. Tap the meal and distance to change the meal, radius or card style. By place lets you tap the sides of a photo to flip through dishes from that restaurant. The middle button undoes the last swipe. The same Friends flow shares the current restaurant deck. When the group likes a place, the match offers directions and the contact options available for that restaurant.
 
-If everyone finishes with no match, a member can start another round. After voting in a shared room, you can allow notifications to hear about the match while the app is in the background.
+If everyone finishes with no match, a member can start another round. After voting in a shared room, you can allow notifications to hear about the match while the app is in the background. Rooms are private, ephemeral, and invite-code-only (no public discovery, chat, or user profiles); optional display names default to Guest, are capped at 24 characters, and are filtered server-side for profanity and slurs.
 ```
 
 ## Apple App Privacy (App Store Connect → App Privacy)
@@ -56,7 +57,8 @@ prompt is needed.
 | Location → Precise Location | Yes | Yes | No | App Functionality |
 | Contact Info → Name | Yes | Yes | No | App Functionality |
 | User Content → Other User Content (swipes) | Yes | Yes | No | App Functionality |
-| Identifiers → Device ID (push token) | Yes | Yes | No | App Functionality |
+| Identifiers → Device ID (push token, `expo-updates` install ID) | Yes | Yes | No | App Functionality, Analytics |
+| Diagnostics → Crash Data (`expo-updates` failed-launch errors) | Yes | No | No | App Functionality |
 
 Notes on the choices:
 
@@ -67,8 +69,8 @@ Notes on the choices:
 - **Location is disclosed even though it never reaches a disk**: it is core
   to dine out, so it doesn't meet Apple's optional-disclosure criteria, and
   it goes on to Google.
-- **Name** is a free-text display name, but users will often type their real
-  first name, so it is disclosed as Name.
+- **Name** is an optional free-text display name (defaults to `Guest`), but
+  users will often type their real first name, so it is disclosed as Name.
 - **Name, swipes and push token are "linked".** There is no account, but the
   server keys the push token, display name and swipes by the same member ID
   for the session, so they are tied to a device while it lasts. Apple counts
@@ -77,12 +79,17 @@ Notes on the choices:
   create-session request, which carries no member ID or token, but the room
   keeps it for the next round's search, next to its members' names and
   tokens, until the room closes.
-- **Push token** as Device ID is the cautious reading; many apps leave it
-  out. Disclosing it costs nothing.
-- **The expo-updates install ID** needs no new row: it is a random ID Expo
-  uses to deliver updates and count devices, covered by the Device ID row
-  above (App Functionality). Expo's own privacy manifest for it
-  (`expo-eas-client`) declares no collected data.
+- **Device ID combines two uses:** ForkIt's optional Expo push token
+  (App Functionality, linked to the session's member ID) and `expo-updates`'s
+  random installation ID (App Functionality + Analytics for staged rollouts
+  and install counts, unlinked). Because both fall in Apple's Device ID
+  category, the combined row keeps `Linked to you: Yes` (the stricter value)
+  and includes both `App Functionality` and `Analytics`. Neither is used for
+  advertising tracking (`Tracking: No`).
+- **Crash Data (`expo-updates`)** covers failed update launch IDs and short
+  launch-error messages sent to Expo so broken updates can be rolled back
+  (App Functionality, not linked, not tracking). Compare against the shipped
+  SDK's Xcode privacy report on each release.
 
 ## Google Play Data safety
 
@@ -95,26 +102,44 @@ field.
 
 | Play data type | Collected | Shared | Processed ephemerally | Required / optional | Purpose |
 | --- | --- | --- | --- | --- | --- |
-| Location → Approximate location | Yes | No | No | Optional | App functionality |
-| Location → Precise location | Yes | No | No | Optional | App functionality |
-| Personal info → Name | Yes | No | No | Required | App functionality |
+| Location → Approximate location | Yes | No* | No | Optional | App functionality |
+| Location → Precise location | Yes | No* | No | Optional | App functionality |
+| Personal info → Name | Yes | No | No | Optional | App functionality |
 | App activity → Other actions (swipes) | Yes | No | No | Required | App functionality |
-| Device or other IDs (push token) | Yes | No | No | Optional | App functionality |
+| App info and performance → Crash logs (`expo-updates`) | Yes | No | No | Required | Analytics |
+| Device or other IDs (`expo-updates` install ID, push token) | Yes | No | No | Required | App functionality, Analytics |
 
-Notes:
+Notes (closed testing is in scope — keep Play Console in sync during alpha):
 
 - **Both location types**, because the manifest declares
   `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION`.
-- **"Shared: No" throughout.** Play doesn't count data sent to service
-  providers acting for us (Google Places, Gemini, Expo, FCM, Railway) as
-  sharing, nor showing your name to people you chose to play with.
-- **Location optional**: cook in works without it, and dine out falls back
+- **\*Google Places sharing basis:** Play exempts transfers to service
+  providers acting solely on our behalf (Expo, FCM, Railway), and showing your
+  display name to friends in a room you joined. Google Maps Platform's standard
+  terms (§4.4) allow Google to retain Places coordinates and use them to
+  improve Google services, so Places is **not** a pure processor. On Android,
+  coordinates are only sent after the user explicitly chooses Dine Out and
+  grants location permission (Play's user-initiated action / explicit consent
+  exception). Confirm that basis when updating Play Console — or, for the most
+  conservative disclosure, mark `Location → Shared: Yes` (Purpose: App
+  functionality) in Play Console and update the table above to match.
+- **Unsplash CDN** serves Cook In and sample dish stock photos directly to the
+  device (disclosed in `/privacy`); ForkIt does not collect or forward IP
+  addresses to Unsplash.
+- **Name is Optional**: users can swipe and join rooms as `Guest` without ever
+  entering a display name.
+- **Location is Optional**: cook in works without it, and dine out falls back
   to built-in sample restaurants.
 - **Location is not "processed ephemerally".** Play means used only to serve
   the request at hand; the room keeps it in memory for the next round's
   search until it closes.
-- **Device or other IDs** also covers the random install ID expo-updates
-  sends to Expo when checking for updates; no extra row.
+- **Device or other IDs is Required** because release builds automatically send
+  the `expo-updates` random installation ID on launch (App functionality +
+  Analytics per Expo's EAS Update declaration table); the optional push token
+  falls in the same row.
+- **Crash logs (`expo-updates`)** covers failed update launch IDs and short
+  launch-error messages sent to Expo (Required, non-ephemeral, Analytics per
+  Expo's EAS Update declaration table).
 - **Store reviews add no row.** The rating card after a second match is
   Google's own (Play In-App Review): the rating goes from the person to Google
   Play, and neither the app nor our server sees it.
@@ -129,9 +154,14 @@ profanity, horror, drugs, alcohol, gambling, contests, medical). Then:
 - Unrestricted web access: **No**. Website, directions and delivery
   (DoorDash / Uber Eats search) links open the system browser, Maps or the
   delivery app; there is no in-app browser.
-- User-generated content / messaging: **No**. The only thing users see of
-  each other is a display name inside a room they joined by code. If Apple
-  asks about it, the answer is: no chat, no profiles, no public content.
+- User-generated content / messaging: **No**. Rooms are private, ephemeral, and
+  accessible only via a 6-character invite code; there is no public feed,
+  search, chat, or persistent user profile. The only user-entered text visible
+  to other room members is an optional display name (defaults to `Guest`, max
+  24 characters), which the server filters for profanity and slurs (`cleanMemberName()`
+  in `server/sessions.ts`, falling back to `Guest`), and any member can exit a
+  room immediately via **Leave group**. If Apple asks about Guideline 1.2, cite
+  these controls and the absence of chat, profiles, or public content.
 - Advertising: **No**. In-app purchases: **No**.
 
 Expected result: **4+**.
@@ -142,8 +172,11 @@ Expected result: **4+**.
   insists; not a game).
 - Violence, fear, sexuality, gambling, language, controlled substances,
   crude humour: **No**.
-- Do users interact or exchange content? **Yes**: users in a room see each
-  other's display names. No chat, no media sharing.
+- Do users interact or exchange content? **Yes**: users in a private
+  invite-code room see each other's optional display names (capped at 24
+  characters, server-side profanity/slur filter falling back to `Guest`, with
+  **Leave group** to exit immediately). No public rooms, chat, profiles, or
+  media sharing.
 - Does the app share the user's current location with other users? **No**.
 - Digital purchases: **No**.
 

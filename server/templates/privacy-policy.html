@@ -157,16 +157,25 @@
         <li>
           <strong>Google Places API</strong> receives your coordinates and
           search radius in "dine out" mode, when a room is created and for each
-          new round, in order to return nearby restaurants. This is governed by
+          new round, in order to return nearby restaurants. Under Google Maps
+          Platform's terms, Google may also retain and use request data to
+          provide and improve its services. This is governed by
           <a href="https://policies.google.com/privacy" rel="noopener">Google's Privacy Policy</a>.
         </li>
         <li>
-          When Gemini menu suggestions are enabled, the <strong>Google Gemini
-          API</strong> receives nearby restaurants’ names, addresses and
-          coordinates in "dine out" mode to suggest
+          <strong>Google Gemini API</strong> is off by default. Only if
+          explicitly enabled on the server does it receive nearby restaurants’
+          names, addresses and coordinates in "dine out" mode to suggest
           popular dishes at each one using Google Maps. Your own coordinates
           and your name are not sent. This is also governed by Google's Privacy
           Policy.
+        </li>
+        <li>
+          <strong>Unsplash</strong> serves stock food photographs shown on
+          "cook in" recipe cards and sample restaurant cards. When the app
+          loads those images, Unsplash's CDN receives the image request and
+          your device's IP address. This is governed by
+          <a href="https://unsplash.com/privacy" rel="noopener">Unsplash's Privacy Policy</a>.
         </li>
         <li>
           <strong>Expo, Apple and Google</strong> deliver match notifications
