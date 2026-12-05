@@ -12,6 +12,6 @@ Every variable the client, server and builds read. Rules every change must follo
 - `PRIVACY_CONTACT_EMAIL` — server-side; contact address shown on `/privacy` and the home page.
 - `APP_STORE_URL`, `PLAY_STORE_URL` — server-side, optional; store links on the public home page. An unset Play URL shows the Android tester signup form. Set the Play URL when the public listing is live.
 - `ANDROID_CERT_SHA256` — server-side; Play app-signing key SHA-256 for `/.well-known/assetlinks.json` (Android App Links). Absent ⇒ 404.
-- `DATABASE_URL` — only needed for `db:push`; the running app never touches Postgres.
+- `DATABASE_URL` — unused; the running app has no database (legacy `db:push` script in `package.json` is scheduled for removal with the next native release).
 
 `getApiUrl()` picks `http` for localhost/LAN hosts and `https` otherwise; `getWsUrl()` derives `ws`/`wss` from that, so local dev connects without edits.

@@ -41,6 +41,9 @@ jobs:
       - name: Check Android tester onboarding
         run: node --test scripts/android-testers/tests/workflow.cjs
 
+      - name: Check server matching logic
+        run: npx tsx --test scripts/test-matching.ts
+
       - name: Lint
         run: npx expo lint
 
