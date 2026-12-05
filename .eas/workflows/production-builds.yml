@@ -1,7 +1,9 @@
-# Keeps the iOS and Android binaries on the latest main's native code. Runs
-# on every push to main (needs the GitHub repo linked to the EAS project:
+# Builds and submits the iOS and Android production binaries when a version tag
+# (v*, e.g. v1.0.7) is pushed, or when run manually from the Expo dashboard or
+# `npx eas-cli@latest workflow:run .eas/workflows/production-builds.yml`
+# (needs the GitHub repo linked to the EAS project:
 # expo.dev → forkit → Project settings → GitHub). Its partner,
-# production-updates.yml, ships the JS.
+# production-updates.yml, ships manual OTA JS updates.
 #
 # Per platform: if no production build exists for the current native
 # fingerprint (new native dependency, Expo SDK bump, app.json/app.config.js
@@ -11,24 +13,22 @@
 # forkit-testers Google Group gets it), rolled out (releaseStatus in
 # eas.json). Each closed release goes through Google review first. Otherwise do nothing.
 #
-# A started run is never cancelled, so a newer push can't kill a build or
+# A started run is never cancelled, so a newer trigger can't kill a build or
 # submit halfway; that is why this is separate from the updates workflow,
-# which is cancelled. See "Keeping every part current" in CLAUDE.md.
+# which is cancelled. See "Keeping every part current" in docs/release.md.
 name: Production builds
 
 on:
   push:
-    branches: ['main']
+    tags:
+      - 'v*'
+  workflow_dispatch: {}
 
-# One run at a time: a run waits until the previous one has finished its
-# builds and submits, so its "Check for existing build" jobs find them.
-# wait_for_in_progress alone missed builds still in the queue: three merges
-# within 25 minutes on 2026-12-02 each built and shipped Android (builds 14,
-# 15 and 16, one fingerprint). queue: single keeps only the newest waiting
-# run, which covers the commits before it, since builds follow main's latest
-# native code.
+# One run at a time across all tags and manual runs: a run waits until the
+# previous one has finished its builds and submits, so its "Check for existing
+# build" jobs find them. queue: single keeps only the newest waiting run.
 concurrency:
-  group: ${{ workflow.filename }}-${{ github.ref }}
+  group: ${{ workflow.filename }}
   cancel_in_progress: false
   queue: single
 
@@ -109,6 +109,6 @@ jobs:
       usernames: ['seanzmc9613']
       subject: 'ForkIt: a production builds run failed'
       body: |
-        A job in .eas/workflows/production-builds.yml failed for the latest push to main.
+        A job in .eas/workflows/production-builds.yml failed for the latest production build run.
         See which one under expo.dev > forkit > Workflows > Production builds.
         Fixes and by-hand commands: docs/release.md ("Keeping every part current").
