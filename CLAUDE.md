@@ -17,7 +17,7 @@ npx eas-cli@latest workflow:run .eas/workflows/production-updates.yml   # publis
 npx eas-cli@latest metadata:push --non-interactive    # send App Store listing text + screenshots (needs STORE_COPYRIGHT)
 ```
 
-The app needs both processes running. There is no `npm test`. Local checks are typecheck, lint and `node --test scripts/android-testers/tests/workflow.cjs`; CI's smoke-test step also boots the server and runs `scripts/test-swipe-progress.mjs` and `scripts/test-match-push.ts` against it. CI (`.github/workflows/ci.yml`) also builds the server, runs a boot/health/create-session smoke test, and asserts release-critical `app.json` values. In a fresh worktree, run `npm ci && npx expo customize tsconfig.json` before typecheck, lint or tests (`expo customize` generates the gitignored `expo-env.d.ts`, without which typecheck fails with implicit-any errors).
+The app needs both processes running. There is no `npm test`. Local checks are typecheck, lint, `npx tsx --test scripts/test-matching.ts`, and `node --test scripts/android-testers/tests/workflow.cjs`; CI's smoke-test step also boots the server and runs `scripts/test-swipe-progress.mjs` and `scripts/test-match-push.ts` against it. CI (`.github/workflows/ci.yml`) also builds the server, runs a boot/health/create-session smoke test, and asserts release-critical `app.json` values. In a fresh worktree, run `npm ci && npx expo customize tsconfig.json` before typecheck, lint or tests (`expo customize` generates the gitignored `expo-env.d.ts`, without which typecheck fails with implicit-any errors).
 
 ## Rules for every coding agent
 
@@ -35,9 +35,9 @@ The app needs both processes running. There is no `npm test`. Local checks are t
 
 ## Invariants that break things if ignored
 
-- **Server replicas must stay 1.** All session state lives in an in-memory `Map` in `server/routes.ts`; a second replica splits rooms, and every deploy drops live sessions.
+- **Server replicas must stay 1.** All session state lives in an in-memory `Map` in `server/sessions.ts`; a second replica splits rooms, and every deploy drops live sessions.
 - **`lib/food-data.ts` is imported by the server.** Keep it free of React Native imports or the server build breaks.
-- **The WebSocket protocol is hand-rolled and unvalidated.** Adding a message type means editing both `lib/websocket.ts` and the `ws.on("message")` block in `server/routes.ts`.
+- **The WebSocket protocol is hand-rolled and unvalidated.** Adding a message type means editing both `lib/websocket.ts` and the `ws.on("message")` block in `server/ws.ts`.
 - **Gemini-grounded dishes** must render with their Google Maps source links and must never be persisted (Google's terms). Gemini gets only the restaurant's name, address and coordinates, never the user's location (App Review 5.1.2(i)).
 - **Review prompt**: only the store's own card (`expo-store-review`). No custom question, stars or button before it; both stores forbid it.
 - **Android notification channels can't change sound after creation.** To change the match bell, add a new channel id; never edit an existing one. The server must send a `channelId` that exists on the device.

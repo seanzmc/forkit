@@ -1,0 +1,243 @@
+import type { Server } from "node:http";
+import { WebSocketServer } from "ws";
+import { checkForMatch, dealDeck, replayedSwipes, roundFinished } from "./matching";
+import { dealNextRound } from "./places";
+import { matchPushTarget } from "./push";
+import {
+  AWAY_GRACE_MS,
+  announceMatch,
+  broadcastSwipeCount,
+  broadcastToSession,
+  cleanMemberName,
+  getSessionState,
+  passHostIfAway,
+  rememberPlaces,
+  removeMember,
+  sessions,
+} from "./sessions";
+
+export function attachWebSocket(httpServer: Server): WebSocketServer {
+  const wss = new WebSocketServer({ server: httpServer, path: "/ws" });
+
+  wss.on("connection", (ws) => {
+    let memberId = "";
+    let sessionCode = "";
+
+    ws.on("message", (data) => {
+      try {
+        const msg = JSON.parse(data.toString());
+        const current = sessions.get(sessionCode);
+        if (current) current.lastActive = Date.now();
+
+        if (msg.type === "join") {
+          const session = sessions.get(msg.code?.toUpperCase());
+          if (!session) {
+            ws.send(JSON.stringify({ type: "error", message: "Session not found" }));
+            return;
+          }
+
+          if (session.status === "matched") {
+            ws.send(
+              JSON.stringify({
+                type: "match",
+                replayed: true,
+                session: getSessionState(session),
+                dish: session.matchedDish,
+              })
+            );
+            return;
+          }
+
+          if (typeof msg.userId !== "string" || !msg.userId || msg.userId.length > 64) {
+            ws.send(JSON.stringify({ type: "error", message: "Invalid user id" }));
+            return;
+          }
+
+          memberId = msg.userId;
+          sessionCode = session.code;
+          session.lastActive = Date.now();
+          const target = matchPushTarget(msg.pushToken, msg.matchChannel);
+          if (target) session.pushTokens.set(memberId, target);
+
+          const existing = session.members.get(memberId);
+          clearTimeout(existing?.awayTimer);
+
+          // A swipe screen that lost its socket rejoins with every swipe it
+          // has made, so the server doesn't forget the ones from before the
+          // drop (closing the socket removed the member) or the ones made
+          // while offline. A first join sends none.
+          // Swipes from an earlier round don't count in this one; apps from
+          // before rounds send no round, and only knew round 1.
+          // A join that sends no swipes at all (the lobby's, or a swipe
+          // screen's first after the app was restarted) keeps what the server
+          // already holds for this member; an empty set (everything undone
+          // while offline) replaces it.
+          const replayed =
+            (msg.round ?? 1) === session.round ? replayedSwipes(session, msg.swipes) : {};
+          const swipes =
+            msg.swipes === undefined || (msg.round ?? 1) !== session.round
+              ? (existing?.swipes ?? {})
+              : replayed;
+          session.members.set(memberId, {
+            id: memberId,
+            name: cleanMemberName(msg.name),
+            ws,
+            supportsSwipeCounts: msg.supportsSwipeCounts === true,
+            swipes,
+          });
+
+          // The first one in hosts; so does whoever arrives while the host
+          // is away from the lobby, so the room can still start.
+          if (!session.members.has(session.hostId)) session.hostId = memberId;
+          passHostIfAway(session);
+
+          ws.send(
+            JSON.stringify({
+              type: "joined",
+              session: getSessionState(session),
+              dishes: session.dishes,
+              isHost: session.hostId === memberId,
+            })
+          );
+
+          broadcastToSession(
+            session,
+            {
+              type: "member_joined",
+              session: getSessionState(session),
+            },
+            memberId
+          );
+
+          if (Object.keys(replayed).length > 0 && checkForMatch(session)) {
+            announceMatch(session);
+          }
+        } else if (msg.type === "leave") {
+          // Left the room on purpose: don't hold their place or send them a
+          // match notification if the rest of the group matches.
+          const session = sessions.get(sessionCode);
+          if (session && session.members.get(memberId)?.ws === ws) {
+            session.pushTokens.delete(memberId);
+            removeMember(session, memberId);
+          }
+          memberId = "";
+        } else if (msg.type === "start") {
+          const session = sessions.get(sessionCode);
+          if (!session || session.status !== "lobby" || session.hostId !== memberId) return;
+          if (session.members.size < 1) return;
+
+          session.status = "swiping";
+
+          // No excludeId, so this already reaches the host who sent "start"
+          broadcastToSession(session, {
+            type: "game_started",
+            session: getSessionState(session),
+            dishes: session.dishes,
+          });
+        } else if (msg.type === "swipe") {
+          const session = sessions.get(sessionCode);
+          if (!session || session.status !== "swiping" || session.refreshing) return;
+          // A swipe on an earlier round's deck, sent before this member's
+          // screen caught up with the new round, must not count in this one.
+          if ((msg.round ?? 1) !== session.round) return;
+
+          const member = session.members.get(memberId);
+          if (!member || member.ws !== ws) return;
+          if (msg.vote !== "like" && msg.vote !== "pass") return;
+          if (!session.dishes.some((dish) => dish.id === msg.dishId)) return;
+          const previous = member.swipes[msg.dishId];
+          if (previous === msg.vote) return;
+          member.swipes[msg.dishId] = msg.vote;
+          if (previous === undefined) broadcastSwipeCount(session, member);
+          if (checkForMatch(session)) announceMatch(session);
+        } else if (msg.type === "undo") {
+          const session = sessions.get(sessionCode);
+          if (!session || session.status !== "swiping" || session.refreshing) return;
+          if ((msg.round ?? 1) !== session.round) return;
+
+          const member = session.members.get(memberId);
+          if (!member || member.ws !== ws || !Object.hasOwn(member.swipes, msg.dishId)) return;
+          delete member.swipes[msg.dishId];
+          broadcastSwipeCount(session, member, true);
+        } else if (msg.type === "new_round") {
+          // Anyone can ask once everyone has swiped through with no match;
+          // a second ask while the first is dealing is ignored.
+          const session = sessions.get(sessionCode);
+          if (!session || !session.members.has(memberId) || session.refreshing) return;
+          if (!roundFinished(session)) return;
+
+          session.refreshing = true;
+          broadcastToSession(session, { type: "round_loading" });
+          void dealNextRound(session)
+            .catch((err) => {
+              console.error("New round error:", err);
+              return { dishes: dealDeck(session.dishes, session.deck), repeat: true };
+            })
+            .then(({ dishes, repeat }) => {
+              session.refreshing = false;
+              if (sessions.get(session.code) !== session || session.status !== "swiping") return;
+              session.dishes = dishes;
+              session.round += 1;
+              session.repeat = repeat;
+              rememberPlaces(session);
+              session.members.forEach((m) => (m.swipes = {}));
+              broadcastToSession(session, {
+                type: "new_round",
+                session: getSessionState(session),
+                dishes: session.dishes,
+              });
+            });
+        } else if (msg.type === "set_name") {
+          const session = sessions.get(sessionCode);
+          const member = session?.members.get(memberId);
+          if (!session || member?.ws !== ws || typeof msg.name !== "string") return;
+          member.name = cleanMemberName(msg.name);
+          broadcastToSession(session, { type: "member_joined", session: getSessionState(session) });
+        } else if (msg.type === "push_token") {
+          // Sent after join, once the device has a token (it can take a
+          // while on iOS, or wait on the permission prompt).
+          const session = sessions.get(sessionCode);
+          const target = matchPushTarget(msg.pushToken, msg.matchChannel);
+          if (session && memberId && target) session.pushTokens.set(memberId, target);
+        } else if (msg.type === "ping") {
+          ws.send(JSON.stringify({ type: "pong" }));
+        }
+      } catch (err) {
+        console.error("WS message error:", err);
+      }
+    });
+
+    ws.on("close", () => {
+      if (!sessionCode || !memberId) return;
+      const session = sessions.get(sessionCode);
+      if (!session) return;
+
+      // The lobby and swipe screens each open their own socket with the same
+      // userId, and the swipe screen's join replaces the member's socket. When
+      // the lobby socket closes afterwards it must not remove the member the
+      // swipe screen is now using (that deleted the session and silently
+      // dropped every swipe).
+      if (session.members.get(memberId)?.ws !== ws) return;
+
+      // Away, not gone: they keep their place (and their swipes) until they
+      // rejoin with the same userId or the grace period runs out.
+      const member = session.members.get(memberId)!;
+      const id = memberId;
+      clearTimeout(member.awayTimer);
+      member.awayTimer = setTimeout(() => {
+        if (sessions.get(session.code) === session && session.members.get(id) === member) {
+          removeMember(session, id);
+        }
+      }, AWAY_GRACE_MS);
+
+      passHostIfAway(session);
+      broadcastToSession(session, {
+        type: "member_left",
+        memberId,
+        session: getSessionState(session),
+      });
+    });
+  });
+
+  return wss;
+}

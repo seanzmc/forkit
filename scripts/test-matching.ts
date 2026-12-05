@@ -1,0 +1,238 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { Dish } from "../lib/food-data";
+import {
+  cardCount,
+  checkForMatch,
+  dealDeck,
+  mealTime,
+  openAt,
+  replayedSwipes,
+  roundFinished,
+  type MatchableMember,
+  type MatchableSession,
+} from "../server/matching";
+
+function makeDish(overrides: Partial<Dish> & { id: string; name: string; restaurant: string }): Dish {
+  return {
+    cuisine: "American",
+    description: "Test dish",
+    image: "",
+    price: "$$",
+    rating: 4.5,
+    ratingCount: 100,
+    ...overrides,
+  };
+}
+
+function makeMembers(entries: [string, Record<string, "like" | "pass">][]): Map<string, MatchableMember> {
+  return new Map(entries.map(([id, swipes]) => [id, { id, swipes }]));
+}
+
+describe("checkForMatch (cook-in)", () => {
+  const recipes: Dish[] = [
+    makeDish({ id: "r1", name: "Ramen", restaurant: "Home Kitchen", mode: "cook-in" }),
+    makeDish({ id: "r2", name: "Tacos", restaurant: "Home Kitchen", mode: "cook-in" }),
+  ];
+
+  it("never matches a solo voter", () => {
+    const session: MatchableSession = {
+      mode: "cook-in",
+      dishes: recipes,
+      members: makeMembers([["u1", { r1: "like" }]]),
+      status: "swiping",
+    };
+    assert.equal(checkForMatch(session), false);
+    assert.equal(session.status, "swiping");
+  });
+
+  it("requires strict majority in 2-, 3-, and 4-person rooms", () => {
+    const twoOneLike: MatchableSession = {
+      mode: "cook-in",
+      dishes: recipes,
+      members: makeMembers([
+        ["u1", { r1: "like" }],
+        ["u2", { r1: "pass" }],
+      ]),
+      status: "swiping",
+    };
+    assert.equal(checkForMatch(twoOneLike), false);
+
+    twoOneLike.members.get("u2")!.swipes.r1 = "like";
+    assert.equal(checkForMatch(twoOneLike), true);
+    assert.equal(twoOneLike.status, "matched");
+    assert.equal(twoOneLike.matchedDish?.id, "r1");
+    assert.equal(twoOneLike.matchedRestaurant, "Ramen");
+
+    const fourTie: MatchableSession = {
+      mode: "cook-in",
+      dishes: recipes,
+      members: makeMembers([
+        ["u1", { r2: "like" }],
+        ["u2", { r2: "like" }],
+        ["u3", { r2: "pass" }],
+        ["u4", {}],
+      ]),
+      status: "swiping",
+    };
+    assert.equal(checkForMatch(fourTie), false);
+
+    fourTie.members.get("u4")!.swipes.r2 = "like";
+    assert.equal(checkForMatch(fourTie), true);
+    assert.equal(fourTie.matchedDish?.id, "r2");
+
+    const threeTwoLikes: MatchableSession = {
+      mode: "cook-in",
+      dishes: recipes,
+      members: makeMembers([
+        ["u1", { r1: "like" }],
+        ["u2", { r1: "like" }],
+        ["u3", { r1: "pass" }],
+      ]),
+      status: "swiping",
+    };
+    assert.equal(checkForMatch(threeTwoLikes), true);
+  });
+});
+
+describe("checkForMatch (dine-out)", () => {
+  const dishes: Dish[] = [
+    makeDish({ id: "a1", name: "Burger", restaurant: "Grill House", placeId: "p1" }),
+    makeDish({ id: "a2", name: "Steak", restaurant: "Grill House", placeId: "p1" }),
+    makeDish({ id: "b1", name: "Pad Thai", restaurant: "Thai Kitchen", placeId: "p2" }),
+  ];
+
+  it("matches across different dishes at the same restaurant and picks the most-liked dish", () => {
+    const session: MatchableSession = {
+      mode: "dine-out",
+      dishes,
+      members: makeMembers([
+        ["u1", { a1: "like", a2: "like" }],
+        ["u2", { a2: "like" }],
+        ["u3", { b1: "like", unknown: "like" }],
+      ]),
+      status: "swiping",
+    };
+    assert.equal(checkForMatch(session), true);
+    assert.equal(session.status, "matched");
+    assert.equal(session.matchedRestaurant, "Grill House");
+    assert.equal(session.matchedDish?.id, "a2");
+  });
+});
+
+describe("dealDeck, cardCount, and roundFinished", () => {
+  const dishes: Dish[] = [
+    makeDish({ id: "a1", name: "A1", restaurant: "Place A", placeId: "pa" }),
+    makeDish({ id: "a2", name: "A2", restaurant: "Place A", placeId: "pa" }),
+    makeDish({ id: "a3", name: "A3", restaurant: "Place A", placeId: "pa" }),
+    makeDish({ id: "b1", name: "B1", restaurant: "Place B", placeId: "pb" }),
+    makeDish({ id: "b2", name: "B2", restaurant: "Place B", placeId: "pb" }),
+    makeDish({ id: "b3", name: "B3", restaurant: "Place B", placeId: "pb" }),
+    makeDish({ id: "c1", name: "C1", restaurant: "Place C", placeId: "pc" }),
+    makeDish({ id: "c2", name: "C2", restaurant: "Place C", placeId: "pc" }),
+    makeDish({ id: "c3", name: "C3", restaurant: "Place C", placeId: "pc" }),
+  ];
+
+  it("keeps each restaurant's dishes adjacent in a places deck", () => {
+    const dealt = dealDeck(dishes, "places");
+    assert.equal(dealt.length, dishes.length);
+    const seen = new Set<string>();
+    let prev = "";
+    for (const d of dealt) {
+      if (d.placeId !== prev) {
+        assert.equal(seen.has(d.placeId!), false, `Place ${d.placeId} was split across non-adjacent cards`);
+        seen.add(d.placeId!);
+        prev = d.placeId!;
+      }
+    }
+  });
+
+  it("avoids consecutive cards from the same restaurant in a spreadable dishes deck", () => {
+    for (let trial = 0; trial < 20; trial++) {
+      const dealt = dealDeck(dishes, "dishes");
+      assert.equal(dealt.length, dishes.length);
+      for (let i = 1; i < dealt.length; i++) {
+        assert.notEqual(dealt[i].placeId, dealt[i - 1].placeId);
+      }
+    }
+  });
+
+  it("handles an unspreadable dishes deck without losing or duplicating dishes", () => {
+    const skewed: Dish[] = [
+      makeDish({ id: "a1", name: "A1", restaurant: "A", placeId: "pa" }),
+      makeDish({ id: "a2", name: "A2", restaurant: "A", placeId: "pa" }),
+      makeDish({ id: "a3", name: "A3", restaurant: "A", placeId: "pa" }),
+      makeDish({ id: "a4", name: "A4", restaurant: "A", placeId: "pa" }),
+      makeDish({ id: "b1", name: "B1", restaurant: "B", placeId: "pb" }),
+    ];
+    const dealt = dealDeck(skewed, "dishes");
+    assert.deepEqual(
+      dealt.map((d) => d.id).sort(),
+      skewed.map((d) => d.id).sort()
+    );
+  });
+
+  it("counts cards and detects round completion for place and dish decks", () => {
+    assert.equal(cardCount({ deck: "places", dishes }), 3);
+    assert.equal(cardCount({ deck: "dishes", dishes }), 9);
+
+    const session = {
+      status: "swiping" as const,
+      deck: "places" as const,
+      dishes,
+      members: makeMembers([
+        ["u1", { a1: "pass", b1: "pass", c1: "pass" }],
+        ["u2", { a1: "pass", b1: "pass" }],
+      ]),
+    };
+    assert.equal(roundFinished(session), false);
+
+    session.members.get("u2")!.swipes.c1 = "pass";
+    assert.equal(roundFinished(session), true);
+  });
+});
+
+describe("replayedSwipes", () => {
+  const dishes = [
+    makeDish({ id: "d1", name: "One", restaurant: "R1" }),
+    makeDish({ id: "d2", name: "Two", restaurant: "R2" }),
+  ];
+
+  it("keeps only valid votes on current dishes while swiping", () => {
+    assert.deepEqual(
+      replayedSwipes(
+        { status: "swiping", dishes },
+        { d1: "like", d2: "pass", bogus: "like", d3: "invalid" }
+      ),
+      { d1: "like", d2: "pass" }
+    );
+    assert.deepEqual(replayedSwipes({ status: "lobby", dishes }, { d1: "like" }), {});
+    assert.deepEqual(replayedSwipes({ status: "swiping", dishes }, null), {});
+  });
+});
+
+describe("mealTime and openAt", () => {
+  it("computes mealTime inside, before, after, and past-midnight dinner windows", () => {
+    assert.deepEqual(mealTime("lunch", 3, 12 * 60), { day: 3, minutes: 12 * 60 });
+    assert.deepEqual(mealTime("dinner", 3, 10 * 60), { day: 3, minutes: 18 * 60 + 30 });
+    assert.deepEqual(mealTime("breakfast", 6, 13 * 60), { day: 0, minutes: 8 * 60 + 30 });
+    assert.deepEqual(mealTime("dinner", 4, 45), { day: 4, minutes: 45 });
+  });
+
+  it("evaluates opening hours including missing hours, 24/7, and overnight wrap-around", () => {
+    assert.equal(openAt(undefined, { day: 2, minutes: 12 * 60 }), true);
+    assert.equal(openAt([], { day: 2, minutes: 12 * 60 }), true);
+    assert.equal(openAt([{ open: { day: 0, hour: 0, minute: 0 } }], { day: 4, minutes: 3 * 60 }), true);
+
+    const daytime = [{ open: { day: 1, hour: 11, minute: 0 }, close: { day: 1, hour: 22, minute: 0 } }];
+    assert.equal(openAt(daytime, { day: 1, minutes: 18 * 60 }), true);
+    assert.equal(openAt(daytime, { day: 1, minutes: 22 * 60 }), false);
+    assert.equal(openAt(daytime, { day: 2, minutes: 18 * 60 }), false);
+
+    // Saturday 18:00 through Sunday 02:00 wraps past the end of the week.
+    const lateSat = [{ open: { day: 6, hour: 18, minute: 0 }, close: { day: 0, hour: 2, minute: 0 } }];
+    assert.equal(openAt(lateSat, { day: 6, minutes: 23 * 60 }), true);
+    assert.equal(openAt(lateSat, { day: 0, minutes: 60 }), true);
+    assert.equal(openAt(lateSat, { day: 0, minutes: 3 * 60 }), false);
+  });
+});
