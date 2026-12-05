@@ -10,6 +10,7 @@ export interface RoomIdentity {
 const ROOM_IDENTITY_KEY = "lastRoomIdentity";
 const LEGACY_KEY = "memberId";
 const identities = new Map<string, RoomIdentity>();
+let pendingWrite = Promise.resolve();
 
 function randomUuid(): string {
   if (typeof globalThis.crypto?.randomUUID === "function") return Crypto.randomUUID();
@@ -27,6 +28,16 @@ function randomReconnectToken(): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function persistLatestIdentity(code: string, identity: RoomIdentity): Promise<void> {
+  if (Platform.OS === "web") return Promise.resolve();
+  pendingWrite = pendingWrite
+    .then(() => AsyncStorage.setItem(ROOM_IDENTITY_KEY, JSON.stringify({ code, ...identity })))
+    // Remove the legacy cross-room ID once a device upgrades to room-scoped IDs.
+    .then(() => AsyncStorage.removeItem(LEGACY_KEY))
+    .catch(() => {});
+  return pendingWrite;
+}
+
 // Each room gets its own public memberId and a separate private reconnectToken
 // that the server never broadcasts to other members. Keeping identities
 // room-scoped prevents linking participation across rooms; native persists
@@ -36,10 +47,16 @@ function randomReconnectToken(): string {
 export async function getRoomIdentity(rawCode: string): Promise<RoomIdentity> {
   const code = rawCode.toUpperCase();
   const cached = identities.get(code);
-  if (cached) return cached;
+  if (cached) {
+    // Refresh the persisted latest-room entry when switching back to a room
+    // still in memory (e.g. A -> B -> A) so an OS kill can still reclaim it.
+    await persistLatestIdentity(code, cached);
+    return cached;
+  }
 
   if (Platform.OS !== "web") {
     try {
+      await pendingWrite;
       const stored = JSON.parse((await AsyncStorage.getItem(ROOM_IDENTITY_KEY)) ?? "null");
       if (
         stored?.code === code &&
@@ -62,12 +79,7 @@ export async function getRoomIdentity(rawCode: string): Promise<RoomIdentity> {
     reconnectToken: randomReconnectToken(),
   };
   identities.set(code, fresh);
-
-  if (Platform.OS !== "web") {
-    await AsyncStorage.setItem(ROOM_IDENTITY_KEY, JSON.stringify({ code, ...fresh })).catch(() => {});
-    // Remove the legacy cross-room ID once a device upgrades to room-scoped IDs.
-    await AsyncStorage.removeItem(LEGACY_KEY).catch(() => {});
-  }
+  await persistLatestIdentity(code, fresh);
   return fresh;
 }
 
@@ -76,7 +88,8 @@ export function clearRoomIdentity(rawCode?: string) {
   const code = rawCode.toUpperCase();
   identities.delete(code);
   if (Platform.OS !== "web") {
-    void AsyncStorage.getItem(ROOM_IDENTITY_KEY)
+    pendingWrite = pendingWrite
+      .then(() => AsyncStorage.getItem(ROOM_IDENTITY_KEY))
       .then((raw) => {
         const stored = JSON.parse(raw ?? "null");
         if (stored?.code === code) return AsyncStorage.removeItem(ROOM_IDENTITY_KEY);
