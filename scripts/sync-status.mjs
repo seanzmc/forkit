@@ -26,8 +26,9 @@ const CLIENT_PATHS = [
 // SERVER_WATCH_PATTERNS in .railway/railway.ts and .github/workflows/verify-deploy.yml.
 const SERVER_PATHS = [
   "server", "lib/food-data.ts", "lib/recipes.ts", "shared",
-  "assets/dishes", "assets/images/icon.svg", "assets/images/icon.png",
-  "assets/images/favicon.png", "assets/images/splash-crossed-forks.webp",
+  "assets/dishes", "assets/sounds", "assets/images/icon.svg",
+  "assets/images/icon.png", "assets/images/favicon.png",
+  "assets/images/splash-crossed-forks.webp", "assets/images/splash-fork-flight.webp",
   "app.json", "package.json", "package-lock.json", "tsconfig.json",
 ];
 
