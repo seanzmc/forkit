@@ -1,0 +1,15 @@
+# Security Policy
+
+## Reporting a vulnerability
+
+Please **do not** open a public GitHub issue for security or privacy vulnerabilities.
+
+Instead, report issues privately using either:
+- **GitHub Private Vulnerability Reporting:** use the *Report a vulnerability* button under the **Security** tab of `seanzmc/forkit` (when enabled), or
+- **Email:** [seanzmc9613@gmail.com](mailto:seanzmc9613@gmail.com) with the subject prefix `[ForkIt Security]`.
+
+Please include steps to reproduce, the affected route/screen or file, and the potential impact. Reports are acknowledged within 7 days.
+
+## Scope notes
+
+ForkIt has no user accounts or persistent server database; room state (display names, swipes, notification tokens, and dine-out search coordinates) lives in server memory only for the life of a session. Reports involving room/member impersonation, unauthorized data exposure in logs or responses, API/WebSocket abuse or resource exhaustion, HTML/header injection, or leaked provider credentials are highest priority.

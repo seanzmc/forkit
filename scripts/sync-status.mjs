@@ -17,9 +17,18 @@ const HEALTH_URL = "https://forkit-server-production.up.railway.app/api/health";
 // Everything that goes into the app binary or its JS bundle. A change outside
 // these (server/, store/, docs/) doesn't leave the apps behind.
 const CLIENT_PATHS = [
-  "app", "components", "constants", "lib", "assets", "app.json",
-  "app.config.js", "eas.json", "package.json", "package-lock.json",
+  "app", "components", "constants", "lib", "assets", "shared",
+  "app.json", "app.config.js", "eas.json", "fingerprint.config.js",
+  "package.json", "package-lock.json",
   "babel.config.js", "metro.config.js", "tsconfig.json",
+];
+// Everything that goes into the Railway server runtime. Keep in sync with
+// SERVER_WATCH_PATTERNS in .railway/railway.ts and .github/workflows/verify-deploy.yml.
+const SERVER_PATHS = [
+  "server", "lib/food-data.ts", "lib/recipes.ts", "shared",
+  "assets/dishes", "assets/images/icon.svg", "assets/images/icon.png",
+  "assets/images/favicon.png", "assets/images/splash-crossed-forks.webp",
+  "app.json", "package.json", "package-lock.json", "tsconfig.json",
 ];
 
 const sh = (cmd, opts = {}) =>
@@ -42,9 +51,8 @@ sh("git fetch --quiet origin main");
 const main = sh("git rev-parse origin/main");
 console.log(`origin/main is ${short(main)} ${sh("git log -1 --format=%s origin/main")}\n`);
 
-// How far a commit is from main, counting only client-affecting changes when
-// clientOnly is set.
-function lag(sha, clientOnly) {
+// How far a commit is from main, optionally counting only changes under `paths`.
+function lag(sha, paths = null, areaLabel = "") {
   if (!sha) return "unknown";
   try {
     sh(`git cat-file -e ${sha}^{commit}`);
@@ -53,16 +61,16 @@ function lag(sha, clientOnly) {
   }
   const behind = Number(sh(`git rev-list --count ${sha}..${main}`));
   if (!behind) return null;
-  if (!clientOnly) return `${behind} commit(s) behind`;
-  const files = sh(`git diff --name-only ${sha} ${main} -- ${CLIENT_PATHS.join(" ")}`);
-  return files ? `${behind} commit(s) behind, app code changed` : null;
+  if (!paths) return `${behind} commit(s) behind`;
+  const files = sh(`git diff --name-only ${sha} ${main} -- ${paths.join(" ")}`);
+  return files ? `${behind} commit(s) behind, ${areaLabel} changed` : null;
 }
 
 // Local main checkout (the first worktree), even when run from a linked one.
 const repo = sh("git worktree list --porcelain").match(/^worktree (.+)$/m)[1];
 const local = sh(`git -C "${repo}" rev-parse HEAD`);
 const branch = sh(`git -C "${repo}" symbolic-ref --short -q HEAD || true`);
-const localLag = branch === "main" ? lag(local, false) : `on '${branch}', not main`;
+const localLag = branch === "main" ? lag(local) : `on '${branch}', not main`;
 line(!localLag, "local main", localLag ? `${short(local)}: ${localLag}` : short(local));
 
 const lockSha = createHash("sha1")
@@ -85,14 +93,15 @@ try {
   health = await (await fetch(HEALTH_URL, { signal: AbortSignal.timeout(15000) })).json();
 } catch {}
 if (health?.commit) {
-  const serverLag = lag(health.commit, false);
+  const serverLag = lag(health.commit, SERVER_PATHS, "server code");
   line(!serverLag, "server (Railway)", serverLag ? `${short(health.commit)}: ${serverLag}` : short(health.commit));
 } else {
   line(false, "server (Railway)", health ? "unknown (no commit in /api/health)" : "unreachable");
 }
 
-// Apps: the newest production code a device can get is the later of the
-// newest store build and the newest update on the production channel.
+// Apps: distinguish built, submitted, and OTA-published states. Store review,
+// external tester availability (TestFlight / Play review), and public store
+// release are not exposed by EAS CLI and must be verified in ASC / Play Console.
 // update:list gives group summaries without commits; update:view gives each
 // platform's update in a group, with its gitCommitHash.
 const groups =
@@ -105,22 +114,54 @@ function latestUpdate(platform) {
   return updates.find((u) => u.platform === platform) ?? null;
 }
 
+function buildDeliveryState(platform, build, submissions) {
+  if (!build) return { submitted: false, text: "no build" };
+  const sub = submissions?.find((s) => s.submittedBuild?.id === build.id);
+  const label = `build ${build.appBuildVersion} (v${build.appVersion}) @ ${short(build.gitCommitHash)}`;
+  if (!sub) return { submitted: false, text: `${label} [built, not submitted]` };
+  if (sub.status !== "FINISHED") {
+    return { submitted: false, text: `${label} [submission ${String(sub.status).toLowerCase()}]` };
+  }
+  if (platform === "ios") {
+    return { submitted: true, text: `${label} [submitted to ASC; TestFlight/public release in ASC]` };
+  }
+  const track = sub.androidConfig?.track ?? "unknown";
+  const status = String(sub.androidConfig?.releaseStatus ?? "unknown").toLowerCase();
+  const note = track === "production"
+    ? "public rollout in Play Console"
+    : "tester rollout & public release in Play Console";
+  return { submitted: true, text: `${label} [submitted to Play ${track} (${status}); ${note}]` };
+}
+
 for (const platform of ["ios", "android"]) {
   const builds = tryJson(
     `npx --yes eas-cli@latest build:list --platform ${platform} --build-profile production --status finished --limit 1 --json --non-interactive`,
   );
+  const submissions = tryJson(
+    `npx --yes eas-cli@latest submit:list --platform ${platform} --limit 5 --json --non-interactive`,
+  );
   const build = builds?.[0];
   const update = latestUpdate(platform);
-  const candidates = [build?.gitCommitHash, update?.gitCommitHash].filter(Boolean);
-  // Whichever is closer to main.
+  const delivery = buildDeliveryState(platform, build, submissions);
+  const candidates = [
+    ...(delivery.submitted ? [build?.gitCommitHash] : []),
+    update?.gitCommitHash,
+  ].filter(Boolean);
+  // Whichever shipped artifact (submitted build or published OTA) is closer to main.
   const best = candidates
-    .map((sha) => ({ sha, lag: lag(sha, true) }))
+    .map((sha) => ({ sha, lag: lag(sha, CLIENT_PATHS, "app code") }))
     .sort((a, b) => (a.lag === null ? -1 : b.lag === null ? 1 : 0))[0];
   const what = [
-    build ? `build ${build.appBuildVersion} @ ${short(build.gitCommitHash)}` : "no build",
-    update ? `update @ ${short(update.gitCommitHash)}` : "no update",
-  ].join(", ");
-  line(best && !best.lag, `${platform} app`, best?.lag ? `${what}: ${best.lag}` : what);
+    delivery.text,
+    update ? `OTA @ ${short(update.gitCommitHash)} [published to production channel]` : "no OTA update",
+  ].join("; ");
+  const ok = Boolean(best && !best.lag);
+  const suffix = best?.lag
+    ? `: ${best.lag}`
+    : !best && build
+      ? ": latest build not yet submitted"
+      : "";
+  line(ok, `${platform} app`, `${what}${suffix}`);
 }
 
 console.log(
