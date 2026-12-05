@@ -97,10 +97,12 @@
           database or to logs.
         </li>
         <li>
-          <strong>A random member ID.</strong> Created by the app the first
-          time you open the swipe screen and kept on your device, so if you leave
-          the app and come back you rejoin as the same person. It is sent to
-          our server only while you are in a session and is never saved there.
+          <strong>A room-specific random member ID.</strong> Created fresh for
+          each room you join, paired with a private reconnect token kept only
+          between your device and our server so another person cannot take over
+          your place in the room. Your device remembers only the latest room's
+          credential so if you leave the app and come back you rejoin as the
+          same person; it is never reused across rooms or saved on our server.
         </li>
         <li>
           <strong>Your swipes.</strong> Which dishes you liked or passed on

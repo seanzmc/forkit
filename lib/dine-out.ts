@@ -7,10 +7,10 @@ import { mealForTime, type Deck, type Meal } from "./food-data";
 // so it isn't shown again on every tap for the rest of the app run.
 let accuracyDeclined = false;
 
-// On Android, a Balanced fix needs Google's network location. With it off,
-// expo-location shows the Location Accuracy dialog first and fails if it is
-// declined, though GPS alone would do for a restaurant search. So after a
-// failure fall back to a recent known fix, then to GPS without the dialog.
+// On Android, ForkIt requests coarse location only (ACCESS_FINE_LOCATION is
+// blocked in app.json for Google Play's location policy). A Balanced fix works
+// with network/coarse location; if Google's Location Accuracy dialog is
+// declined, fall back to a recent known fix, then a short coarse watch.
 async function currentCoords(): Promise<{ lat: number; lng: number } | null> {
   const toCoords = (loc: Location.LocationObject) => ({
     lat: loc.coords.latitude,
@@ -30,16 +30,16 @@ async function currentCoords(): Promise<{ lat: number; lng: number } | null> {
   try {
     const last = await Location.getLastKnownPositionAsync({ maxAge: 30 * 60 * 1000 });
     if (last) return toCoords(last);
-    return await gpsFix(15000);
+    return await coarseWatchFix(15000);
   } catch {
     return null;
   }
 }
 
-// One GPS fix, or null after `ms`. A subscription rather than
-// getCurrentPositionAsync, so the GPS request stops when the time runs out
-// instead of running on after the promise is abandoned.
-async function gpsFix(ms: number): Promise<{ lat: number; lng: number } | null> {
+// One coarse fix, or null after `ms`. A subscription rather than
+// getCurrentPositionAsync, so the location request stops when the time runs
+// out instead of running on after the promise is abandoned.
+async function coarseWatchFix(ms: number): Promise<{ lat: number; lng: number } | null> {
   let sub: Location.LocationSubscription | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let done = false;
@@ -47,7 +47,7 @@ async function gpsFix(ms: number): Promise<{ lat: number; lng: number } | null> 
     return await new Promise((resolve, reject) => {
       timer = setTimeout(() => resolve(null), ms);
       Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.High, mayShowUserSettingsDialog: false },
+        { accuracy: Location.Accuracy.Low, mayShowUserSettingsDialog: false },
         (loc) => resolve({ lat: loc.coords.latitude, lng: loc.coords.longitude })
       ).then((s) => {
         // Settled before the subscription arrived: stop it right away.

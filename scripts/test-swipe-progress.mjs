@@ -118,8 +118,60 @@ async function checkOversizedPayloadContained() {
   assert.deepEqual(JSON.parse(String(raw)), { type: "pong" });
 }
 
+async function checkProtectedReconnect() {
+  const { code, dishes } = await instantRoom({ mode: "cook-in" });
+  const token = "secret-reconnect-token-1234567890";
+  const victim = await join(code, "Victim", {
+    supportsSwipeCounts: true,
+    reconnectToken: token,
+  });
+  const peer = await join(code, "Peer", {
+    supportsSwipeCounts: true,
+    reconnectToken: "peer-reconnect-token-0987654321",
+  });
+  // Reconnect tokens must never appear in public room snapshots.
+  assert.equal(JSON.stringify(peer.joined.session).includes(token), false);
+
+  victim.send({ type: "swipe", dishId: dishes[0].id, vote: "like" });
+  await expectCount(peer, victim.id, 1);
+
+  // Impersonator knowing the room code + victim's public memberId cannot
+  // hijack the slot without a token or with a wrong token.
+  for (const attempt of [{}, { reconnectToken: "wrong-reconnect-token-0000000000" }]) {
+    const attacker = new WebSocket(origin.replace("http:", "ws:") + "/ws");
+    sockets.push(attacker);
+    await once(attacker, "open", { signal });
+    const reply = once(attacker, "message", { signal });
+    attacker.send(JSON.stringify({ type: "join", code, userId: victim.id, name: "Attacker", ...attempt }));
+    const [raw] = await reply;
+    assert.deepEqual(JSON.parse(String(raw)), {
+      type: "error",
+      message: "Unable to rejoin as this member",
+    });
+    attacker.terminate();
+  }
+
+  // Victim disconnects, then reclaims its slot and votes using its private token.
+  victim.ws.close();
+  await peer.next("member_left");
+  const reclaimed = await join(code, "Victim", {
+    userId: victim.id,
+    reconnectToken: token,
+    supportsSwipeCounts: true,
+    swipes: { [dishes[0].id]: "like" },
+  });
+  assert.equal(snapshotCount(reclaimed.joined, victim.id), 1);
+  assert.equal(snapshotCount(await peer.next("member_joined"), victim.id), 1);
+
+  // Matching after legitimate reconnect proves victim's vote still counts.
+  peer.send({ type: "swipe", dishId: dishes[0].id, vote: "like" });
+  await expectCount(reclaimed, peer.id, 1);
+  assert.equal((await reclaimed.next("match")).dish.id, dishes[0].id);
+}
+
 try {
   await checkOversizedPayloadContained();
+  await checkProtectedReconnect();
   await checkInviteAfterSwiping();
   await checkRestaurantMajority();
   const response = await fetch(origin + "/api/sessions", {
