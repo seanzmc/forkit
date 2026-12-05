@@ -33,5 +33,7 @@ CI runs these plus a server build and a smoke test ([.github/workflows/ci.yml](.
 - [docs/environment.md](docs/environment.md): environment variables
 - [docs/release.md](docs/release.md): deploys, store builds and keeping everything in sync
 - [store/README.md](store/README.md): store listings
+- [SECURITY.md](SECURITY.md): how to report security or privacy issues privately
+- [LICENSE](LICENSE): ForkIt code copyright notice (All Rights Reserved, Seanzmc LLC); third-party media notices live in [store/content-rights.md](store/content-rights.md)
 
 Merging to `main` deploys the server; store builds run on `v*` tags and OTA updates are triggered manually.

@@ -42,3 +42,4 @@ In GitHub → Settings → Branches, add a rule for `main`: require a pull reque
 require the `CI / check`, `CI / expo-config` and `CI / native-version` status checks, require branches to be up to date.
 `native-version` fails a PR that changes the native fingerprint without bumping `version` and `ios.version`
 in `app.json`; the PR label `same-version-build` lets another build of a version Apple hasn't approved yet through.
+Administrator bypass (`enforce_admins: false`) is kept only for emergency fixes; normal changes still land via a green PR.
