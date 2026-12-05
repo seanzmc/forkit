@@ -14,7 +14,12 @@ import {
 } from "../server/limits";
 import { menuGroundingEnabled } from "../server/menu-grounding";
 import { escapeHtml, escapeJsString, resolvePublicOrigin } from "../server/origin";
-import { cleanMemberName, containsProfanity } from "../server/sessions";
+import {
+  cleanMemberName,
+  containsProfanity,
+  isValidReconnectToken,
+  reconnectTokensMatch,
+} from "../server/sessions";
 
 describe("resolvePublicOrigin and template escaping", () => {
   it("uses validated PUBLIC_BASE_URL and strips trailing slashes", () => {
@@ -181,6 +186,21 @@ describe("limits, budgets, and coordinate validation", () => {
       socket: { remoteAddress: "10.0.0.1" },
     } as unknown as IncomingMessage;
     assert.equal(clientIpFromIncoming(req), "5.6.7.8");
+  });
+});
+
+describe("reconnect tokens", () => {
+  it("validates token bounds and uses constant-time equality", () => {
+    const token = "a".repeat(48);
+    assert.equal(isValidReconnectToken(token), true);
+    assert.equal(isValidReconnectToken("short"), false);
+    assert.equal(isValidReconnectToken("a".repeat(129)), false);
+    assert.equal(isValidReconnectToken(12345), false);
+
+    assert.equal(reconnectTokensMatch(token, token), true);
+    assert.equal(reconnectTokensMatch(token, "b".repeat(48)), false);
+    assert.equal(reconnectTokensMatch(token, "a".repeat(47)), false);
+    assert.equal(reconnectTokensMatch(token, undefined), false);
   });
 });
 

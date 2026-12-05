@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { getWsUrl, type WsMessage } from "./websocket";
+import { clearRoomIdentity } from "./member-id";
 import { ownVotesFor, type OwnVotes } from "./swipe-review";
 
 type Status = "connecting" | "connected" | "reconnecting" | "offline";
@@ -10,6 +11,7 @@ const PING_MS = 20000;
 export function useSwipeRoom(
   code: string | undefined,
   userId: string,
+  reconnectToken: string,
   getJoin: () => { name: string; votes?: OwnVotes },
   receive: (message: WsMessage, sent?: OwnVotes) => void
 ) {
@@ -23,7 +25,7 @@ export function useSwipeRoom(
   const retry = useRef<() => void>(() => {});
 
   useEffect(() => {
-    if (!code || !userId) return;
+    if (!code || !userId || !reconnectToken) return;
     let closed = false,
       connecting = false,
       attempts = 0,
@@ -65,7 +67,15 @@ export function useSwipeRoom(
         const join = handlers.current.getJoin();
         sent = join.votes ?? saved;
         ws.send(
-          JSON.stringify({ type: "join", code, userId, name: join.name, supportsSwipeCounts: true, ...sent })
+          JSON.stringify({
+            type: "join",
+            code,
+            userId,
+            reconnectToken,
+            name: join.name,
+            supportsSwipeCounts: true,
+            ...sent,
+          })
         );
         lastHeard = Date.now();
         let lastTick = lastHeard;
@@ -140,7 +150,7 @@ export function useSwipeRoom(
       stop.current = () => {};
       retry.current = () => {};
     };
-  }, [code, userId]);
+  }, [code, userId, reconnectToken]);
 
   const send = useCallback((message: object) => {
     const ws = socket.current;
@@ -150,7 +160,8 @@ export function useSwipeRoom(
   }, []);
   const leave = useCallback(() => {
     send({ type: "leave" });
+    clearRoomIdentity(code);
     stop.current();
-  }, [send]);
+  }, [code, send]);
   return { status, send, leave, retry: () => retry.current() };
 }

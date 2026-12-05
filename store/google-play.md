@@ -70,7 +70,7 @@ An optional tour points out the controls on your swipe screen. Try a swipe and w
 | Government app | No |
 | Financial features | None |
 | Health | None |
-| Location permissions | Foreground only (no `ACCESS_BACKGROUND_LOCATION`), so no background-location declaration is needed. |
+| Location permissions | Foreground coarse location only (`ACCESS_COARSE_LOCATION`; `ACCESS_FINE_LOCATION` is blocked via `android.blockedPermissions` and no `ACCESS_BACKGROUND_LOCATION`), so neither a background-location nor a fine-location declaration is needed. |
 
 ## Testing track notes
 
@@ -87,5 +87,5 @@ An optional tour points out the controls on your swipe screen. Try a swipe and w
 - **Release notes** for the testing track (500 chars each language):
 
   ```
-  For this test build, start a room, invite a friend, and like the same recipe or restaurant on both phones. Check that you both see the match.
+  Version 1.0.7 improves room privacy (room-specific member IDs with private reconnect tokens) and switches Android Dine Out to approximate location only. Please test Dine Out at 1, 3, and 5 miles, backgrounding and rejoining a room, and matching with a friend.
   ```

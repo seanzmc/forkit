@@ -35,14 +35,14 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
-.env*.local
+# local env files (keep sanitized .env.example trackable if added)
+.env
+.env.*
+!.env.example
 
 # typescript
 *.tsbuildinfo
 .vercel
-
-.env
 
 # Claude Code local skills cache
 .local/

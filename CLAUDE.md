@@ -10,7 +10,6 @@ npm start             # plain `expo start` for local dev
 npm run expo:dev      # Metro / Expo on :8081 (needs REPLIT_DEV_DOMAIN)
 npm run typecheck     # tsc --noEmit
 npm run lint          # expo lint; lint:fix to fix
-npm run db:push       # unused scaffolding: the app has no database (docs/architecture.md)
 npm run sync:status   # are local main, its node_modules, the server and both apps on origin/main?
 node scripts/release-prep.mjs 1.0.6   # start a store release (docs/release.md#cutting-a-release)
 npx eas-cli@latest workflow:run .eas/workflows/production-updates.yml   # publish a manual production OTA update
