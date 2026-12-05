@@ -33,10 +33,20 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
     maxPayload: MAX_WS_PAYLOAD_BYTES,
   });
 
+  wss.on("error", (err) => {
+    console.error("WSS error:", err.message);
+  });
+
   let activeConnections = 0;
   const connectionsByIp = new Map<string, number>();
 
   wss.on("connection", (ws, req) => {
+    // Always attach an error listener before any close/read so protocol or
+    // maxPayload violations close only this socket instead of crashing Node.
+    ws.on("error", (err) => {
+      console.warn("WS socket error:", err.message);
+    });
+
     const clientIp = clientIpFromIncoming(req);
     const ipCount = connectionsByIp.get(clientIp) ?? 0;
     if (activeConnections >= MAX_WS_CONNECTIONS || ipCount >= MAX_WS_CONNECTIONS_PER_IP) {
