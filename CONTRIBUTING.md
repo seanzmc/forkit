@@ -24,10 +24,11 @@
 5. CI (`.github/workflows/ci.yml`) must pass. It runs typecheck, lint, the tester-onboarding tests,
    an Expo config check, a server build, a boot/health/create-session smoke test with the
    swipe-progress and match-push scripts, and, on PRs, the native-version check.
-6. Squash-merge once CI is green. Merging to `main` deploys the server on Railway
-   and ships the iOS and Android apps through EAS (an over-the-air update, or a
-   new store build when native code changed). `npm run sync:status` shows
-   whether everything caught up.
+6. Squash-merge once CI is green. Merging to `main` deploys the server on Railway.
+   Mobile builds do not run automatically on merge: push a `v*` tag to trigger
+   `.eas/workflows/production-builds.yml`, or run `.eas/workflows/production-updates.yml`
+   manually for an eligible OTA bug fix (`docs/release.md`). `npm run sync:status`
+   shows whether everything caught up.
 
 ## Expo config guard
 

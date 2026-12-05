@@ -34,4 +34,4 @@ CI runs these plus a server build and a smoke test ([.github/workflows/ci.yml](.
 - [docs/release.md](docs/release.md): deploys, store builds and keeping everything in sync
 - [store/README.md](store/README.md): store listings
 
-Merging to `main` deploys the server and updates the apps.
+Merging to `main` deploys the server; store builds run on `v*` tags and OTA updates are triggered manually.
