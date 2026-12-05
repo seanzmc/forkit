@@ -25,8 +25,8 @@
       "appearance" : "dark",
       "value" : {
         "linear-gradient" : [
-          "extended-srgb:0.10980,0.14510,0.17647,1.00000",
-          "extended-srgb:0.07843,0.11765,0.14510,1.00000"
+          "display-p3:0.04712,0.05841,0.07046,1.00000",
+          "display-p3:0.00000,0.00000,0.00000,1.00000"
         ],
         "orientation" : {
           "start" : {
@@ -43,6 +43,18 @@
   ],
   "groups" : [
     {
+      "blend-mode-specializations" : [
+        {
+          "appearance" : "dark",
+          "value" : "darken"
+        }
+      ],
+      "blur-material-specializations" : [
+        {
+          "appearance" : "dark",
+          "value" : null
+        }
+      ],
       "hidden-specializations" : [
         {
           "appearance" : "tinted",
@@ -51,24 +63,114 @@
       ],
       "layers" : [
         {
+          "blend-mode-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : "multiply"
+            }
+          ],
+          "fill-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : "automatic"
+            }
+          ],
           "glass" : false,
           "image-name" : "03 Bottom Fade.svg",
-          "name" : "Fade into charcoal"
+          "name" : "Fade into charcoal",
+          "opacity-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : 1
+            }
+          ]
+        },
+        {
+          "blend-mode-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : "normal"
+            }
+          ],
+          "fill-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : "automatic"
+            }
+          ],
+          "glass" : false,
+          "image-name" : "03 Bottom Fade.svg",
+          "name" : "Fade into charcoal",
+          "opacity-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : 1
+            }
+          ]
+        }
+      ],
+      "lighting-specializations" : [
+        {
+          "value" : "combined"
+        },
+        {
+          "appearance" : "dark",
+          "value" : "individual"
         }
       ],
       "name" : "Bottom fade",
-      "shadow" : {
-        "kind" : "none",
-        "opacity" : 0
-      },
-      "specular" : false,
-      "translucency" : {
-        "enabled" : false,
-        "value" : 0
-      }
+      "refractivity-specializations" : [
+        {
+          "appearance" : "dark",
+          "value" : {
+            "depth" : 1,
+            "enabled" : true,
+            "strength" : 1
+          }
+        }
+      ],
+      "shadow-specializations" : [
+        {
+          "value" : {
+            "kind" : "none",
+            "opacity" : 0
+          }
+        },
+        {
+          "appearance" : "dark",
+          "value" : {
+            "kind" : "none",
+            "opacity" : 0.5
+          }
+        }
+      ],
+      "specular-specializations" : [
+        {
+          "value" : false
+        },
+        {
+          "appearance" : "dark",
+          "value" : false
+        }
+      ],
+      "translucency-specializations" : [
+        {
+          "value" : {
+            "enabled" : false,
+            "value" : 0
+          }
+        },
+        {
+          "appearance" : "dark",
+          "value" : {
+            "enabled" : true,
+            "value" : 0.5
+          }
+        }
+      ]
     },
     {
-      "blur-material" : null,
+      "blur-material" : 0.1,
       "layers" : [
         {
           "fill-specializations" : [
@@ -99,9 +201,9 @@
       "refractivity-specializations" : [
         {
           "value" : {
-            "depth" : 0.5,
+            "depth" : 0.53,
             "enabled" : true,
-            "strength" : 0.03
+            "strength" : 0.6
           }
         },
         {
@@ -205,8 +307,15 @@
       "layers" : [
         {
           "glass" : false,
+          "hidden" : false,
           "image-name" : "00 Warm Halo.svg",
-          "name" : "Ember glow"
+          "name" : "Ember glow",
+          "opacity-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : 1
+            }
+          ]
         }
       ],
       "name" : "Warm halo",
