@@ -288,7 +288,9 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
           ws.send(JSON.stringify({ type: "pong" }));
         }
       } catch (err) {
-        console.error("WS message error:", err);
+        // A JSON.parse error message quotes the raw input (a join carries the
+        // name, reconnect token and push token), so log the error type only.
+        console.error("WS message error:", err instanceof Error ? err.name : typeof err);
       }
     });
 

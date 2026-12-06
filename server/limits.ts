@@ -74,6 +74,22 @@ export class SlidingWindowLimiter {
     return true;
   }
 
+  // Drops every key whose requests have all left the window. Without this, a
+  // client that never returns keeps its key (a raw IP address) until the
+  // process restarts.
+  sweep(now = Date.now()): void {
+    const cutoff = now - this.windowMs;
+    for (const [key, timestamps] of this.buckets) {
+      const active = timestamps.filter((ts) => ts > cutoff);
+      if (active.length === 0) this.buckets.delete(key);
+      else if (active.length !== timestamps.length) this.buckets.set(key, active);
+    }
+  }
+
+  get size(): number {
+    return this.buckets.size;
+  }
+
   reset(): void {
     this.buckets.clear();
   }
@@ -114,6 +130,20 @@ export const placesGlobalLimiter = new SlidingWindowLimiter(
   1
 );
 export const placesConcurrency = new ConcurrencyGate(MAX_CONCURRENT_PLACES_SEARCHES);
+
+// The IP-keyed limiters hold a client's IP address in memory only while it
+// can still count against a budget: at most the 10-minute window plus one
+// sweep interval after its last request. The privacy policy states this
+// bound ("How long it is kept"); change both together.
+export const LIMITER_SWEEP_MS = 60_000;
+export const IP_RETENTION_MAX_MS =
+  Math.max(SESSION_CREATE_WINDOW_MS, PLACES_SEARCH_WINDOW_MS) + LIMITER_SWEEP_MS;
+setInterval(() => {
+  const now = Date.now();
+  sessionCreateLimiter.sweep(now);
+  placesIpLimiter.sweep(now);
+  placesGlobalLimiter.sweep(now);
+}, LIMITER_SWEEP_MS).unref();
 
 // Checks concurrency, per-IP budget, and global budget before recording any
 // usage so a rejected client neither consumes global quota nor penalizes

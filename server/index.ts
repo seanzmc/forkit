@@ -2,6 +2,7 @@ import express from "express";
 import type { Request, Response, NextFunction } from "express";
 import { DISHES, RECIPES } from "../lib/food-data";
 import { ingredientText, RECIPE_DETAILS } from "../lib/recipes";
+import { describeRequestError } from "./error-log";
 import { escapeHtml, escapeJsString, resolvePublicOrigin, type PublicOrigin } from "./origin";
 import { registerRoutes } from "./routes";
 import * as fs from "fs";
@@ -23,12 +24,6 @@ const PLAY_STORE_URL = process.env.PLAY_STORE_URL;
 // Until the Play listing is public, Android people request the closed test.
 const ANDROID_SIGNUP_URL =
   "https://docs.google.com/forms/d/e/1FAIpQLSdT20TuugOF8F2Axs1h2ID_9IR5RMJs584phhH9FrKOma3EMA/viewform";
-
-declare module "http" {
-  interface IncomingMessage {
-    rawBody: unknown;
-  }
-}
 
 function setupCors(app: express.Application) {
   app.use((req, res, next) => {
@@ -82,13 +77,7 @@ function setupCors(app: express.Application) {
 }
 
 function setupBodyParsing(app: express.Application) {
-  app.use(
-    express.json({
-      verify: (req, _res, buf) => {
-        req.rawBody = buf;
-      },
-    }),
-  );
+  app.use(express.json());
 
   app.use(express.urlencoded({ extended: false }));
 }
@@ -369,23 +358,21 @@ function configureExpoAndLanding(app: express.Application, publicOrigin: PublicO
 }
 
 function setupErrorHandler(app: express.Application) {
-  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
-    const error = err as {
-      status?: number;
-      statusCode?: number;
-      message?: string;
-    };
+  app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+    // Never log the error object itself: a JSON parse failure carries the raw
+    // request body (Dine Out coordinates). See server/error-log.ts.
+    const routeTemplate =
+      typeof req.route?.path === "string" ? `${req.baseUrl}${req.route.path}` : undefined;
+    const { status, logLine, publicMessage } = describeRequestError(err, req.method, routeTemplate);
 
-    const status = error.status || error.statusCode || 500;
-    const message = error.message || "Internal Server Error";
-
-    console.error("Internal Server Error:", err);
+    if (status >= 500) console.error(logLine);
+    else console.warn(logLine);
 
     if (res.headersSent) {
       return next(err);
     }
 
-    return res.status(status).json({ message });
+    return res.status(status).json({ message: publicMessage });
   });
 }
 
