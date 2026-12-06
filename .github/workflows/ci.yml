@@ -47,6 +47,9 @@ jobs:
       - name: Check server security guardrails
         run: npx tsx --test scripts/test-server-guardrails.ts
 
+      - name: Check sync-status logic
+        run: node --test scripts/test-sync-status.mjs
+
       - name: Lint
         run: npx expo lint
 
