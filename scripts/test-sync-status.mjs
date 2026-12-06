@@ -1,0 +1,307 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  CLIENT_LOCKFILE_PATH,
+  CLIENT_PATHS,
+  SERVER_PATHS,
+  evaluateLag,
+  evaluatePlatformApp,
+  formatChangedPaths,
+  selectMatchingUpdateGroup,
+} from "./sync-status.mjs";
+
+function makeFakeGit({
+  missingCommits = new Set(),
+  behindCount = 0,
+  diffByPathSet = new Map(),
+  logSubjects = [],
+} = {}) {
+  return (args) => {
+    const [cmd] = args;
+    if (cmd === "cat-file") {
+      const ref = args[2];
+      const sha = ref.replace(/\^\{commit\}$/, "");
+      if (missingCommits.has(sha)) throw new Error("missing commit");
+      return "";
+    }
+    if (cmd === "rev-list") {
+      return String(behindCount);
+    }
+    if (cmd === "diff") {
+      const sepIdx = args.indexOf("--");
+      const queryPaths = args.slice(sepIdx + 1);
+      if (queryPaths.length === 1 && diffByPathSet.has(queryPaths[0])) {
+        return diffByPathSet.get(queryPaths[0]).join("\n");
+      }
+      if (diffByPathSet.has("*")) {
+        const allChanged = diffByPathSet.get("*");
+        return allChanged
+          .filter((file) =>
+            queryPaths.some((p) => file === p || file.startsWith(`${p}/`)),
+          )
+          .join("\n");
+      }
+      return "";
+    }
+    if (cmd === "log") {
+      return logSubjects.join("\n");
+    }
+    throw new Error(`Unexpected git args: ${args.join(" ")}`);
+  };
+}
+
+describe("formatChangedPaths", () => {
+  it("joins up to maxShown paths without truncating", () => {
+    assert.equal(formatChangedPaths([]), "");
+    assert.equal(formatChangedPaths(["app/match.tsx"]), "app/match.tsx");
+    assert.equal(
+      formatChangedPaths(["app/a.tsx", "lib/b.ts", "package.json"]),
+      "app/a.tsx, lib/b.ts, package.json",
+    );
+  });
+
+  it("truncates beyond maxShown with +N more", () => {
+    assert.equal(
+      formatChangedPaths(["app/a.tsx", "app/b.tsx", "lib/c.ts", "package.json", "app.json"]),
+      "app/a.tsx, app/b.tsx, lib/c.ts, +2 more",
+    );
+  });
+});
+
+describe("evaluateLag", () => {
+  const main = "86c814381383a14b07d9ac0b2692a444272cec60";
+  const buildSha = "9fa8d62996bb96de9bdfdc838b03f38f3571fd2c";
+
+  it("returns null when behind === 0", () => {
+    const git = makeFakeGit({ behindCount: 0 });
+    assert.equal(
+      evaluateLag({ sha: buildSha, main, paths: CLIENT_PATHS, skipEasPaths: [CLIENT_LOCKFILE_PATH], areaLabel: "app code", git }),
+      null,
+    );
+  });
+
+  it("handles missing sha and commit not in clone", () => {
+    const git = makeFakeGit({ missingCommits: new Set(["deadbeef1234"]) });
+    assert.deepEqual(evaluateLag({ sha: null, main, git }), {
+      behind: Infinity,
+      files: [],
+      text: "unknown",
+    });
+    assert.deepEqual(evaluateLag({ sha: "deadbeef1234", main, git }), {
+      behind: Infinity,
+      files: [],
+      text: "deadbee (not in this clone)",
+    });
+  });
+
+  it("returns plain commit count when paths is null", () => {
+    const git = makeFakeGit({ behindCount: 3 });
+    assert.deepEqual(evaluateLag({ sha: buildSha, main, paths: null, git }), {
+      behind: 3,
+      files: [],
+      text: "3 commit(s) behind",
+    });
+  });
+
+  it("flags hard client path changes even when the commit says [skip eas]", () => {
+    const git = makeFakeGit({
+      behindCount: 1,
+      diffByPathSet: new Map([["*", ["app/match.tsx"]]]),
+      logSubjects: ["Tweak match screen [skip eas]"],
+    });
+    const res = evaluateLag({
+      sha: buildSha,
+      main,
+      paths: CLIENT_PATHS,
+      skipEasPaths: [CLIENT_LOCKFILE_PATH],
+      areaLabel: "app code",
+      git,
+    });
+    assert.deepEqual(res, {
+      behind: 1,
+      files: ["app/match.tsx"],
+      text: "1 commit(s) behind, app code changed (app/match.tsx)",
+    });
+  });
+
+  it("ignores package-lock.json when every commit touching it carries [skip eas]", () => {
+    const git = makeFakeGit({
+      behindCount: 2,
+      diffByPathSet: new Map([["*", ["package-lock.json", "store/app-store.md"]]]),
+      logSubjects: ["Patch ws [SKIP EAS] (#113)"],
+    });
+    const res = evaluateLag({
+      sha: buildSha,
+      main,
+      paths: CLIENT_PATHS,
+      skipEasPaths: [CLIENT_LOCKFILE_PATH],
+      areaLabel: "app code",
+      git,
+    });
+    assert.equal(res, null);
+  });
+
+  it("flags package-lock.json when any commit touching it lacks [skip eas]", () => {
+    const git = makeFakeGit({
+      behindCount: 2,
+      diffByPathSet: new Map([["*", ["package-lock.json"]]]),
+      logSubjects: ["Patch ws [skip eas]", "Update expo-image lockfile"],
+    });
+    const res = evaluateLag({
+      sha: buildSha,
+      main,
+      paths: CLIENT_PATHS,
+      skipEasPaths: [CLIENT_LOCKFILE_PATH],
+      areaLabel: "app code",
+      git,
+    });
+    assert.deepEqual(res, {
+      behind: 2,
+      files: ["package-lock.json"],
+      text: "2 commit(s) behind, app code changed (package-lock.json)",
+    });
+  });
+
+  it("flags package-lock.json when tree diff exists but log subjects are empty", () => {
+    const git = makeFakeGit({
+      behindCount: 1,
+      diffByPathSet: new Map([["*", ["package-lock.json"]]]),
+      logSubjects: [],
+    });
+    const res = evaluateLag({
+      sha: buildSha,
+      main,
+      paths: CLIENT_PATHS,
+      skipEasPaths: [CLIENT_LOCKFILE_PATH],
+      areaLabel: "app code",
+      git,
+    });
+    assert.deepEqual(res, {
+      behind: 1,
+      files: ["package-lock.json"],
+      text: "1 commit(s) behind, app code changed (package-lock.json)",
+    });
+  });
+
+  it("keeps flagging package-lock.json for server checks even with [skip eas]", () => {
+    const git = makeFakeGit({
+      behindCount: 1,
+      diffByPathSet: new Map([["*", ["package-lock.json"]]]),
+      logSubjects: ["Patch ws [skip eas] (#113)"],
+    });
+    const res = evaluateLag({
+      sha: buildSha,
+      main,
+      paths: SERVER_PATHS,
+      areaLabel: "server code",
+      git,
+    });
+    assert.deepEqual(res, {
+      behind: 1,
+      files: ["package-lock.json"],
+      text: "1 commit(s) behind, server code changed (package-lock.json)",
+    });
+  });
+});
+
+describe("selectMatchingUpdateGroup", () => {
+  const groups = [
+    { group: "g-v105-ios", platforms: "ios", runtimeVersion: "791b98b5b5", isRollBackToEmbedded: false },
+    { group: "g-v104-both", platforms: "ios, android", runtimeVersion: "c37f4c7614", isRollBackToEmbedded: false },
+    { group: "g-v107-rb", platforms: "ios, android", runtimeVersion: "e541e1a424", isRollBackToEmbedded: true },
+    { group: "g-v107-old", platforms: "ios, android", runtimeVersion: "e541e1a424", isRollBackToEmbedded: false },
+  ];
+
+  it("ignores OTAs whose runtimeVersion does not match the build", () => {
+    assert.equal(selectMatchingUpdateGroup(groups, "ios", "unmatched-runtime"), null);
+    assert.equal(selectMatchingUpdateGroup(groups, "android", "791b98b5b5"), null);
+  });
+
+  it("matches platform inside comma-separated platforms and matching runtimeVersion", () => {
+    assert.equal(selectMatchingUpdateGroup(groups, "android", "c37f4c7614")?.group, "g-v104-both");
+  });
+
+  it("returns the newest matching rollback group instead of falling through to an older OTA", () => {
+    const picked = selectMatchingUpdateGroup(groups, "ios", "e541e1a424");
+    assert.equal(picked?.group, "g-v107-rb");
+    assert.equal(picked?.isRollBackToEmbedded, true);
+  });
+});
+
+describe("evaluatePlatformApp", () => {
+  const iosBuild = {
+    id: "build-23",
+    appBuildVersion: "23",
+    appVersion: "1.0.7",
+    gitCommitHash: "9fa8d62996bb96de9bdfdc838b03f38f3571fd2c",
+  };
+  const iosSubmission = [{ submittedBuild: { id: "build-23" }, status: "FINISHED" }];
+
+  it("marks submitted build caught up with no matching OTA as ok and labels no OTA for version", () => {
+    const res = evaluatePlatformApp({
+      platform: "ios",
+      build: iosBuild,
+      submissions: iosSubmission,
+      updateState: { update: null, rolledBack: false },
+      evaluateCommitLag: () => null,
+    });
+    assert.equal(res.ok, true);
+    assert.match(res.detail, /no OTA for v1\.0\.7$/);
+  });
+
+  it("marks submitted build behind + matching OTA caught up as ok", () => {
+    const otaSha = "aaaaaaa1111111";
+    const res = evaluatePlatformApp({
+      platform: "ios",
+      build: iosBuild,
+      submissions: iosSubmission,
+      updateState: { update: { gitCommitHash: otaSha }, rolledBack: false },
+      evaluateCommitLag: (sha) =>
+        sha === otaSha
+          ? null
+          : { behind: 4, files: ["app/match.tsx"], text: "4 commit(s) behind, app code changed (app/match.tsx)" },
+    });
+    assert.equal(res.ok, true);
+    assert.match(res.detail, /OTA @ aaaaaaa \[published to production channel\]$/);
+  });
+
+  it("picks the candidate with fewer commits behind when both build and OTA lag main", () => {
+    const otaSha = "bbbbbbb2222222";
+    const res = evaluatePlatformApp({
+      platform: "ios",
+      build: iosBuild,
+      submissions: iosSubmission,
+      updateState: { update: { gitCommitHash: otaSha }, rolledBack: false },
+      evaluateCommitLag: (sha) =>
+        sha === otaSha
+          ? { behind: 1, files: ["app/index.tsx"], text: "1 commit(s) behind, app code changed (app/index.tsx)" }
+          : { behind: 6, files: ["app/match.tsx"], text: "6 commit(s) behind, app code changed (app/match.tsx)" },
+    });
+    assert.equal(res.ok, false);
+    assert.match(res.detail, /: 1 commit\(s\) behind, app code changed \(app\/index\.tsx\)$/);
+  });
+
+  it("evaluates the build commit and reports rollback when matching OTA is rolled back to embedded", () => {
+    const res = evaluatePlatformApp({
+      platform: "ios",
+      build: iosBuild,
+      submissions: iosSubmission,
+      updateState: { update: null, rolledBack: true },
+      evaluateCommitLag: () => null,
+    });
+    assert.equal(res.ok, true);
+    assert.match(res.detail, /OTA rolled back to embedded$/);
+  });
+
+  it("reports unsubmitted build as not ok", () => {
+    const res = evaluatePlatformApp({
+      platform: "android",
+      build: { id: "build-20", appBuildVersion: "20", appVersion: "1.0.8", gitCommitHash: "ccccccc" },
+      submissions: [],
+      updateState: { update: null, rolledBack: false },
+      evaluateCommitLag: () => null,
+    });
+    assert.equal(res.ok, false);
+    assert.match(res.detail, /: latest build not yet submitted$/);
+  });
+});
