@@ -143,6 +143,14 @@
         database or backup of completed sessions on the server.
       </p>
       <p>
+        To prevent abuse, our server counts how many rooms and restaurant
+        searches each IP address starts, and how many connections it has open.
+        It keeps the IP address in memory only for this: while you are
+        connected, and for up to 11 minutes after your last room or search
+        request. It is never written to a database, to disk or to our
+        application logs, and it is not used to locate or identify you.
+      </p>
+      <p>
         Your device remembers your display name, preferred search radius and card style.
         On iPhone and Android, it also keeps your votes from your last room so
         you can pick up where you left off. Voting in another room replaces that record.

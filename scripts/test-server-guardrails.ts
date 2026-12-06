@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   clientIpFromIncoming,
   ConcurrencyGate,
+  IP_RETENTION_MAX_MS,
   isValidCoords,
   MAX_CONCURRENT_PLACES_SEARCHES,
   PLACES_SEARCH_PER_IP,
@@ -12,6 +13,7 @@ import {
   SlidingWindowLimiter,
   tryAcquirePlacesSlot,
 } from "../server/limits";
+import { describeRequestError } from "../server/error-log";
 import { menuGroundingEnabled } from "../server/menu-grounding";
 import { escapeHtml, escapeJsString, resolvePublicOrigin } from "../server/origin";
 import {
@@ -117,6 +119,44 @@ describe("cleanMemberName profanity filter", () => {
   });
 });
 
+describe("error handler logging", () => {
+  const marker = "40.712776";
+  let parseError: Error & { type?: string; status?: number; body?: string };
+  try {
+    JSON.parse(`{"lat":${marker},"lng":`);
+    throw new Error("unreachable");
+  } catch (err) {
+    parseError = Object.assign(err as Error, {
+      type: "entity.parse.failed",
+      status: 400,
+      body: `{"lat":${marker},"lng":`,
+    });
+  }
+
+  it("keeps request bodies and parse messages out of the log line and response", () => {
+    const report = describeRequestError(parseError, "POST", undefined);
+    assert.equal(report.status, 400);
+    assert.equal(report.logLine, "POST (unmatched) 400 entity.parse.failed");
+    assert.equal(report.publicMessage, "Invalid JSON body");
+    assert.ok(!JSON.stringify(report).includes(marker));
+  });
+
+  it("logs stack frames but not the message for server errors", () => {
+    const err = new Error(`lookup failed near ${marker}`);
+    const report = describeRequestError(err, "POST", "/api/sessions");
+    assert.equal(report.status, 500);
+    assert.ok(report.logLine.startsWith("POST /api/sessions 500 Error\n"));
+    assert.ok(report.logLine.includes("    at "));
+    assert.ok(!report.logLine.includes(marker));
+    assert.equal(report.publicMessage, "Internal Server Error");
+  });
+
+  it("treats a missing or invalid status as 500", () => {
+    assert.equal(describeRequestError({ status: 200 }, "GET", "/api/health").status, 500);
+    assert.equal(describeRequestError(null, "GET", undefined).status, 500);
+  });
+});
+
 describe("limits, budgets, and coordinate validation", () => {
   it("enforces sliding window rate limits and expires old entries", () => {
     const limiter = new SlidingWindowLimiter(2, 1000);
@@ -125,6 +165,18 @@ describe("limits, budgets, and coordinate validation", () => {
     assert.equal(limiter.allow("ip1", 300), false);
     assert.equal(limiter.allow("ip2", 300), true);
     assert.equal(limiter.allow("ip1", 1101), true);
+  });
+
+  it("sweeps keys of clients that never return", () => {
+    const limiter = new SlidingWindowLimiter(5, 1000);
+    limiter.record("203.0.113.7", 100);
+    limiter.record("203.0.113.8", 900);
+    limiter.sweep(1101);
+    assert.equal(limiter.size, 1);
+    limiter.sweep(1901);
+    assert.equal(limiter.size, 0);
+    // The privacy policy promises at most 11 minutes.
+    assert.ok(IP_RETENTION_MAX_MS <= 11 * 60_000);
   });
 
   it("bounds concurrency and makes release idempotent", () => {
