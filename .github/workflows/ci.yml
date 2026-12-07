@@ -53,6 +53,9 @@ jobs:
       - name: Check release and version tools
         run: node --test scripts/test-release-tools.mjs
 
+      - name: Check branch cleanup rules
+        run: node --test scripts/test-cleanup-branches.mjs
+
       - name: Lint
         run: npx expo lint
 

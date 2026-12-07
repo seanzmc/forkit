@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { classifyBranch, classifyWorktree, isBuildOutput } from "./cleanup-branches.mjs";
+
+const opts = { staleDays: 30, idleDays: 3, removeStale: false };
+const branch = (over) => ({
+  name: "claude/x",
+  protectedBranch: false,
+  openPr: false,
+  ahead: 2,
+  contentInMain: false,
+  tipInMergedPr: false,
+  ageDays: 1,
+  ...over,
+});
+const worktree = (over) => ({
+  isMain: false,
+  isCurrent: false,
+  branchClass: "merged",
+  unsaved: [],
+  idleDays: 10,
+  ...over,
+});
+
+describe("classifyBranch", () => {
+  it("never deletes protected or open-PR branches, even when merged", () => {
+    assert.equal(classifyBranch(branch({ protectedBranch: true, ahead: 0 }), opts), "protected");
+    assert.equal(classifyBranch(branch({ openPr: true, contentInMain: true }), opts), "open-pr");
+  });
+
+  it("treats ancestry, squash-merged content, and merged PR tips as merged", () => {
+    assert.equal(classifyBranch(branch({ ahead: 0 }), opts), "merged");
+    assert.equal(classifyBranch(branch({ contentInMain: true }), opts), "merged");
+    assert.equal(classifyBranch(branch({ tipInMergedPr: true }), opts), "merged");
+  });
+
+  it("marks unmerged branches stale only after staleDays", () => {
+    assert.equal(classifyBranch(branch({ ageDays: 29.9 }), opts), "active");
+    assert.equal(classifyBranch(branch({ ageDays: 30 }), opts), "stale");
+  });
+});
+
+describe("classifyWorktree", () => {
+  it("removes an idle worktree with nothing unsaved on a merged branch", () => {
+    assert.equal(classifyWorktree(worktree(), opts).remove, true);
+  });
+
+  it("keeps the main checkout, the current worktree, and anything with unsaved files", () => {
+    assert.equal(classifyWorktree(worktree({ isMain: true }), opts).remove, false);
+    assert.equal(classifyWorktree(worktree({ isCurrent: true }), opts).remove, false);
+    const kept = classifyWorktree(worktree({ unsaved: ["store/previews/clip.mp4"] }), opts);
+    assert.equal(kept.remove, false);
+    assert.match(kept.reason, /store\/previews\/clip\.mp4/);
+  });
+
+  it("keeps recently used worktrees and those on unmerged branches", () => {
+    assert.equal(classifyWorktree(worktree({ idleDays: 1 }), opts).remove, false);
+    assert.equal(classifyWorktree(worktree({ branchClass: "active" }), opts).remove, false);
+    assert.equal(classifyWorktree(worktree({ branchClass: "open-pr" }), opts).remove, false);
+    assert.equal(classifyWorktree(worktree({ branchClass: "detached" }), opts).remove, false);
+  });
+
+  it("removes stale-branch worktrees only with --stale", () => {
+    assert.equal(classifyWorktree(worktree({ branchClass: "stale" }), opts).remove, false);
+    assert.equal(classifyWorktree(worktree({ branchClass: "stale" }), { ...opts, removeStale: true }).remove, true);
+  });
+});
+
+describe("isBuildOutput", () => {
+  it("ignores installs and native build folders but not other ignored files", () => {
+    for (const f of ["node_modules/x/i.js", "ios/Pods/a", "android/app/build/b", ".expo/c", "dist/d", "expo-env.d.ts", "tsconfig.tsbuildinfo", "store/.DS_Store"]) {
+      assert.equal(isBuildOutput(f), true, f);
+    }
+    for (const f of ["store/previews/clip.mp4", ".env", "forkit-build7.aab", "social/posts/a.png", "iosnotes.md"]) {
+      assert.equal(isBuildOutput(f), false, f);
+    }
+  });
+});
