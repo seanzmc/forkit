@@ -1,0 +1,65 @@
+# Retries submitting a single existing, finished EAS production build without
+# rebuilding, after checking prior EAS submissions for that build ID so an
+# already-FINISHED or in-flight submission is never duplicated.
+#
+# Run from the Expo dashboard or:
+# `npx eas-cli@latest workflow:run .eas/workflows/production-submit.yml`
+name: Production submit
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        required: true
+        description: Platform to submit (ios or android)
+        options:
+          - ios
+          - android
+      build_id:
+        type: string
+        required: true
+        description: Existing finished EAS build UUID to submit
+
+concurrency:
+  group: ${{ workflow.filename }}-${{ inputs.platform }}
+  cancel_in_progress: false
+  queue: single
+
+jobs:
+  check_submission:
+    name: Verify build and check prior submissions
+    environment: production
+    outputs:
+      should_submit: ${{ steps.check.outputs.should_submit }}
+    steps:
+      - uses: eas/checkout
+      - id: check
+        name: Verify build and submission status
+        env:
+          TARGET_PLATFORM: ${{ inputs.platform }}
+          BUILD_ID: ${{ inputs.build_id }}
+        run: |
+          should_submit="$(node scripts/check-submission-status.mjs "$TARGET_PLATFORM" "$BUILD_ID" --verify-build)"
+          set-output should_submit "$should_submit"
+
+  submit:
+    name: Submit build to store
+    needs: [check_submission]
+    if: ${{ needs.check_submission.outputs.should_submit == 'true' }}
+    type: submit
+    params:
+      build_id: ${{ inputs.build_id }}
+
+  notify_failure:
+    name: Email on failure
+    after: [check_submission, submit]
+    if: ${{ failure() }}
+    type: email
+    params:
+      usernames: ['seanzmc9613']
+      subject: 'ForkIt: a production submit run failed'
+      body: |
+        A job in .eas/workflows/production-submit.yml failed.
+        See which one under expo.dev > forkit > Workflows > Production submit.
+        Fixes and by-hand commands: docs/release.md ("Keeping every part current").
