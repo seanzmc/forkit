@@ -127,20 +127,27 @@ function main() {
   const mainTree = git(["rev-parse", "origin/main^{tree}"]);
   const now = Date.now();
 
-  let prs;
-  try {
-    prs = JSON.parse(
-      execFileSync("gh", ["pr", "list", "--state", "all", "--limit", "1000", "--json", "number,state,headRefName,headRefOid"], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-      })
-    );
-  } catch {
-    throw new Error("gh pr list failed. Install and log in to the GitHub CLI (gh auth login); open PRs can't be protected without it.");
-  }
-  const openPrBranches = new Set(prs.filter((p) => p.state === "OPEN").map((p) => p.headRefName));
+  const gh = (args) => {
+    try {
+      return execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+    } catch {
+      throw new Error("gh failed. Install and log in to the GitHub CLI (gh auth login); open PRs can't be protected without it.");
+    }
+  };
+  // Open PRs protect their branch whatever their base, so fetch every page of
+  // them on their own rather than out of a capped all-state list.
+  const openPrBranches = new Set(
+    gh(["api", "--paginate", "repos/{owner}/{repo}/pulls?state=open&per_page=100", "--jq", ".[].head.ref"])
+      .split("\n")
+      .filter(Boolean)
+  );
+  // Only a PR merged into main shows the work reached main. Missing an old
+  // merged PR here only means falling back to the git content checks.
   const mergedPrHeads = new Map();
-  for (const p of prs.filter((p) => p.state === "MERGED")) {
+  for (const p of JSON.parse(
+    gh(["pr", "list", "--state", "merged", "--base", "main", "--limit", "1000", "--json", "headRefName,headRefOid,baseRefName"])
+  )) {
+    if (p.baseRefName !== "main") continue;
     if (!mergedPrHeads.has(p.headRefName)) mergedPrHeads.set(p.headRefName, []);
     mergedPrHeads.get(p.headRefName).push(p.headRefOid);
   }
