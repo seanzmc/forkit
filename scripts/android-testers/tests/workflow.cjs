@@ -12,19 +12,29 @@ const tester = "tester@example.invalid";
 function workflow() {
   const data = [Array(8).fill("")];
   const mail = [];
+  const properties = new Map();
+  let now = Date.UTC(2026, 11, 7, 13);
+  class Clock extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return now; }
+  }
   const control = { member: false, unreadable: false, memberError: false, quota: 20, mailError: false };
   const sheet = {
     getName: () => "Testers",
     getParent: () => book,
     getLastRow: () => data.length,
+    setColumnWidth() {},
     appendRow: row => data.push(Array.from(row)),
     getActiveRangeList: () => ({ getRanges: () => [{ getRow: () => 2, getLastRow: () => 2 }] }),
     getRange(row, col, height = 1, width = 1) {
       if (row === "H1") return this.getRange(1, 8);
+      if (row === "G:G") return { clearContent: () => data.forEach(line => { line[6] = ""; }) };
+      if (row === "G2:G") return { setNumberFormat() {} };
       return {
         getValue: () => data[row - 1][col - 1],
         getValues: () => data.slice(row - 1, row - 1 + height).map(line => line.slice(col - 1, col - 1 + width)),
-        setValue: value => { data[row - 1][col - 1] = value; },
+        setValue(value) { data[row - 1][col - 1] = value; return this; },
+        setFontWeight() {},
         setValues: values => values.forEach((line, i) => {
           line.forEach((value, j) => { data[row - 1 + i][col - 1 + j] = value; });
         }),
@@ -34,6 +44,11 @@ function workflow() {
   const book = { getSheetByName: () => sheet, getUrl: () => "https://example.invalid/sheet" };
   const ui = { alert: () => "OK", Button: { OK: "OK" }, ButtonSet: { OK_CANCEL: "OK_CANCEL" } };
   const app = vm.createContext({
+    Date: Clock,
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: key => properties.get(key),
+      setProperty: (key, value) => properties.set(key, value),
+    }) },
     SpreadsheetApp: { getActive: () => book, getActiveSheet: () => sheet, getUi: () => ui, flush() {} },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     Session: { getEffectiveUser: () => ({ getEmail: () => owner }) },
@@ -55,7 +70,7 @@ function workflow() {
     MailApp: {
       getRemainingDailyQuota: () => control.quota,
       sendEmail(message, subject, body) {
-        if (control.mailError) throw Error("Unknown mail outcome");
+        if (control.mailError && message.to !== owner) throw Error("Unknown mail outcome");
         mail.push(typeof message === "object" ? message : { to: message, subject, body });
       },
     },
@@ -64,7 +79,7 @@ function workflow() {
   const submit = () => app.onFormSubmit({ namedValues: {
     "Email Address": [tester], "Testing ForkIt for 14 days": ["I understand and agree."],
   } });
-  return { app, control, data, mail, submit, poll: () => app.checkGroupAndNotify() };
+  return { app, control, data, mail, submit, poll: () => app.checkGroupAndNotify(), advance: ms => { now += ms; } };
 }
 
 test("email goes out on the first check that finds the member, and only once", () => {
@@ -73,16 +88,15 @@ test("email goes out on the first check that finds the member, and only once", (
   submit();
   poll();
   assert.equal(data.length, 2);
-  assert.equal(mail.length, 1);
-  assert.match(mail[0].body, /Directly add members/);
+  assert.equal(mail.length, 0);
   assert.equal(data[1][2], app.STATUS.pending);
   control.member = true;
   poll();
   poll();
   assert.equal(data[1][2], app.STATUS.ready);
   assert.ok(data[1][3] && data[1][4]);
-  assert.equal(mail.length, 2);
-  for (const copy of [mail[1].body, mail[1].htmlBody]) {
+  assert.equal(mail.length, 1);
+  for (const copy of [mail[0].body, mail[0].htmlBody]) {
     for (const link of [app.CONFIG.signupUrl, app.CONFIG.optInUrl, app.CONFIG.playStoreUrl]) assert.ok(copy.includes(link));
     assert.doesNotMatch(copy, /groups\.google\.com|claude\.ai/);
     assert.match(copy, /stay opted in/);
@@ -111,11 +125,11 @@ test("lookup failure is visible, blocks automatic sending, and alerts once per o
   poll();
   assert.match(data[0][7], /Group check failed/);
   assert.match(data[1][5], /Membership check failed/);
-  assert.deepEqual(mail.map(m => m.to), [owner, owner]);
+  assert.deepEqual(mail.map(m => m.to), [owner]);
   control.unreadable = false;
   control.memberError = true;
   poll();
-  assert.equal(mail.length, 2);
+  assert.equal(mail.length, 1);
   control.memberError = false;
   poll();
   assert.equal(data[0][7], "Group check OK");
@@ -143,10 +157,10 @@ test("known nonmembership overrides owner confirmation", () => {
   submit();
   app.confirmSelectedMembers();
   assert.equal(data[1][2], app.STATUS.pending);
-  assert.equal(mail.length, 1);
+  assert.equal(mail.length, 0);
   control.member = true;
   poll();
-  assert.equal(mail.length, 2);
+  assert.equal(mail.length, 1);
 });
 
 test("a manual Already testing row stays out of the queue when the same address submits the form", () => {
@@ -175,4 +189,87 @@ test("quota depletion retries, an ambiguous delivery needs owner review", () => 
   control.mailError = false;
   poll();
   assert.equal(mail.length, 1);
+  assert.equal(mail[0].to, owner);
+  assert.match(mail[0].body, /Check install email delivery/);
+});
+
+test("24 hours is inclusive; duplicate rows and poll retries send one reminder per address", () => {
+  const { app, control, data, mail, submit, poll, advance } = workflow();
+  submit();
+  data.push(["  " + tester.toUpperCase() + " ", data[1][1], app.STATUS.pending, "", "", ""]);
+  advance(app.DAY_MS - 1);
+  poll();
+  assert.equal(mail.length, 0);
+  advance(1);
+  poll();
+  poll();
+  const reminders = mail.filter(m => m.to === tester);
+  assert.equal(reminders.length, 1);
+  assert.ok(reminders[0].body.indexOf(app.CONFIG.groupJoinUrl) >= 0);
+  assert.ok(reminders[0].body.indexOf(app.CONFIG.optInUrl) > reminders[0].body.indexOf(app.CONFIG.groupJoinUrl));
+  assert.ok(data[1][6].getTime());
+  assert.equal(data[1][2], app.STATUS.pending);
+  assert.equal(mail.filter(m => m.to === owner).length, 1);
+  advance(app.DAY_MS);
+  poll();
+  assert.equal(mail.filter(m => m.to === tester).length, 1);
+  assert.equal(mail.filter(m => m.to === owner).length, 2);
+  data[2][2] = ""; // Pause the duplicate as instructed on the sheet.
+  control.member = true;
+  poll();
+  assert.equal(data[1][2], app.STATUS.ready);
+  assert.equal(mail.filter(m => m.subject === app.CONFIG.subject).length, 1);
+});
+
+test("an overdue member, a paused signup and someone already testing get no reminder", () => {
+  const { app, control, data, mail, submit, poll, advance } = workflow();
+  submit();
+  data.push(["paused@example.invalid", data[1][1], "", "", "", ""]);
+  data.push(["known@example.invalid", data[1][1], app.STATUS.alreadyTesting, "", "", ""]);
+  advance(app.DAY_MS);
+  control.member = true;
+  poll();
+  assert.deepEqual(mail.map(m => m.subject), [app.CONFIG.subject]);
+});
+
+test("unknown membership and zero mail quota defer reminders; an uncertain send is never repeated", () => {
+  const { app, control, data, mail, submit, poll, advance } = workflow();
+  submit();
+  advance(app.DAY_MS);
+  control.memberError = true;
+  poll();
+  assert.ok(!data[1][6]);
+  control.memberError = false;
+  control.quota = 0;
+  poll();
+  assert.ok(!data[1][6]);
+  control.quota = 20;
+  control.mailError = true;
+  poll();
+  assert.equal(data[1][6], app.CHECK_REMINDER);
+  control.mailError = false;
+  advance(app.DAY_MS);
+  poll();
+  assert.equal(mail.filter(m => m.to === tester).length, 0);
+  assert.match(mail[mail.length - 1].body, /Check reminder delivery/);
+  control.member = true;
+  poll();
+  assert.equal(data[1][2], app.STATUS.ready);
+});
+
+test("a manual Pending row starts its clock at first observation; legacy send times are discarded only once", () => {
+  const { app, data, mail, poll, advance } = workflow();
+  data[0][6] = "Send after";
+  data.push([tester, "", app.STATUS.pending, "", "", "", new Date()]);
+  poll();
+  assert.equal(data[0][6], app.REMINDER_HEADER);
+  assert.ok(data[1][1].getTime());
+  assert.equal(data[1][6], "");
+  assert.equal(mail.length, 0);
+  advance(app.DAY_MS);
+  poll();
+  const sent = data[1][6];
+  poll();
+  assert.equal(data[1][6], sent);
+  assert.equal(mail.filter(m => m.to === tester).length, 1);
 });
