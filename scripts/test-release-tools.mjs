@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import {
   evaluateSubmissionRetry,
+  fetchAllSubmissions,
   isValidBuildId,
   validateBuildForSubmission,
 } from "./check-submission-status.mjs";
@@ -287,6 +288,37 @@ describe("EAS submission retry guard", () => {
           BUILD_ID
         ),
       /Unexpected submission status/
+    );
+  });
+
+  it("pages through full submission history so an older FINISHED submission still blocks retry", () => {
+    const history = [
+      ...Array.from({ length: 120 }, (_, i) => ({
+        id: `sub-${i}`,
+        status: "FINISHED",
+        submittedBuild: { id: OTHER_BUILD_ID },
+      })),
+      { id: "sub-old", status: "FINISHED", submittedBuild: { id: BUILD_ID } },
+    ];
+    const calls = [];
+    const all = fetchAllSubmissions((offset, limit) => {
+      calls.push([offset, limit]);
+      return history.slice(offset, offset + limit);
+    });
+    assert.deepEqual(calls, [
+      [0, 50],
+      [50, 50],
+      [100, 50],
+    ]);
+    assert.equal(all.length, history.length);
+    assert.equal(evaluateSubmissionRetry(all, BUILD_ID).shouldSubmit, false);
+  });
+
+  it("fails closed when a submission page is malformed or history exceeds the page cap", () => {
+    assert.throws(() => fetchAllSubmissions(() => null), /JSON array/);
+    assert.throws(
+      () => fetchAllSubmissions((_, limit) => Array(limit).fill({}), { maxPages: 2 }),
+      /refusing to decide/
     );
   });
 

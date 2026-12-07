@@ -18,6 +18,10 @@ export const VALID_PLATFORMS = new Set(["ios", "android"]);
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DONE_OR_ACTIVE_STATUSES = new Set(["FINISHED", "IN_PROGRESS", "IN_QUEUE", "NEW"]);
 const RETRYABLE_STATUSES = new Set(["ERRORED", "CANCELED"]);
+// `eas submit:list --limit` is capped at 50 per query.
+export const SUBMISSION_PAGE_SIZE = 50;
+// Upper bound on pages fetched; exceeding it fails closed instead of submitting.
+export const MAX_SUBMISSION_PAGES = 40;
 
 /**
  * Returns true if the supplied value is a valid EAS UUID build identifier.
@@ -128,6 +132,35 @@ export function evaluateSubmissionRetry(submissions, buildId) {
 }
 
 /**
+ * Collects the full submission history by following offset pagination until a
+ * short page is returned. Fails closed on a malformed page or when the history
+ * exceeds `maxPages`, so a truncated lookup never permits a duplicate submit.
+ *
+ * @param {(offset: number, limit: number) => unknown} fetchPage
+ * @param {{ pageSize?: number, maxPages?: number }} [options]
+ * @returns {unknown[]}
+ */
+export function fetchAllSubmissions(
+  fetchPage,
+  { pageSize = SUBMISSION_PAGE_SIZE, maxPages = MAX_SUBMISSION_PAGES } = {}
+) {
+  const all = [];
+  for (let page = 0; page < maxPages; page++) {
+    const items = fetchPage(page * pageSize, pageSize);
+    if (!Array.isArray(items)) {
+      throw new Error("Expected EAS submit:list output to be a JSON array.");
+    }
+    all.push(...items);
+    if (items.length < pageSize) {
+      return all;
+    }
+  }
+  throw new Error(
+    `Submission history exceeds ${maxPages * pageSize} entries; refusing to decide without the full list.`
+  );
+}
+
+/**
  * Runs an EAS CLI command and parses its JSON stdout.
  * Falls back to `npx --yes eas-cli@latest` if `eas` is not on PATH.
  * @param {string[]} args
@@ -193,20 +226,25 @@ function main() {
   const { platform, buildId, verifyBuild } = parseArgs(process.argv.slice(2));
 
   if (verifyBuild) {
-    const build = runEasJson(["build:view", buildId, "--json", "--non-interactive"]);
+    // build:view accepts only --json (it already runs non-interactively).
+    const build = runEasJson(["build:view", buildId, "--json"]);
     validateBuildForSubmission(build, { platform, buildId });
     console.error(`Verified ${platform} build ${buildId} has status FINISHED.`);
   }
 
-  const submissions = runEasJson([
-    "submit:list",
-    "--platform",
-    platform,
-    "--limit",
-    "20",
-    "--json",
-    "--non-interactive",
-  ]);
+  const submissions = fetchAllSubmissions((offset, limit) =>
+    runEasJson([
+      "submit:list",
+      "--platform",
+      platform,
+      "--offset",
+      String(offset),
+      "--limit",
+      String(limit),
+      "--json",
+      "--non-interactive",
+    ])
+  );
   const result = evaluateSubmissionRetry(submissions, buildId);
   console.error(
     `Submission check for ${platform} build ${buildId}: should_submit=${result.shouldSubmit} (${result.reason})`
