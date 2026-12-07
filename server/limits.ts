@@ -1,4 +1,3 @@
-import { createHmac, randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { isIP, isIPv4 } from "node:net";
 
@@ -233,7 +232,9 @@ export function clientIpFromIncoming(
   return xff[Math.max(0, xff.length - hops)];
 }
 
-// Temporary N2 diagnostic (remove in PR B2): non-PII IP scope and ephemeral bucket helpers.
+// Temporary N2 diagnostic (remove in PR B2): coarse IP scope helpers. Nothing
+// derived from an individual address (raw IP, hash or tag) is ever logged, so the
+// privacy policy's "IP kept in memory only, never logged" promise still holds.
 export type IpScope =
   | "public"
   | "private"
@@ -337,7 +338,6 @@ export function classifyIpScope(ip: string | undefined): IpScope {
   return "invalid";
 }
 
-const DIAGNOSTIC_HMAC_KEY = randomBytes(32);
 const DIAGNOSTIC_PROXY_HEADERS = [
   "x-forwarded-for",
   "x-real-ip",
@@ -347,30 +347,22 @@ const DIAGNOSTIC_PROXY_HEADERS = [
   "x-railway-edge",
 ] as const;
 
-/** Produces a per-boot ephemeral 8-hex-char HMAC bucket tag (never logs raw IPs). */
-export function diagnosticIpTag(ip: string, key: Buffer = DIAGNOSTIC_HMAC_KEY): string {
-  return createHmac("sha256", key).update(ip).digest("hex").slice(0, 8);
-}
-
 /** Formats a non-PII diagnostic line comparing Express `req.ip` and raw WS extraction. */
 export function formatProxyDiagnostic(
   route: "/api/health" | "/ws",
   req: IncomingMessage & { ip?: string },
-  trustProxyHops = TRUST_PROXY_HOPS,
-  key: Buffer = DIAGNOSTIC_HMAC_KEY
+  trustProxyHops = TRUST_PROXY_HOPS
 ): string {
   const xff = parseForwardedFor(req.headers?.["x-forwarded-for"]);
   const xffScopes = xff.length === 0 ? "none" : xff.slice(-5).map(classifyIpScope).join(",");
   const remoteScope = classifyIpScope(req.socket?.remoteAddress);
   const wsIp = clientIpFromIncoming(req, trustProxyHops);
   const wsScope = classifyIpScope(wsIp);
-  const wsBucket = diagnosticIpTag(wsIp, key);
   const hasExpressIp = typeof req.ip === "string" && req.ip.length > 0;
   const expressScope = hasExpressIp ? classifyIpScope(req.ip) : "n/a";
-  const expressBucket = hasExpressIp ? diagnosticIpTag(req.ip!, key) : "n/a";
   const match = hasExpressIp ? String(req.ip === wsIp) : "n/a";
   const headersPresent =
     DIAGNOSTIC_PROXY_HEADERS.filter((name) => Boolean(req.headers?.[name])).join(",") || "none";
 
-  return `[proxy-diag] route=${route} hops=${trustProxyHops} xffCount=${xff.length} xffScopes=${xffScopes} remoteScope=${remoteScope} expressScope=${expressScope} wsScope=${wsScope} expressBucket=${expressBucket} wsBucket=${wsBucket} match=${match} headers=${headersPresent}`;
+  return `[proxy-diag] route=${route} hops=${trustProxyHops} xffCount=${xff.length} xffScopes=${xffScopes} remoteScope=${remoteScope} expressScope=${expressScope} wsScope=${wsScope} match=${match} headers=${headersPresent}`;
 }

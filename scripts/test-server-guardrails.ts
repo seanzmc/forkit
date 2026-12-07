@@ -397,8 +397,7 @@ describe("proxy hop resolution and N2 diagnostics", () => {
     assert.equal(classifyIpScope(undefined), "invalid");
   });
 
-  it("formats proxy diagnostics without raw IPs, non-allowlisted headers, or spoof sensitivity", () => {
-    const key = Buffer.from("0123456789abcdef0123456789abcdef");
+  it("formats proxy diagnostics without raw IPs, per-IP tags, non-allowlisted headers, or spoof sensitivity", () => {
     const baseReq = {
       ip: "8.8.4.4",
       headers: {
@@ -409,7 +408,7 @@ describe("proxy hop resolution and N2 diagnostics", () => {
       socket: { remoteAddress: "10.24.0.9" },
     } as unknown as IncomingMessage & { ip?: string };
 
-    const line = formatProxyDiagnostic("/api/health", baseReq, 1, key);
+    const line = formatProxyDiagnostic("/api/health", baseReq, 1);
     assert.ok(line.startsWith("[proxy-diag] route=/api/health hops=1 xffCount=6 "));
     assert.ok(line.includes("xffScopes=reserved,reserved,private,cgnat,public "));
     assert.ok(line.includes("remoteScope=private "));
@@ -434,8 +433,7 @@ describe("proxy hop resolution and N2 diagnostics", () => {
     const mismatched = formatProxyDiagnostic(
       "/api/health",
       { ...baseReq, ip: "10.24.0.9" } as unknown as IncomingMessage & { ip?: string },
-      1,
-      key
+      1
     );
     assert.ok(mismatched.includes("expressScope=private wsScope=public "));
     assert.ok(mismatched.includes("match=false "));
@@ -446,22 +444,25 @@ describe("proxy hop resolution and N2 diagnostics", () => {
         headers: { "x-forwarded-for": "198.51.100.99, 8.8.4.4" },
         socket: { remoteAddress: "10.24.0.9" },
       } as unknown as IncomingMessage,
-      1,
-      key
+      1
     );
     const otherWs = formatProxyDiagnostic(
       "/ws",
       {
-        headers: { "x-forwarded-for": "198.51.100.99, 1.1.1.1" },
+        headers: { "x-forwarded-for": "8.8.4.4, 198.51.100.99" },
         socket: { remoteAddress: "10.24.0.9" },
       } as unknown as IncomingMessage,
-      1,
-      key
+      1
     );
 
-    const extractBucket = (formatted: string) => formatted.match(/wsBucket=([0-9a-f]{8})/)?.[1];
-    assert.equal(extractBucket(line), extractBucket(spoofedWs));
-    assert.notEqual(extractBucket(spoofedWs), extractBucket(otherWs));
-    assert.ok(spoofedWs.includes("expressScope=n/a wsScope=public expressBucket=n/a "));
+    // A spoofed leftmost entry doesn't move the hop-selected address; the rightmost one does.
+    assert.ok(spoofedWs.includes("expressScope=n/a wsScope=public match=n/a "));
+    assert.ok(otherWs.includes("wsScope=reserved "));
+
+    // Nothing derived from an individual address (hash/HMAC tag) may be logged:
+    // the privacy policy promises IPs are kept in memory only and never logged.
+    for (const formatted of [line, mismatched, spoofedWs, otherWs]) {
+      assert.equal(/Bucket=|[0-9a-f]{8}/.test(formatted), false);
+    }
   });
 });
