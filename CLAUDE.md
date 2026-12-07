@@ -31,7 +31,7 @@ The app needs both processes running. There is no `npm test`. Local checks are t
 - **`[skip eas]`** is still recognized by `scripts/release-prep.mjs` to exclude non-app commits (`server/`, `docs/`, `store/`, `scripts/`) from release-note commit lists, and by `scripts/sync-status.mjs` to ignore `package-lock.json`-only diffs (so server/tooling lockfile patches don't falsely mark the apps behind); use it on PRs that touch no app code (`app/`, `components/`, `lib/`, `constants/`, `assets/`, `shared/`, `app.json`, `app.config.js`, `package.json`).
 - **Never run `eas update` without `--environment production`.** Prefer triggering `.eas/workflows/production-updates.yml` manually. Run EAS as `npx eas-cli@latest`; it is deliberately not a dependency.
 - **Privacy changes travel together.** If a change alters what data the app collects or where it goes, update `server/templates/privacy-policy.html` and `store/review-and-privacy.md` in the same PR.
-- **Tester guides quote on-screen labels.** A PR that renames a button or label they quote must update `docs/testers-guide.html` and `docs/android-testers-guide.html` and republish them ([docs/release.md](docs/release.md#tester-guides)).
+- **Tester guides quote on-screen labels.** A PR that renames a button or label they quote must update `server/templates/testers-guide.html` and `server/templates/android-testers-guide.html` (served at forkit.seanzmc.com/iphone and /android, live once the server deploys) ([docs/release.md](docs/release.md#tester-guides)).
 
 ## Invariants that break things if ignored
 

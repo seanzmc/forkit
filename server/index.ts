@@ -266,6 +266,22 @@ function configureExpoAndLanding(app: express.Application, publicOrigin: PublicO
     res.sendFile(path.resolve(process.cwd(), "server", "templates", "terms.html"));
   });
 
+  // Tester guides, which used to be Claude artifacts: /iphone installs from
+  // the App Store, /android walks people through the Play closed test.
+  const guidePages: Array<[string[], string]> = [
+    [["/iphone", "/testers"], "testers-guide.html"],
+    [["/android", "/android-testers"], "android-testers-guide.html"],
+  ];
+  for (const [routes, file] of guidePages) {
+    const html = fs
+      .readFileSync(path.resolve(process.cwd(), "server", "templates", file), "utf-8")
+      .replaceAll("__ICON__", "/assets/images/icon.svg");
+    app.get(routes, (_req: Request, res: Response) => {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.status(200).send(html);
+    });
+  }
+
   // Invite links: https://<host>/join/<code>. With the app installed, iOS
   // opens it straight into the session (universal link, via the
   // apple-app-site-association file below and the app's associatedDomains);
