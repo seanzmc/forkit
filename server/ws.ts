@@ -2,6 +2,7 @@ import type { Server } from "node:http";
 import { WebSocketServer } from "ws";
 import {
   clientIpFromIncoming,
+  formatProxyDiagnostic,
   MAX_MEMBERS_PER_SESSION,
   MAX_WS_CONNECTIONS,
   MAX_WS_CONNECTIONS_PER_IP,
@@ -28,6 +29,15 @@ import {
   rerollMemberAlias,
   sessions,
 } from "./sessions";
+
+function wantsProxyDiag(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    return new URL(url, "http://localhost").searchParams.get("proxy_diag") === "1";
+  } catch {
+    return false;
+  }
+}
 
 export function attachWebSocket(httpServer: Server): WebSocketServer {
   const wss = new WebSocketServer({
@@ -58,6 +68,8 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
     }
     activeConnections += 1;
     connectionsByIp.set(clientIp, ipCount + 1);
+    // Temporary N2 diagnostic (removed in PR B2): opt-in via /ws?proxy_diag=1.
+    if (wantsProxyDiag(req.url)) console.log(formatProxyDiagnostic("/ws", req));
 
     let connectionReleased = false;
     const releaseConnection = () => {

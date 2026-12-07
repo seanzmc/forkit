@@ -2,15 +2,20 @@ import assert from "node:assert/strict";
 import type { IncomingMessage } from "node:http";
 import { describe, it } from "node:test";
 import {
+  classifyIpScope,
   clientIpFromIncoming,
   ConcurrencyGate,
+  DEFAULT_TRUST_PROXY_HOPS,
+  formatProxyDiagnostic,
   IP_RETENTION_MAX_MS,
   isValidCoords,
   MAX_CONCURRENT_PLACES_SEARCHES,
   MAX_MEMBERS_PER_SESSION,
+  parseForwardedFor,
   PLACES_SEARCH_PER_IP,
   placesGlobalLimiter,
   placesIpLimiter,
+  resolveTrustProxyHops,
   SlidingWindowLimiter,
   tryAcquirePlacesSlot,
 } from "../server/limits";
@@ -297,5 +302,167 @@ describe("Gemini feature flag", () => {
       menuGroundingEnabled({ GEMINI_API_KEY: "test-key-only", ENABLE_GEMINI_MENU_GROUNDING: "true" }),
       true
     );
+  });
+});
+
+describe("proxy hop resolution and N2 diagnostics", () => {
+  it("resolves TRUST_PROXY_HOPS safely and rejects invalid values", () => {
+    assert.equal(resolveTrustProxyHops({}), DEFAULT_TRUST_PROXY_HOPS);
+    assert.equal(resolveTrustProxyHops({ TRUST_PROXY_HOPS: "" }), DEFAULT_TRUST_PROXY_HOPS);
+    assert.equal(resolveTrustProxyHops({ TRUST_PROXY_HOPS: "   " }), DEFAULT_TRUST_PROXY_HOPS);
+    assert.equal(resolveTrustProxyHops({ TRUST_PROXY_HOPS: "0" }), 0);
+    assert.equal(resolveTrustProxyHops({ TRUST_PROXY_HOPS: "2" }), 2);
+    assert.equal(resolveTrustProxyHops({ TRUST_PROXY_HOPS: "10" }), 10);
+
+    for (const invalid of ["-1", "1.5", "true", "2abc", "11"]) {
+      assert.equal(
+        resolveTrustProxyHops({ TRUST_PROXY_HOPS: invalid }),
+        DEFAULT_TRUST_PROXY_HOPS
+      );
+    }
+  });
+
+  it("parses X-Forwarded-For strings and header arrays cleanly", () => {
+    assert.deepEqual(parseForwardedFor(undefined), []);
+    assert.deepEqual(parseForwardedFor(" 1.2.3.4 , , 5.6.7.8 "), ["1.2.3.4", "5.6.7.8"]);
+    assert.deepEqual(parseForwardedFor(["1.1.1.1, 2.2.2.2", " 3.3.3.3 "]), [
+      "1.1.1.1",
+      "2.2.2.2",
+      "3.3.3.3",
+    ]);
+  });
+
+  it("matches Express trust proxy hop semantics in clientIpFromIncoming", () => {
+    const spoofedReq = {
+      ip: "9.9.9.9",
+      headers: { "x-forwarded-for": "1.2.3.4, 5.6.7.8, 9.10.11.12" },
+      socket: { remoteAddress: "10.0.0.1" },
+    } as unknown as IncomingMessage & { ip?: string };
+
+    // Express req.ip is reused when trustProxyHops is omitted, and bypassed when specified.
+    assert.equal(clientIpFromIncoming(spoofedReq), "9.9.9.9");
+    assert.equal(clientIpFromIncoming(spoofedReq, 0), "10.0.0.1");
+    assert.equal(clientIpFromIncoming(spoofedReq, 1), "9.10.11.12");
+    assert.equal(clientIpFromIncoming(spoofedReq, 2), "5.6.7.8");
+    assert.equal(clientIpFromIncoming(spoofedReq, 5), "1.2.3.4");
+
+    const singleXff = {
+      headers: { "x-forwarded-for": "203.0.113.9" },
+      socket: { remoteAddress: "10.0.0.1" },
+    } as unknown as IncomingMessage;
+    assert.equal(clientIpFromIncoming(singleXff, 2), "203.0.113.9");
+
+    const noXff = {
+      headers: {},
+      socket: { remoteAddress: "10.0.0.2" },
+    } as unknown as IncomingMessage;
+    assert.equal(clientIpFromIncoming(noXff, 1), "10.0.0.2");
+    assert.equal(clientIpFromIncoming({ headers: {} } as unknown as IncomingMessage, 1), "unknown");
+  });
+
+  it("classifies IPv4, IPv6, IPv4-mapped IPv6, and invalid addresses into coarse scopes", () => {
+    assert.equal(classifyIpScope("127.0.0.1"), "loopback");
+    assert.equal(classifyIpScope("10.0.0.5"), "private");
+    assert.equal(classifyIpScope("172.15.255.255"), "public");
+    assert.equal(classifyIpScope("172.16.0.1"), "private");
+    assert.equal(classifyIpScope("172.31.255.255"), "private");
+    assert.equal(classifyIpScope("172.32.0.1"), "public");
+    assert.equal(classifyIpScope("192.168.1.1"), "private");
+    assert.equal(classifyIpScope("100.63.255.255"), "public");
+    assert.equal(classifyIpScope("100.64.0.1"), "cgnat");
+    assert.equal(classifyIpScope("100.127.255.255"), "cgnat");
+    assert.equal(classifyIpScope("100.128.0.1"), "public");
+    assert.equal(classifyIpScope("169.254.169.254"), "link-local");
+    assert.equal(classifyIpScope("203.0.113.7"), "reserved");
+    assert.equal(classifyIpScope("8.8.8.8"), "public");
+
+    assert.equal(classifyIpScope("::1"), "loopback");
+    assert.equal(classifyIpScope("::"), "reserved");
+    assert.equal(classifyIpScope("fc00::1"), "private");
+    assert.equal(classifyIpScope("fd12:3456::1"), "private");
+    assert.equal(classifyIpScope("fe80::1%en0"), "link-local");
+    assert.equal(classifyIpScope("2001:db8::1"), "reserved");
+    assert.equal(classifyIpScope("ff02::1"), "reserved");
+    assert.equal(classifyIpScope("2606:4700:4700::1111"), "public");
+
+    assert.equal(classifyIpScope("::ffff:127.0.0.1"), "loopback");
+    assert.equal(classifyIpScope("::ffff:10.0.0.1"), "private");
+    assert.equal(classifyIpScope("::ffff:100.64.0.5"), "cgnat");
+    assert.equal(classifyIpScope("::ffff:8.8.8.8"), "public");
+    assert.equal(classifyIpScope("::ffff:7f00:1"), "loopback");
+
+    assert.equal(classifyIpScope(""), "invalid");
+    assert.equal(classifyIpScope("unknown"), "invalid");
+    assert.equal(classifyIpScope("not-an-ip"), "invalid");
+    assert.equal(classifyIpScope(undefined), "invalid");
+  });
+
+  it("formats proxy diagnostics without raw IPs, per-IP tags, non-allowlisted headers, or spoof sensitivity", () => {
+    const baseReq = {
+      ip: "8.8.4.4",
+      headers: {
+        "x-forwarded-for": "1.1.1.1, 203.0.113.77, 198.51.100.88, 10.24.0.9, 100.64.0.5, 8.8.4.4",
+        "x-railway-edge": "us-east4",
+        authorization: "secret-bearer",
+      },
+      socket: { remoteAddress: "10.24.0.9" },
+    } as unknown as IncomingMessage & { ip?: string };
+
+    const line = formatProxyDiagnostic("/api/health", baseReq, 1);
+    assert.ok(line.startsWith("[proxy-diag] route=/api/health hops=1 xffCount=6 "));
+    assert.ok(line.includes("xffScopes=reserved,reserved,private,cgnat,public "));
+    assert.ok(line.includes("remoteScope=private "));
+    assert.ok(line.includes("expressScope=public wsScope=public "));
+    assert.ok(line.includes("match=true "));
+    assert.ok(line.includes("headers=x-forwarded-for,x-railway-edge"));
+
+    for (const secret of [
+      "1.1.1.1",
+      "203.0.113.77",
+      "198.51.100.88",
+      "10.24.0.9",
+      "100.64.0.5",
+      "8.8.4.4",
+      "authorization",
+      "secret-bearer",
+      "us-east4",
+    ]) {
+      assert.equal(line.includes(secret), false);
+    }
+
+    const mismatched = formatProxyDiagnostic(
+      "/api/health",
+      { ...baseReq, ip: "10.24.0.9" } as unknown as IncomingMessage & { ip?: string },
+      1
+    );
+    assert.ok(mismatched.includes("expressScope=private wsScope=public "));
+    assert.ok(mismatched.includes("match=false "));
+
+    const spoofedWs = formatProxyDiagnostic(
+      "/ws",
+      {
+        headers: { "x-forwarded-for": "198.51.100.99, 8.8.4.4" },
+        socket: { remoteAddress: "10.24.0.9" },
+      } as unknown as IncomingMessage,
+      1
+    );
+    const otherWs = formatProxyDiagnostic(
+      "/ws",
+      {
+        headers: { "x-forwarded-for": "8.8.4.4, 198.51.100.99" },
+        socket: { remoteAddress: "10.24.0.9" },
+      } as unknown as IncomingMessage,
+      1
+    );
+
+    // A spoofed leftmost entry doesn't move the hop-selected address; the rightmost one does.
+    assert.ok(spoofedWs.includes("expressScope=n/a wsScope=public match=n/a "));
+    assert.ok(otherWs.includes("wsScope=reserved "));
+
+    // Nothing derived from an individual address (hash/HMAC tag) may be logged:
+    // the privacy policy promises IPs are kept in memory only and never logged.
+    for (const formatted of [line, mismatched, spoofedWs, otherWs]) {
+      assert.equal(/Bucket=|[0-9a-f]{8}/.test(formatted), false);
+    }
   });
 });
