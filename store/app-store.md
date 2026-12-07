@@ -46,7 +46,7 @@ they are left out here.
 food,restaurant,group,friends,where to eat,what to eat,menu,dish,date night,lunch,picker,recipe,vote
 ```
 
-**Description** [2115 / 4000]
+**Description** [2136 / 4000]
 
 ```
 Can't agree on where to eat or what to cook? Open ForkIt and swipe on a recipe. See something you'd make tonight? Swipe right. Swipe left to pass, or tap Undo to bring the last card back. You can browse on your own and invite someone when you're ready.
@@ -58,7 +58,7 @@ DINE OUT
 Tap Dine Out for restaurants near you. Choose breakfast, lunch or dinner, set the distance, and browse by place or by dish. Tap the sides of a restaurant card to see more of its dishes. ForkIt checks opening hours when available and labels suggested dishes and sample places.
 
 INVITE WHEN YOU'RE READY
-Open Friends to send a link or share a six-character room code. Your friend gets the same deck, and the likes and passes you've already made count. You can join as Guest or add a name. See how far everyone has swiped while each person's votes stay private.
+Open Friends to send a link or share a six-character room code. Your friend gets the same deck, and the likes and passes you've already made count. Each person gets a fun food alias you can reroll anytime. See how far everyone has swiped while each person's votes stay private.
 
 WHEN IT'S A MATCH
 At least two people and more than half the group must agree. For Cook In, that's the same recipe. For Dine Out, you can like the pad thai and your friend can like the curry at the same restaurant. A dinner bell and a burst of confetti celebrate your pick. If everyone finishes without a match, deal another round. Turn on notifications after you vote in a shared room to hear when the group decides.
@@ -115,7 +115,7 @@ Try ForkIt’s new Liquid Glass icon on your Home Screen, then invite a friend t
 • On iOS 26 or later, switch between the default, dark, clear, and tinted Home Screen styles. Check that both crossed forks are clearly visible in each style (especially dark mode), then tap the icon to open ForkIt.
 • Start a room, swipe a few cards, background or force-close ForkIt, then reopen it and confirm your swipes and place in the room are restored.
 • Open Friends and tap Leave group in a shared room. When the remaining members match, confirm the device that left does not receive a match notification, while a member who only backgrounded the app still does.
-• Try setting a display name in Friends (normal names should stay as typed; profanity should fall back to Guest).
+• Join a shared room across two devices and confirm each member receives a distinct preset food alias in Friends (never "Guest"), and tap New alias to reroll it without collisions.
 • Browse Cook In alone, open a recipe, adjust servings, and share the shopping list.
 • Try a Dine Out deck by place and by dish at 1, 3, and 5 miles. Check directions, delivery, maps, call, and website actions where offered.
 • Finish a deck with no agreement, start a new round, and return to a room from an invite link or match notification.

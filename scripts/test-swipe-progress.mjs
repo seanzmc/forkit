@@ -30,7 +30,9 @@ async function join(code, name, options = {}) {
   }
   await once(ws, "open", { signal });
   const id = options.userId ?? randomUUID();
-  send({ type: "join", code, name, userId: id, ...options });
+  const payload = { type: "join", code, userId: id, ...options };
+  if (name !== undefined) payload.name = name;
+  send(payload);
   return { id, send, next, ws, joined: await next("joined") };
 }
 
@@ -169,8 +171,60 @@ async function checkProtectedReconnect() {
   assert.equal((await reclaimed.next("match")).dish.id, dishes[0].id);
 }
 
+async function checkPresetAliases() {
+  const { code } = await instantRoom({ mode: "cook-in" });
+  const memberName = (message, memberId) =>
+    message.session.members.find((m) => m.id === memberId)?.name;
+
+  // Legacy clients sending free text (or profanity) and 1.0.8+ clients omitting
+  // name all receive distinct server-assigned preset aliases (never "Guest").
+  const client1 = await join(code, "Alice");
+  const client2 = await join(code, "fuck");
+  const client3 = await join(code, undefined);
+
+  const alias1 = memberName(client1.joined, client1.id);
+  const alias2 = memberName(client2.joined, client2.id);
+  const alias3 = memberName(client3.joined, client3.id);
+  for (const [alias, rejected] of [
+    [alias1, "Alice"],
+    [alias2, "fuck"],
+    [alias3, ""],
+  ]) {
+    assert.ok(alias && alias.length > 0);
+    assert.notEqual(alias, "Guest");
+    if (rejected) assert.notEqual(alias, rejected);
+  }
+  assert.equal(new Set([alias1, alias2, alias3]).size, 3);
+
+  // Reconnecting with a different legacy free-text name keeps the assigned alias.
+  const rejoined1 = await join(code, "Bob", { userId: client1.id });
+  assert.equal(memberName(rejoined1.joined, client1.id), alias1);
+
+  // Legacy set_name does not change the displayed alias.
+  rejoined1.send({ type: "set_name", name: "Carol" });
+  const afterSetName = await rejoined1.next("member_joined");
+  assert.equal(memberName(afterSetName, client1.id), alias1);
+
+  // Drain prior join broadcasts on client2 before testing reroll_alias.
+  client2.send({ type: "ping" });
+  await client2.next("pong");
+
+  // reroll_alias assigns a new alias distinct from peers and broadcasts it.
+  rejoined1.send({ type: "reroll_alias" });
+  const [reroll1, reroll2] = await Promise.all([
+    rejoined1.next("member_joined"),
+    client2.next("member_joined"),
+  ]);
+  const updatedAlias1 = memberName(reroll1, client1.id);
+  assert.ok(updatedAlias1 && updatedAlias1 !== alias1);
+  assert.notEqual(updatedAlias1, "Guest");
+  assert.equal(memberName(reroll2, client1.id), updatedAlias1);
+  assert.equal(new Set([updatedAlias1, alias2, alias3]).size, 3);
+}
+
 try {
   await checkOversizedPayloadContained();
+  await checkPresetAliases();
   await checkProtectedReconnect();
   await checkInviteAfterSwiping();
   await checkRestaurantMajority();

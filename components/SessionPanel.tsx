@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import Colors from "@/constants/colors";
 import { SheetButton, sheetStyles as s } from "./SwipeSheet";
 import { VersionLabel } from "./VersionLabel";
@@ -12,12 +13,10 @@ export function SessionPanel({
   shared,
   connected,
   userId,
-  name,
   total,
   count,
   busy,
-  onName,
-  onSaveName,
+  onRerollAlias,
   onInvite,
   onJoin,
   onLeave,
@@ -30,12 +29,10 @@ export function SessionPanel({
   shared: boolean;
   connected: boolean;
   userId: string;
-  name: string;
   total: number;
   count: number;
   busy: boolean;
-  onName: (name: string) => void;
-  onSaveName: () => void;
+  onRerollAlias: () => void;
   onInvite: () => void;
   onJoin: (code: string) => void;
   onLeave: () => void;
@@ -47,6 +44,7 @@ export function SessionPanel({
   const [joining, setJoining] = useState(false);
   const [code, setCode] = useState("");
   const valid = /^[A-Z0-9]{4,8}$/.test(code.trim().toUpperCase());
+  const me = session?.members.find((m) => m.id === userId);
   return (
     <>
       {shared && session?.members.some((m) => m.id === userId) && (
@@ -89,21 +87,35 @@ export function SessionPanel({
           ) : (
             <SheetButton label="Join with a code" onPress={() => setJoining(true)} disabled={busy} />
           ))}
-        <Text style={s.label}>Your name (optional)</Text>
-        <TextInput
-          accessibilityLabel="Your name"
-          placeholder="Guest"
-          placeholderTextColor={Colors.textSecondary}
-          value={name}
-          onChangeText={onName}
-          // onBlur, not onEndEditing: react-native-web ignores onEndEditing.
-          // Closing the sheet also saves, for a field that never loses focus.
-          onBlur={onSaveName}
-          onSubmitEditing={onSaveName}
-          maxLength={24}
-          returnKeyType="done"
-          style={s.input}
-        />
+        {shared && me ? (
+          <>
+            <Text style={s.label}>Your alias</Text>
+            <View style={styles.aliasRow}>
+              <Text numberOfLines={1} style={styles.aliasName}>
+                {me.name}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Pick a new alias"
+                disabled={busy || !connected}
+                onPress={onRerollAlias}
+                style={({ pressed }) => [
+                  styles.rerollButton,
+                  (pressed || busy || !connected) && styles.rerollDim,
+                ]}
+              >
+                <Ionicons name="shuffle-outline" size={18} color={Colors.accent} />
+                <Text style={styles.rerollText}>New alias</Text>
+              </Pressable>
+            </View>
+          </>
+        ) : (
+          !shared && (
+            <Text style={s.secondary}>
+              You’ll get a fun food alias when you join a room, and you can reroll it anytime.
+            </Text>
+          )
+        )}
         {shared && session && (
           <>
             <Text style={s.label}>Members ({session.members.length})</Text>
@@ -156,6 +168,32 @@ export function SessionPanel({
 const styles = StyleSheet.create({
   fields: { gap: 12 },
   code: { fontSize: 30, color: Colors.accent, letterSpacing: 5, fontFamily: "Poppins_700Bold" },
+  aliasRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    backgroundColor: Colors.surfaceElevated,
+    borderRadius: 12,
+    paddingLeft: 14,
+    paddingRight: 8,
+    paddingVertical: 6,
+    minHeight: 48,
+  },
+  aliasName: { flex: 1, color: Colors.text, fontFamily: "Poppins_600SemiBold", fontSize: 16 },
+  rerollButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  rerollText: { color: Colors.accent, fontFamily: "Poppins_600SemiBold", fontSize: 13 },
+  rerollDim: { opacity: 0.5 },
   member: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
   memberName: { flex: 1 },
   links: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-around", gap: 8 },

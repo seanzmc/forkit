@@ -83,9 +83,11 @@
       <h2>What the app collects</h2>
       <ul>
         <li>
-          <strong>An optional display name.</strong> You can use Guest or enter
-          a name in Friends. It is stored on your own device and sent to our server so the
-          other people in your session can see who joined.
+          <strong>A random food alias for your room.</strong> When you join a
+          shared room, our server assigns you a preset food alias (unique in the
+          room, which you can reroll in Friends) so the other people in your
+          session can see who joined without typing or storing a name. Our server
+          ignores and never stores or displays typed names sent by earlier app versions.
         </li>
         <li>
           <strong>Your location, only in "dine out" mode.</strong>
@@ -120,7 +122,7 @@
 
       <h2>What the app does not collect</h2>
       <ul>
-        <li>No email address, phone number, or password — there are no accounts.</li>
+        <li>No email address, phone number, password, or real name — there are no accounts, and rooms use preset food aliases.</li>
         <li>No contacts, photos, calendar, or microphone data.</li>
         <li>No advertising identifiers.</li>
         <li>No background or continuous location. Location is read and sent when you request nearby restaurants in Dine Out.</li>
@@ -128,7 +130,7 @@
 
       <h2>How long it is kept</h2>
       <p>
-        Session data — display names, swipes, notification tokens, the search
+        Session data — assigned room aliases, swipes, notification tokens, the search
         location, and the generated dish list — is
         held in the server's memory only, for the length of the session.
         Choosing Leave group removes you and your notification token from the
@@ -151,7 +153,7 @@
         application logs, and it is not used to locate or identify you.
       </p>
       <p>
-        Your device remembers your display name, preferred search radius and card style.
+        Your device remembers your preferred search radius and card style.
         On iPhone and Android, it also keeps your votes from your last room so
         you can pick up where you left off. Voting in another room replaces that record.
         Deleting the app removes these local records.
@@ -160,7 +162,7 @@
       <h2>Who else sees it</h2>
       <ul>
         <li>
-          <strong>Other people in your session</strong> see your display name
+          <strong>Other people in your session</strong> see your assigned food alias
           and, while swiping, how far you have got — never what you voted for. A
           match shows the group's pick, not who voted for it.
         </li>
@@ -177,7 +179,7 @@
           explicitly enabled on the server does it receive nearby restaurants’
           names, addresses and coordinates in "dine out" mode to suggest
           popular dishes at each one using Google Maps. Your own coordinates
-          and your name are not sent. This is also governed by Google's Privacy
+          and your room alias are not sent. This is also governed by Google's Privacy
           Policy.
         </li>
         <li>
@@ -205,7 +207,7 @@
           and a short launch-error message. Expo stores the IP address,
           installation ID and any failed update IDs with the request. It deletes
           raw logs containing the error message after three days. ForkIt does
-          not send your display name, votes or location with update checks.
+          not send your room alias, votes or location with update checks.
           <a href="https://docs.expo.dev/eas-update/store-privacy-declarations/" rel="noopener">How Expo handles update data</a>.
         </li>
         <li>

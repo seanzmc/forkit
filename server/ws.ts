@@ -16,15 +16,16 @@ import { matchPushTarget } from "./push";
 import {
   AWAY_GRACE_MS,
   announceMatch,
+  assignMemberAlias,
   broadcastSwipeCount,
   broadcastToSession,
-  cleanMemberName,
   getSessionState,
   isValidReconnectToken,
   passHostIfAway,
   reconnectTokensMatch,
   rememberPlaces,
   removeMember,
+  rerollMemberAlias,
   sessions,
 } from "./sessions";
 
@@ -154,9 +155,10 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
             : isValidReconnectToken(msg.reconnectToken)
               ? msg.reconnectToken
               : undefined;
+          const name = assignMemberAlias(session, existing);
           session.members.set(memberId, {
             id: memberId,
-            name: cleanMemberName(msg.name),
+            name,
             ws,
             supportsSwipeCounts: msg.supportsSwipeCounts === true,
             swipes,
@@ -270,12 +272,19 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
                 dishes: session.dishes,
               });
             });
-        } else if (msg.type === "set_name") {
+        } else if (msg.type === "reroll_alias") {
           const session = sessions.get(sessionCode);
           const member = session?.members.get(memberId);
-          if (!session || member?.ws !== ws || typeof msg.name !== "string") return;
-          member.name = cleanMemberName(msg.name);
+          if (!session || member?.ws !== ws) return;
+          rerollMemberAlias(session, memberId);
           broadcastToSession(session, { type: "member_joined", session: getSessionState(session) });
+        } else if (msg.type === "set_name") {
+          // Legacy <=1.0.7 clients may still send free-text names. Ignore the text,
+          // keep the server-assigned alias, and resync the sender's session view.
+          const session = sessions.get(sessionCode);
+          const member = session?.members.get(memberId);
+          if (!session || member?.ws !== ws) return;
+          ws.send(JSON.stringify({ type: "member_joined", session: getSessionState(session) }));
         } else if (msg.type === "push_token") {
           // Sent after join, once the device has a token (it can take a
           // while on iOS, or wait on the permission prompt).
@@ -289,7 +298,7 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
         }
       } catch (err) {
         // A JSON.parse error message quotes the raw input (a join carries the
-        // name, reconnect token and push token), so log the error type only.
+        // reconnect token, push token, and for older clients a name), so log the error type only.
         console.error("WS message error:", err instanceof Error ? err.name : typeof err);
       }
     });

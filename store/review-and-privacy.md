@@ -11,7 +11,7 @@ Facts the answers below rest on. Verify them again before submitting.
 
 | Data | Where it goes | How long |
 | --- | --- | --- |
-| Display name (optional; defaults to Guest, max 24 chars, server-side profanity/slur filter) | Server memory; shown to others in the room | Until you leave the group or the session ends (every member has left or been away 15 min, server restart, or 1 h idle) |
+| Room alias (server-assigned random food alias from 32 presets, unique per room, rerollable in Friends; server ignores typed names from older clients) | Server memory; shown to others in the room | Until you leave the group or the session ends (every member has left or been away 15 min, server restart, or 1 h idle) |
 | Random member ID & private reconnect token (app-generated per room, never reused across rooms) | AsyncStorage on the device (latest room only); server memory while in a room (reconnect token is never broadcast) | Replaced on the next room or cleared on Leave group / app deletion; on the server session only |
 | Location (lat/lng, `Accuracy.Balanced`), dine-out only, from whoever creates the room | Server, then Google Places, at creation and on each new round. Never sent to Gemini (which is off by default and would receive only restaurants' names, addresses and coordinates) | Server memory while the room is open (`session.search`, for the next round's search); never logged or written to disk |
 | Local weekday and time of day, dine-out only | Server, to check opening hours | Same as location |
@@ -19,7 +19,7 @@ Facts the answers below rest on. Verify them again before submitting.
 | Push token, if allowed | Server memory, then Expo push → APNs / FCM | Session only: deleted immediately if you choose Leave group; kept after a disconnect (away) until the session ends or is swept |
 | Client IP address (rate limits only: room creation, Places searches, open WebSocket connections; `server/limits.ts`) | Server memory, never logged or written to disk; not used for location | While connected, and up to 11 min after the last room/search request (10-min window + 1-min sweep, `IP_RETENTION_MAX_MS`); gone on restart. No new store row assumed: re-check Play's Device or other IDs / security purpose wording when next editing Data safety |
 | Stock food photos (Cook In & sample Dine Out cards) | Device loads image URLs directly from Unsplash's CDN (`images.unsplash.com`), which receives the request and device IP | Governed by Unsplash's privacy policy; never logged by our server |
-| Display name, search radius, card style (By place / By dish), walkthrough seen | AsyncStorage on the device | Until the app is deleted |
+| Search radius, card style (By place / By dish), walkthrough seen (legacy `userName` cleared on launch) | AsyncStorage on the device | Until the app is deleted |
 | Update check & launch diagnostics: app version, platform, random install ID, failed update IDs & short launch-error message (`expo-updates`) | Expo's update service (EAS Update), automatically on launch | Held by Expo (raw logs with launch-error messages deleted after 3 days); never reaches our server |
 
 No accounts, no analytics or crash SDKs, no ads, no advertising ID, no
@@ -34,7 +34,7 @@ background location, no database. All traffic is HTTPS / WSS.
 **Notes**
 
 ```
-On first launch or upgrade, an optional guided tour points to the actual swipe card, Undo, mode tabs, and Friends invitation. Drag a card to see its edge turn green or red. The X closes the tour at any step. Practice does not send votes or invites. The deck opens on a Cook In recipe. Swipe right to like it, left to pass, or tap View recipe for the ingredients and method. There is no sign-in. Friends lets you optionally add a name and open How it works.
+On first launch or upgrade, an optional guided tour points to the actual swipe card, Undo, mode tabs, and Friends invitation. Drag a card to see its edge turn green or red. The X closes the tour at any step. Practice does not send votes or invites. The deck opens on a Cook In recipe. Swipe right to like it, left to pass, or tap View recipe for the ingredients and method. There is no sign-in. Each member gets a random preset food alias in Friends (with a New alias reroll button) and can open How it works.
 
 To test a match, use two devices.
 1. On the first device, like the first Cook In recipe. Open Friends and tap Invite a friend.
@@ -43,7 +43,7 @@ To test a match, use two devices.
 
 For Dine Out, tap Dine Out and allow location to see nearby restaurants. Tap the meal and distance to change the meal, radius or card style. By place lets you tap the sides of a photo to flip through dishes from that restaurant. The middle button undoes the last swipe. The same Friends flow shares the current restaurant deck. When the group likes a place, the match offers directions and the contact options available for that restaurant.
 
-If everyone finishes with no match, a member can start another round. After voting in a shared room, you can allow notifications to hear about the match while the app is in the background. Rooms are private, ephemeral, and invite-code-only (no public discovery, chat, or user profiles); optional display names default to Guest, are capped at 24 characters, and are filtered server-side for profanity and slurs.
+If everyone finishes with no match, a member can start another round. After voting in a shared room, you can allow notifications to hear about the match while the app is in the background. Rooms are private, ephemeral, and invite-code-only (no public discovery, chat, profiles, or free-text user input); members are identified only by server-assigned preset food aliases (rerollable via New alias; any typed name sent by older clients is ignored by the server).
 ```
 
 ## Apple App Privacy (App Store Connect → App Privacy)
@@ -70,15 +70,20 @@ Notes on the choices:
 - **Location is disclosed even though it never reaches a disk**: it is core
   to dine out, so it doesn't meet Apple's optional-disclosure criteria, and
   it goes on to Google.
-- **Name** is an optional free-text display name (defaults to `Guest`), but
-  users will often type their real first name, so it is disclosed as Name.
-- **Name, swipes and push token are "linked".** There is no account, but the
-  server keys the push token, display name and swipes by the same member ID
+- **Name (transitional until `1.0.8` is minimum supported):** `1.0.8` no longer
+  asks for, stores, or transmits a user name (users get server-assigned preset
+  food aliases, so `Name` is omitted from `1.0.8`'s app-level
+  `PrivacyInfo.xcprivacy`). However, `1.0.7` and earlier builds still transmit a
+  typed name even though the server now ignores and discards it, so keep
+  `Contact Info → Name` declared in App Store Connect until `1.0.8` is the
+  minimum supported version, then remove it.
+- **Room alias, swipes and push token are "linked".** There is no account, but
+  the server keys the push token, room alias and swipes by the same member ID
   for the session, so they are tied to a device while it lasts. Apple counts
   that as linked unless the data is de-identified before collection.
 - **Location is "linked" too, the cautious reading.** It arrives in the
   create-session request, which carries no member ID or token, but the room
-  keeps it for the next round's search, next to its members' names and
+  keeps it for the next round's search, next to its members' room aliases and
   tokens, until the room closes.
 - **Device ID combines two uses:** ForkIt's optional Expo push token
   (App Functionality, linked to the session's member ID) and `expo-updates`'s
@@ -124,7 +129,7 @@ Notes (closed testing is in scope — keep Play Console in sync during alpha):
   build is active on any track and `Precise location` is omitted in Play Console.
 - **Google Places sharing (`Location → Shared: Yes`):** Play exempts transfers
   to service providers acting solely on our behalf (Expo, FCM, Railway), and
-  showing your display name to friends in a room you joined. Google Maps
+  showing your room alias to friends in a room you joined. Google Maps
   Platform's standard terms (§4.4) allow Google to retain Places coordinates
   and use them to improve Google services, so Places is **not** a pure
   processor. Because the server also re-sends the room's stored coordinates to
@@ -134,8 +139,12 @@ Notes (closed testing is in scope — keep Play Console in sync during alpha):
 - **Unsplash CDN** serves Cook In and sample dish stock photos directly to the
   device (disclosed in `/privacy`); ForkIt does not collect or forward IP
   addresses to Unsplash.
-- **Name is Optional**: users can swipe and join rooms as `Guest` without ever
-  entering a display name.
+- **Name is Optional (transitional until pre-`1.0.8` builds are retired):**
+  `1.0.8+` assigns preset food aliases server-side and never asks for, stores,
+  or transmits a user name. Because `1.0.7` and earlier builds still transmit
+  an optional typed name (now discarded by the server), keep
+  `Personal info → Name` declared conservatively as `Collected: Yes, Shared: No, Processed ephemerally: No`
+  until pre-`1.0.8` builds are inactive, rather than claiming ephemeral processing.
 - **Location is Optional**: cook in works without it, and dine out falls back
   to built-in sample restaurants.
 - **Location is not "processed ephemerally".** Play means used only to serve
@@ -164,12 +173,12 @@ profanity, horror, drugs, alcohol, gambling, contests, medical). Then:
   delivery app; there is no in-app browser.
 - User-generated content / messaging: **No**. Rooms are private, ephemeral, and
   accessible only via a 6-character invite code; there is no public feed,
-  search, chat, or persistent user profile. The only user-entered text visible
-  to other room members is an optional display name (defaults to `Guest`, max
-  24 characters), which the server filters for profanity and slurs (`cleanMemberName()`
-  in `server/sessions.ts`, falling back to `Guest`), and any member can exit a
-  room immediately via **Leave group**. If Apple asks about Guideline 1.2, cite
-  these controls and the absence of chat, profiles, or public content.
+  search, chat, persistent user profile, or free-text user input. Room members
+  are identified only by server-assigned preset food aliases (`shared/aliases.ts`,
+  rerollable via **New alias**; typed names from older clients are ignored),
+  and any member can exit a room immediately via **Leave group**. If Apple asks
+  about Guideline 1.2, cite the absence of free-text input, chat, profiles, and
+  public content.
 - Advertising: **No**. In-app purchases: **No**.
 
 Expected result: **4+**.
@@ -180,11 +189,11 @@ Expected result: **4+**.
   insists; not a game).
 - Violence, fear, sexuality, gambling, language, controlled substances,
   crude humour: **No**.
-- Do users interact or exchange content? **Yes**: users in a private
-  invite-code room see each other's optional display names (capped at 24
-  characters, server-side profanity/slur filter falling back to `Guest`, with
-  **Leave group** to exit immediately). No public rooms, chat, profiles, or
-  media sharing.
+- Do users interact or exchange content? **No** for `1.0.8+` (no free-text user
+  input, chat, profiles, or media sharing; members in private invite-code rooms
+  receive random preset food aliases from 32 options and see each other's
+  swipe progress counts, with **Leave group** to exit immediately). Verify IARC
+  when publishing `1.0.8`.
 - Does the app share the user's current location with other users? **No**.
 - Digital purchases: **No**.
 

@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { WebSocket } from "ws";
 import type { Deck, Dish, Meal, SampleReason, SessionMode } from "../lib/food-data";
+import { pickUnusedAlias } from "../shared/aliases";
 import { checkForMatch } from "./matching";
 import type { RoundSearch } from "./places";
 import { sendMatchPush, type PushTarget } from "./push";
@@ -90,133 +91,38 @@ export function generateCode(): string {
   return code;
 }
 
-const LEET_MAP: Record<string, string> = {
-  "0": "o",
-  "1": "i",
-  "3": "e",
-  "4": "a",
-  "5": "s",
-  "7": "t",
-  "@": "a",
-  "$": "s",
-  "!": "i",
-};
-
-// Whole-word matches avoid false positives on ordinary names like Cassandra,
-// Dickens, Scunthorpe, or Shiloh.
-const BLOCKED_WORDS = new Set([
-  "ass",
-  "asses",
-  "asshole",
-  "assholes",
-  "bastard",
-  "bastards",
-  "bitch",
-  "bitches",
-  "cock",
-  "cocks",
-  "cum",
-  "cunt",
-  "cunts",
-  "dick",
-  "dicks",
-  "dildo",
-  "dyke",
-  "fag",
-  "fags",
-  "faggot",
-  "faggots",
-  "fuck",
-  "fucked",
-  "fucker",
-  "fuckers",
-  "fucking",
-  "fucks",
-  "jizz",
-  "kike",
-  "motherfucker",
-  "nazi",
-  "nazis",
-  "nigga",
-  "niggas",
-  "nigger",
-  "niggers",
-  "piss",
-  "porn",
-  "pussy",
-  "rape",
-  "rapist",
-  "retard",
-  "retarded",
-  "shit",
-  "shits",
-  "shitty",
-  "slut",
-  "sluts",
-  "spic",
-  "tits",
-  "titty",
-  "tranny",
-  "twat",
-  "whore",
-  "whores",
-]);
-
-// Severe unambiguous roots checked on the stripped letters-only form so
-// spacing or punctuation bypasses (e.g. "f.u.c.k", "a$$hole") are caught.
-const BLOCKED_ROOTS = [
-  "fuck",
-  "shit",
-  "bitch",
-  "asshole",
-  "nigger",
-  "nigga",
-  "faggot",
-  "kike",
-  "wetback",
-  "tranny",
-  "hitler",
-  "rapist",
-  "pedophile",
-  "blowjob",
-  "handjob",
-  "jackoff",
-];
-
-function normalizeForFilter(text: string): string {
-  return text
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[013457@$!]/g, (ch) => LEET_MAP[ch] ?? ch);
-}
-
-export function containsProfanity(name: string): boolean {
-  const normalized = normalizeForFilter(name);
-  const words = normalized.split(/[^a-z]+/).filter(Boolean);
-  for (const word of words) {
-    const collapsed = word.replace(/(.)\1{2,}/g, "$1$1");
-    const deduped = word.replace(/(.)\1+/g, "$1");
-    if (BLOCKED_WORDS.has(word) || BLOCKED_WORDS.has(collapsed) || BLOCKED_WORDS.has(deduped)) {
-      return true;
-    }
-  }
-  const lettersOnly = words.join("");
-  const collapsedLetters = lettersOnly.replace(/(.)\1{2,}/g, "$1$1");
-  const dedupedLetters = lettersOnly.replace(/(.)\1+/g, "$1");
-  return BLOCKED_ROOTS.some(
-    (root) =>
-      lettersOnly.includes(root) ||
-      collapsedLetters.includes(root) ||
-      dedupedLetters.includes(root)
+/**
+ * Assigns a room-unique preset food alias to a joining member, preserving the
+ * existing alias across reconnects.
+ */
+export function assignMemberAlias(
+  session: Session,
+  existing?: SessionMember,
+  random?: () => number
+): string {
+  if (existing?.name) return existing.name;
+  return pickUnusedAlias(
+    Array.from(session.members.values(), (member) => member.name),
+    { random }
   );
 }
 
-export function cleanMemberName(name: unknown): string {
-  if (typeof name !== "string") return "Guest";
-  const cleaned = name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 24);
-  if (!cleaned || containsProfanity(cleaned)) return "Guest";
-  return cleaned;
+/**
+ * Replaces a member's current alias with another unused preset alias in the room.
+ */
+export function rerollMemberAlias(
+  session: Session,
+  memberId: string,
+  random?: () => number
+): string | undefined {
+  const member = session.members.get(memberId);
+  if (!member) return undefined;
+  const next = pickUnusedAlias(
+    Array.from(session.members.values(), (item) => item.name),
+    { exclude: member.name, random }
+  );
+  member.name = next;
+  return next;
 }
 
 export function getSessionState(session: Session) {

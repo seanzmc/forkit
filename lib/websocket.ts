@@ -34,13 +34,16 @@ export type SessionState = {
 };
 
 // On join the client sends its code, room-scoped userId, private reconnectToken
-// (never broadcast; required to reclaim a protected member slot), name and
-// optional pushToken. Older clients that omit reconnectToken can still join
-// and reconnect as unprotected legacy members, but cannot replace protected ones.
-// New push_token registrations also send matchChannel for the bundled bell.
-// The swipe screen asks for absolute counts with supportsSwipeCounts. On
-// reconnect it can also send its own private swipes and their round.
-// Other client messages: set_name (the current member only), push_token, start, swipe and undo (each with its round, so a vote on an
+// (never broadcast; required to reclaim a protected member slot),
+// supportsSwipeCounts, and optional pushToken / swipes / round. The server
+// assigns a unique preset food alias per room (shown in members[].name) and
+// ignores any free-text name from older clients. Older clients that omit
+// reconnectToken can still join and reconnect as unprotected legacy members,
+// but cannot replace protected ones. New push_token registrations also send
+// matchChannel for the bundled bell.
+// Other client messages: reroll_alias (swaps the current member's alias for
+// another unused preset alias; legacy set_name is ignored by the server),
+// push_token, start, swipe and undo (each with its round, so a vote on an
 // earlier round's deck is dropped), new_round (once everyone has swiped through
 // with no match), leave (left the room on purpose, so the server drops the
 // member at once instead of keeping them as away), ping. Received by the client:
