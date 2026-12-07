@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
+import {
+  evaluateSubmissionRetry,
+  isValidBuildId,
+  validateBuildForSubmission,
+} from "./check-submission-status.mjs";
 import { prepareReleaseEdits } from "./release-prep.mjs";
 import version from "./version.cjs";
 
@@ -189,5 +196,132 @@ describe("prepareReleaseEdits", () => {
     });
     assert.equal(res.changelogUpdated, false);
     assert.equal(res.nextChangelogText, existing);
+  });
+});
+
+describe("EAS submission retry guard", () => {
+  const BUILD_ID = "11111111-2222-4333-8444-555555555555";
+  const OTHER_BUILD_ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
+  it("validates EAS build UUIDs strictly", () => {
+    assert.equal(isValidBuildId(BUILD_ID), true);
+    assert.equal(isValidBuildId(BUILD_ID.toUpperCase()), true);
+    assert.equal(isValidBuildId("not-a-uuid"), false);
+    assert.equal(isValidBuildId(`${BUILD_ID};rm -rf /`), false);
+    assert.equal(isValidBuildId(""), false);
+    assert.equal(isValidBuildId(null), false);
+  });
+
+  it("validates finished build payload matching platform and build ID", () => {
+    assert.doesNotThrow(() =>
+      validateBuildForSubmission(
+        { id: BUILD_ID, platform: "IOS", status: "FINISHED" },
+        { platform: "ios", buildId: BUILD_ID }
+      )
+    );
+    assert.throws(
+      () =>
+        validateBuildForSubmission(
+          { id: BUILD_ID, platform: "ANDROID", status: "FINISHED" },
+          { platform: "ios", buildId: BUILD_ID }
+        ),
+      /Platform mismatch/
+    );
+    assert.throws(
+      () =>
+        validateBuildForSubmission(
+          { id: BUILD_ID, platform: "IOS", status: "IN_PROGRESS" },
+          { platform: "ios", buildId: BUILD_ID }
+        ),
+      /not ready for submission/
+    );
+    assert.throws(
+      () =>
+        validateBuildForSubmission(
+          { id: OTHER_BUILD_ID, platform: "IOS", status: "FINISHED" },
+          { platform: "ios", buildId: BUILD_ID }
+        ),
+      /Build ID mismatch/
+    );
+  });
+
+  it("allows submission when build has no matching submission", () => {
+    const res = evaluateSubmissionRetry(
+      [{ id: "sub-other", status: "FINISHED", submittedBuild: { id: OTHER_BUILD_ID } }],
+      BUILD_ID
+    );
+    assert.equal(res.shouldSubmit, true);
+  });
+
+  it("allows retry when prior submissions only ended in ERRORED or CANCELED", () => {
+    const res = evaluateSubmissionRetry(
+      [
+        { id: "sub-1", status: "ERRORED", submittedBuild: { id: BUILD_ID } },
+        { id: "sub-2", status: "CANCELED", submittedBuild: { id: BUILD_ID } },
+      ],
+      BUILD_ID
+    );
+    assert.equal(res.shouldSubmit, true);
+  });
+
+  it("blocks duplicate submission when build already has FINISHED or active submission", () => {
+    for (const status of ["FINISHED", "IN_PROGRESS", "IN_QUEUE", "NEW"]) {
+      const res = evaluateSubmissionRetry(
+        [
+          { id: "sub-failed", status: "ERRORED", submittedBuild: { id: BUILD_ID } },
+          { id: "sub-active", status, submittedBuild: { id: BUILD_ID } },
+        ],
+        BUILD_ID
+      );
+      assert.equal(res.shouldSubmit, false, `expected shouldSubmit=false for status ${status}`);
+    }
+  });
+
+  it("fails closed on malformed input or unknown submission status", () => {
+    assert.throws(() => evaluateSubmissionRetry(null, BUILD_ID), /JSON array/);
+    assert.throws(() => evaluateSubmissionRetry([], "bad-id"), /Invalid EAS build ID/);
+    assert.throws(
+      () =>
+        evaluateSubmissionRetry(
+          [{ id: "sub-unknown", status: "MYSTERY_STATUS", submittedBuild: { id: BUILD_ID } }],
+          BUILD_ID
+        ),
+      /Unexpected submission status/
+    );
+  });
+
+  it("wires EAS build and submit workflows cleanly without invalid keys", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "..");
+    const buildsYml = fs.readFileSync(
+      path.join(repoRoot, ".eas/workflows/production-builds.yml"),
+      "utf8"
+    );
+    const submitYml = fs.readFileSync(
+      path.join(repoRoot, ".eas/workflows/production-submit.yml"),
+      "utf8"
+    );
+
+    assert.doesNotMatch(buildsYml, /\bruns[-_]on\b/);
+    assert.doesNotMatch(submitYml, /\bruns[-_]on\b/);
+
+    for (const job of [
+      "check_android_submission:",
+      "retry_submit_android:",
+      "check_ios_submission:",
+      "retry_submit_ios:",
+    ]) {
+      assert.ok(buildsYml.includes(job), `production-builds.yml missing ${job}`);
+    }
+    assert.match(buildsYml, /needs: \[get_android_build, check_android_submission\]/);
+    assert.match(buildsYml, /needs: \[get_ios_build, check_ios_submission\]/);
+    assert.match(
+      buildsYml,
+      /after: \[.*check_android_submission, retry_submit_android, check_ios_submission, retry_submit_ios\]/
+    );
+
+    assert.match(submitYml, /workflow_dispatch:/);
+    assert.match(submitYml, /--verify-build/);
+    assert.match(submitYml, /needs:\s*\[check_submission\]/);
+    assert.match(submitYml, /after:\s*\[check_submission, submit\]/);
   });
 });
