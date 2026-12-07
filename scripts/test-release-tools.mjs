@@ -397,28 +397,23 @@ describe("staging backend and preview config isolation", () => {
 
       process.env.EAS_BUILD_PROFILE = "preview";
       const previewResolved = resolveConfig({ config: appJson.expo });
-      assert.ok(
-        previewResolved.ios?.associatedDomains?.includes(
-          "applinks:forkit-server-staging.up.railway.app"
-        )
-      );
-      assert.ok(
-        previewResolved.ios?.associatedDomains?.includes(
-          "applinks:forkit-server-production.up.railway.app"
-        )
-      );
-      const hasStagingIntent = (previewResolved.android?.intentFilters || []).some(
-        (filter) =>
-          filter?.autoVerify &&
-          Array.isArray(filter.data) &&
-          filter.data.some(
-            (d) =>
-              d?.scheme === "https" &&
-              d?.host === "forkit-server-staging.up.railway.app" &&
-              d?.pathPrefix === "/join/"
-          )
-      );
-      assert.equal(hasStagingIntent, true);
+      // Preview claims staging invite links only, never production ones: it
+      // joins rooms on staging, so a production room code would not be found.
+      assert.deepEqual(previewResolved.ios?.associatedDomains, [
+        "applinks:forkit-server-staging.up.railway.app",
+      ]);
+      const inviteHosts = (previewResolved.android?.intentFilters || [])
+        .filter((filter) => filter?.autoVerify && Array.isArray(filter.data))
+        .flatMap((filter) =>
+          filter.data
+            .filter((d) => d?.scheme === "https" && d?.pathPrefix === "/join/")
+            .map((d) => d.host)
+        );
+      assert.deepEqual(inviteHosts, ["forkit-server-staging.up.railway.app"]);
+      // Base config is not mutated.
+      assert.deepEqual(appJson.expo.ios.associatedDomains, [
+        "applinks:forkit-server-production.up.railway.app",
+      ]);
     } finally {
       if (previousProfile === undefined) delete process.env.EAS_BUILD_PROFILE;
       else process.env.EAS_BUILD_PROFILE = previousProfile;

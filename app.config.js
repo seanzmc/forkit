@@ -23,17 +23,28 @@ module.exports = ({ config }) => {
     };
   }
 
-  const associatedDomains = [...(config.ios?.associatedDomains ?? [])];
+  // Preview builds talk only to staging, and +native-intent.tsx keeps just the
+  // room code from an invite URL. So a preview build must not claim production
+  // invite links: a production room code would be looked up on staging and fail.
+  // Replace every other host's app links with the staging host's.
+  const associatedDomains = (config.ios?.associatedDomains ?? []).filter(
+    (domain) => !domain.startsWith("applinks:") || domain === `applinks:${STAGING_HOST}`
+  );
   if (!associatedDomains.includes(`applinks:${STAGING_HOST}`)) {
     associatedDomains.push(`applinks:${STAGING_HOST}`);
   }
 
-  const intentFilters = [...(config.android?.intentFilters ?? [])];
-  const hasStagingFilter = intentFilters.some(
+  const isInviteLinkFilter = (filter) =>
+    filter?.autoVerify &&
+    Array.isArray(filter.data) &&
+    filter.data.some((d) => d?.scheme === "https" && d?.pathPrefix === "/join/");
+  const intentFilters = (config.android?.intentFilters ?? []).filter(
     (filter) =>
-      filter?.autoVerify &&
-      Array.isArray(filter.data) &&
-      filter.data.some((d) => d?.scheme === "https" && d?.host === STAGING_HOST && d?.pathPrefix === "/join/")
+      !isInviteLinkFilter(filter) ||
+      filter.data.every((d) => d?.scheme !== "https" || d?.host === STAGING_HOST)
+  );
+  const hasStagingFilter = intentFilters.some(
+    (filter) => isInviteLinkFilter(filter) && filter.data.some((d) => d?.host === STAGING_HOST)
   );
   if (!hasStagingFilter) {
     intentFilters.push({

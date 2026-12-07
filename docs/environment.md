@@ -16,7 +16,7 @@ Every variable the client, server and builds read. Rules every change must follo
 
 ## Staging Railway service (`forkit-server-staging`)
 
-`forkit-server-staging` (`https://forkit-server-staging.up.railway.app`, `replicas: 1`) isolates `preview` builds from production rooms and quota. Set these variables in Railway on `forkit-server-staging`:
+`forkit-server-staging` (`https://forkit-server-staging.up.railway.app`, `replicas: 1`) isolates `preview` builds from production rooms and quota. [app.config.js](../app.config.js) gives `preview` builds staging invite links only (iOS associated domain, Android App Link), never production ones, so a production invite never opens a preview build that would look the room up on staging. Set these variables in Railway on `forkit-server-staging`:
 
 - `PUBLIC_BASE_URL=https://forkit-server-staging.up.railway.app` — required: `server/origin.ts` defaults to production whenever `NODE_ENV=production`.
 - `GOOGLE_PLACES_API_KEY` — a **separate** Google Cloud API key with a low daily quota cap so staging tests can never exhaust production quota or budget.
