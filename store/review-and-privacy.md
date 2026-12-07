@@ -103,7 +103,7 @@ field.
 
 | Play data type | Collected | Shared | Processed ephemerally | Required / optional | Purpose |
 | --- | --- | --- | --- | --- | --- |
-| Location → Approximate location | Yes | No* | No | Optional | App functionality |
+| Location → Approximate location | Yes | Yes | No | Optional | App functionality |
 | Personal info → Name | Yes | No | No | Optional | App functionality |
 | App activity → Other actions (swipes) | Yes | No | No | Required | App functionality |
 | App info and performance → Crash logs (`expo-updates`) | Yes | No | No | Required | Analytics |
@@ -111,21 +111,26 @@ field.
 
 Notes (closed testing is in scope — keep Play Console in sync during alpha):
 
-- **Approximate location only on Android:** `app.json` requests only
+- **Approximate location only on Android (1.0.7+):** `app.json` requests only
   `ACCESS_COARSE_LOCATION` and blocks `ACCESS_FINE_LOCATION` via
   `android.blockedPermissions` (`tools:node="remove"` in the merged manifest),
-  so Android never requests precise GPS location (satisfying Google Play's
+  so Android 1.0.7+ never requests precise GPS location (satisfying Google Play's
   January 27, 2027 fine-location policy without a fine-location declaration).
-- **\*Google Places sharing basis:** Play exempts transfers to service
-  providers acting solely on our behalf (Expo, FCM, Railway), and showing your
-  display name to friends in a room you joined. Google Maps Platform's standard
-  terms (§4.4) allow Google to retain Places coordinates and use them to
-  improve Google services, so Places is **not** a pure processor. On Android,
-  coordinates are only sent after the user explicitly chooses Dine Out and
-  grants location permission (Play's user-initiated action / explicit consent
-  exception). Confirm that basis when updating Play Console — or, for the most
-  conservative disclosure, mark `Location → Shared: Yes` (Purpose: App
-  functionality) in Play Console and update the table above to match.
+  Precise location stays declared until no 1.0.6 version code is active on any
+  track; check internal, closed and production before removing. Verified
+  2026-12-06: Internal testing (`1.0.0`, code `8`) is paused (track inactive),
+  Closed testing - Alpha is on `1.0.7` (code `19`, with `1.0.6` code `18`
+  inactive), and Open testing / Production have no releases, so no `≤ 1.0.6`
+  build is active on any track and `Precise location` is omitted in Play Console.
+- **Google Places sharing (`Location → Shared: Yes`):** Play exempts transfers
+  to service providers acting solely on our behalf (Expo, FCM, Railway), and
+  showing your display name to friends in a room you joined. Google Maps
+  Platform's standard terms (§4.4) allow Google to retain Places coordinates
+  and use them to improve Google services, so Places is **not** a pure
+  processor. Because the server also re-sends the room's stored coordinates to
+  Google Places on each new round (not only on the tap that starts the room),
+  we declare `Location → Approximate location` as **Shared: Yes** (Purpose:
+  App functionality) rather than relying on Play's user-initiated exception.
 - **Unsplash CDN** serves Cook In and sample dish stock photos directly to the
   device (disclosed in `/privacy`); ForkIt does not collect or forward IP
   addresses to Unsplash.
