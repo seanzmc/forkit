@@ -5,6 +5,7 @@
  */
 var CONFIG = {
   groupEmail: 'forkit-testers@googlegroups.com',
+  groupJoinUrl: 'https://groups.google.com/g/forkit-testers/about',
   groupMembersUrl: 'https://groups.google.com/g/forkit-testers/members',
   optInUrl: 'https://play.google.com/apps/testing/com.seandm.forkit',
   playStoreUrl: 'https://play.google.com/store/apps/details?id=com.seandm.forkit',
@@ -14,7 +15,10 @@ var CONFIG = {
   testersSheet: 'Testers',
 };
 var HEADERS = ['Email', 'Requested', 'Status', 'Membership confirmed', 'Ready email sent', 'Note'];
-var COL = { email: 1, requested: 2, status: 3, inGroup: 4, sent: 5, note: 6 };
+var COL = { email: 1, requested: 2, status: 3, inGroup: 4, sent: 5, note: 6, reminder: 7 };
+var REMINDER_HEADER = '24h join reminder';
+var CHECK_REMINDER = 'Check reminder delivery';
+var DAY_MS = 24 * 60 * 60 * 1000;
 var STATUS = {
   pending: 'Pending',
   alreadyTesting: 'Already testing',
@@ -70,8 +74,7 @@ function setup() {
 // Also runnable on an installed workbook without importing signups or polling the queue.
 function refreshTesterTools() {
   var sheet = testersSheet_();
-  // The earlier version kept its send time in column G.
-  if (sheet.getRange('G1').getValue() === 'Send after') sheet.getRange('G:G').clearContent();
+  prepareReminderColumn_(sheet);
   var emails = sheet.getRange('A2:A');
   var duplicate = SpreadsheetApp.newConditionalFormatRule()
     .whenFormulaSatisfied(DUPLICATE_EMAIL_FORMULA).setBackground('#fce8e6').setFontColor('#9c241a')
@@ -92,6 +95,20 @@ function refreshTesterTools() {
   writeTesterInstructions_(sheet.getParent());
 }
 
+function prepareReminderColumn_(sheet) {
+  var header = sheet.getRange(1, COL.reminder);
+  if (header.getValue() === REMINDER_HEADER) return;
+  locked_(function () {
+    var previous = header.getValue();
+    if (previous === REMINDER_HEADER) return;
+    if (previous && previous !== 'Send after') throw new Error('Check the unexpected header in Testers!G1 before enabling reminders.');
+    if (previous === 'Send after') sheet.getRange('G:G').clearContent();
+    header.setValue(REMINDER_HEADER).setFontWeight('bold');
+    sheet.getRange('G2:G').setNumberFormat('mmm d, h:mm AM/PM');
+    sheet.setColumnWidth(COL.reminder, 175);
+  });
+}
+
 function writeTesterInstructions_(ss) {
   var guide = ss.getSheetByName('Instructions');
   if (!guide) {
@@ -101,13 +118,13 @@ function writeTesterInstructions_(ss) {
   }
   var rows = [
     ['Android tester onboarding', 'Use the Testers tab to manage signups and Google Play install emails.'],
-    ['=HYPERLINK("' + CONFIG.signupUrl + '","Share the signup form")', 'The form collects the tester’s Play account and 14-day agreement. Each new address gets a Pending row and you get an email.'],
+    ['=HYPERLINK("' + CONFIG.signupUrl + '","Share the signup form")', 'After submitting, testers join the Google Group, then tap Become a tester in Google Play. Both links are on the confirmation screen.'],
     ['Add a tester by hand', 'Confirm they can keep ForkIt installed and stay in the test for 14 days. Search column A, then enter their Play email once and choose Pending in C.'],
     ['Someone already has ForkIt', 'Choose Already testing to record a known install. A blank status also keeps a row out of the email queue.'],
     ['Red email addresses', 'The address appears more than once. Keep the original row and clear the status on any extra active copy. Two active rows can send two emails.'],
     ['=HYPERLINK("' + CONFIG.groupMembersUrl + '","Add to Google Groups")', 'Choose Add members, turn on Directly add members, then click Add members. If Google sends an invitation, the tester must accept it first.'],
-    ['When the link goes out', 'The script checks every 15 minutes. Once it confirms membership (D), it emails the opt-in and install links and records the send time (E).'],
-    ['If a tester is waiting', 'Check H1 for group access and F for details. For Check email delivery, confirm receipt with the tester before scheduling another send.'],
+    ['When the link goes out', 'Every 15 minutes the script checks membership. The first positive check sends the install email. After 24 hours outside the group, a pending tester gets one join reminder (G).'],
+    ['If a tester is waiting', 'The owner summary lists overdue joins and uncertain sends. See F/G for delivery issues and H1 for group access. Confirm receipt before retrying an install email.'],
     ['ForkIt testers menu', 'What each command does'],
   ];
   var menuHeading = rows.length;
@@ -128,23 +145,20 @@ function importExistingResponses() {
   if (!responses || responses.getLastRow() < 2) return;
   var emailCol = emailColumn_(responses);
   var rows = responses.getRange(2, 1, responses.getLastRow() - 1, responses.getLastColumn()).getValues();
-  var added = [];
   rows.forEach(function (row) {
-    var email = addTester_(row[emailCol - 1], row[0] instanceof Date ? row[0] : new Date());
-    if (email) added.push(email);
+    addTester_(row[emailCol - 1], row[0] instanceof Date ? row[0] : new Date());
   });
-  if (added.length) notifyOwner_(added);
 }
 
 function onFormSubmit(e) {
   var values = e.namedValues['Email Address'];
   if (!values || !values[0]) throw new Error('The signup form must collect a verified Email Address.');
-  var added = addTester_(values[0], new Date());
-  if (added) notifyOwner_([added]);
+  addTester_(values[0], new Date());
 }
 
 function checkGroupAndNotify() {
   var sheet = testersSheet_();
+  prepareReminderColumn_(sheet);
   var group;
   var groupError = '';
   try {
@@ -169,9 +183,11 @@ function checkGroupAndNotify() {
       }
       if (error && !firstError) firstError = error;
       processMembership_(sheet, r, current, member, error);
+      if (member === false) remindPending_(sheet, r, current);
     });
   });
   updateGroupHealth_(sheet, firstError);
+  sendOwnerSummary_(sheet);
 }
 
 function processMembership_(sheet, r, row, member, error, ownerConfirmed) {
@@ -209,6 +225,49 @@ function writeState_(sheet, r, status, confirmed, sent, note) {
   sheet.getRange(r, COL.status, 1, 4).setValues([[status, confirmed, sent, note]]);
 }
 
+function isOverdue_(requested, now) {
+  return requested && typeof requested.getTime === 'function' && now - requested.getTime() >= DAY_MS;
+}
+
+// Called under the queue lock, after a successful lookup found no membership.
+function remindPending_(sheet, r, row) {
+  if (row[COL.reminder - 1]) return;
+  var now = new Date();
+  var requested = row[COL.requested - 1];
+  if (!requested) {
+    sheet.getRange(r, COL.requested).setValue(now); // Start the clock for a hand-entered row.
+    return;
+  }
+  if (!isOverdue_(requested, now) || MailApp.getRemainingDailyQuota() < 1) return;
+  var email = String(row[0]).trim().toLowerCase();
+  var handled = false;
+  eachTester_(sheet, function (_, other) {
+    if (String(other[0]).trim().toLowerCase() !== email) return;
+    if (other[COL.reminder - 1] || [STATUS.ready, STATUS.sending, STATUS.alreadyTesting].indexOf(other[COL.status - 1]) >= 0) handled = true;
+  });
+  if (handled) return;
+  var receipt = sheet.getRange(r, COL.reminder);
+  receipt.setValue(CHECK_REMINDER);
+  SpreadsheetApp.flush(); // An interruption can leave delivery uncertain. Never resend automatically.
+  try {
+    MailApp.sendEmail({
+      to: email, name: CONFIG.senderName, subject: 'Finish joining the ForkIt Android test',
+      body: [
+        'Thanks for signing up to test ForkIt! Here are your next steps on your Android phone. Use the Google account you used on the form and in the Play Store.',
+        '1. Open the ForkIt testers group and select Join group: ' + CONFIG.groupJoinUrl,
+        '2. After joining the group, open Google Play and tap Become a tester: ' + CONFIG.optInUrl,
+        '3. Once Google confirms, wait about 5 minutes, then open the listing and tap Install: ' + CONFIG.playStoreUrl,
+        'Please keep ForkIt installed and stay opted in for at least 14 days. Already installed? You’re all set. If you get stuck or want your signup removed, reply to this email.',
+        'Sean at ForkIt',
+      ].join('\n\n'),
+    });
+  } catch (err) {
+    console.warn('Google did not confirm the join reminder. See the reminder column.');
+    return;
+  }
+  receipt.setValue(new Date());
+}
+
 function isQueued_(status) {
   return status === STATUS.pending || LEGACY_WAITING.indexOf(status) >= 0;
 }
@@ -225,7 +284,7 @@ function locked_(fn) {
 
 function withQueuedRow_(sheet, r, email, fn) {
   locked_(function () {
-    var current = sheet.getRange(r, 1, 1, HEADERS.length).getValues()[0];
+    var current = sheet.getRange(r, 1, 1, COL.reminder).getValues()[0];
     if (current[0] === email && isQueued_(current[COL.status - 1])) fn(current);
   });
 }
@@ -311,13 +370,13 @@ function readyEmailHtml_() {
 
 function readyEmailText_() {
   return [
-    'Your Google account has been added to the ForkIt Android test.',
-    'On your Android phone, use the Google account you submitted on the signup form.',
+    'Your Google account is in the ForkIt testers group. Already installed ForkIt? You’re all set.',
+    'To finish installing, use the Google account you submitted on the signup form on your Android phone.',
     '',
     '1. Open ' + CONFIG.optInUrl + ' and tap “Become a tester”.',
     '2. Once it says you are a tester, wait about 5 minutes. Google needs a moment to let you in.',
     '3. Open ' + CONFIG.playStoreUrl + ' and tap Install.',
-    '4. Open ForkIt, enter your name, and start a room with friends.',
+    '4. Open ForkIt and start swiping. Invite a friend to try a room together.',
     '',
     'Please keep ForkIt installed and stay opted in to the Google Play test for at least 14 days after you join.',
     'Says "Item not found"? The Play Store can keep showing that from before you were let in. Open Settings > Apps > Google Play Store > Force stop, then open the install link again. Still not found? Check that the Play Store uses the account you signed up with, wait half an hour and try again.',
@@ -328,14 +387,27 @@ function readyEmailText_() {
   ].join('\n');
 }
 
-function notifyOwner_(emails) {
-  MailApp.sendEmail({
-    to: Session.getEffectiveUser().getEmail(),
-    subject: 'New ForkIt Android tester' + (emails.length === 1 ? ': ' + emails[0] : 's (' + emails.length + ')'),
-    name: CONFIG.senderName,
-    body: emails.join(', ') + '\n\n' + DIRECT_ADD + '\n' + CONFIG.groupMembersUrl + '\n\n' +
-      'The sheet checks every 15 minutes and emails the install link once they are in the group: ' +
-      SpreadsheetApp.getActive().getUrl(),
+function sendOwnerSummary_(sheet) {
+  locked_(function () {
+    var props = PropertiesService.getScriptProperties();
+    var key = 'lastTesterSummaryAttempt';
+    var now = Date.now();
+    if (now - Number(props.getProperty(key) || 0) < DAY_MS) return;
+    var issues = [];
+    eachTester_(sheet, function (r, row) {
+      var status = row[COL.status - 1];
+      var issue = '';
+      if (status === STATUS.sending) issue = 'Check install email delivery';
+      else if (row[COL.reminder - 1] === CHECK_REMINDER && isQueued_(status)) issue = CHECK_REMINDER;
+      else if (isQueued_(status) && isOverdue_(row[COL.requested - 1], now)) issue = 'Waiting for group confirmation';
+      if (issue) issues.push(issue + ' — ' + row[0] + ' (row ' + r + ')');
+    });
+    if (!issues.length || MailApp.getRemainingDailyQuota() < 1) return;
+    props.setProperty(key, String(now));
+    MailApp.sendEmail({
+      to: Session.getEffectiveUser().getEmail(), name: CONFIG.senderName, subject: 'ForkIt Android tester follow-up',
+      body: issues.join('\n') + '\n\nOpen the tester queue: ' + sheet.getParent().getUrl(),
+    });
   });
 }
 
@@ -357,7 +429,7 @@ function addTester_(raw, when) {
 function eachTester_(sheet, fn) {
   var last = sheet.getLastRow();
   if (last < 2) return;
-  var rows = sheet.getRange(2, 1, last - 1, HEADERS.length).getValues();
+  var rows = sheet.getRange(2, 1, last - 1, COL.reminder).getValues();
   rows.forEach(function (row, i) { if (row[0]) fn(i + 2, row); });
 }
 
