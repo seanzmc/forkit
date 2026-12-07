@@ -8,7 +8,7 @@
 // Needs git and network access; the server check uses the public health
 // endpoint, the app checks use eas-cli (logged in as the project owner).
 
-import { execFileSync, execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -40,6 +40,17 @@ export const SERVER_PATHS = [
 
 export const short = (sha) => (sha ? sha.slice(0, 7) : "?");
 
+export function isValidCommitSha(value) {
+  return typeof value === "string" && /^[0-9a-f]{7,40}$/i.test(value);
+}
+
+export function isValidUpdateGroupId(value) {
+  return (
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+  );
+}
+
 export function formatChangedPaths(files, maxShown = 3) {
   if (!files.length) return "";
   if (files.length <= maxShown) return files.join(", ");
@@ -51,6 +62,8 @@ export function formatChangedPaths(files, maxShown = 3) {
 // `sha` carries `[skip eas]`).
 export function evaluateLag({ sha, main, paths = null, skipEasPaths = [], areaLabel = "", git }) {
   if (!sha) return { behind: Infinity, files: [], text: "unknown" };
+  if (!isValidCommitSha(sha)) return { behind: Infinity, files: [], text: "invalid commit hash" };
+  if (!isValidCommitSha(main)) return { behind: Infinity, files: [], text: "invalid target commit hash" };
   try {
     git(["cat-file", "-e", `${sha}^{commit}`]);
   } catch {
@@ -110,6 +123,9 @@ export function buildDeliveryState(platform, build, submissions) {
 
 export function evaluatePlatformApp({ platform, build, submissions, updateState, evaluateCommitLag }) {
   const delivery = buildDeliveryState(platform, build, submissions);
+  if (updateState?.invalidGroup) {
+    return { ok: false, detail: `${delivery.text}; invalid EAS update group id` };
+  }
   const update = updateState?.update ?? null;
   const rolledBack = Boolean(updateState?.rolledBack);
   const candidates = delivery.submitted
@@ -145,11 +161,14 @@ export function evaluatePlatformApp({ platform, build, submissions, updateState,
 async function main() {
   const git = (args) =>
     execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  const sh = (cmd, opts = {}) =>
-    execSync(cmd, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], ...opts }).trim();
-  const tryJson = (cmd) => {
+  const easJson = (args) => {
     try {
-      return JSON.parse(sh(cmd, { timeout: 120000 }));
+      const out = execFileSync("npx", ["--yes", "eas-cli@latest", ...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 120000,
+      }).trim();
+      return JSON.parse(out);
     } catch {
       return null;
     }
@@ -218,13 +237,16 @@ async function main() {
   // update:list gives group summaries with runtimeVersion (without commits);
   // update:view gives each platform's update in a group, with its gitCommitHash.
   const groups =
-    tryJson("npx --yes eas-cli@latest update:list --branch production --limit 20 --json --non-interactive")
+    easJson(["update:list", "--branch", "production", "--limit", "20", "--json", "--non-interactive"])
       ?.currentPage ?? [];
   function latestUpdate(platform, runtimeVersion) {
     const group = selectMatchingUpdateGroup(groups, platform, runtimeVersion);
     if (!group) return { update: null, rolledBack: false };
     if (group.isRollBackToEmbedded) return { update: null, rolledBack: true };
-    const updates = tryJson(`npx --yes eas-cli@latest update:view ${group.group} --json`) ?? [];
+    if (!isValidUpdateGroupId(group.group)) {
+      return { update: null, rolledBack: false, invalidGroup: true };
+    }
+    const updates = easJson(["update:view", group.group, "--json"]) ?? [];
     return {
       update: updates.find((u) => u.platform === platform) ?? null,
       rolledBack: false,
@@ -232,12 +254,28 @@ async function main() {
   }
 
   for (const platform of ["ios", "android"]) {
-    const builds = tryJson(
-      `npx --yes eas-cli@latest build:list --platform ${platform} --build-profile production --status finished --limit 1 --json --non-interactive`,
-    );
-    const submissions = tryJson(
-      `npx --yes eas-cli@latest submit:list --platform ${platform} --limit 5 --json --non-interactive`,
-    );
+    const builds = easJson([
+      "build:list",
+      "--platform",
+      platform,
+      "--build-profile",
+      "production",
+      "--status",
+      "finished",
+      "--limit",
+      "1",
+      "--json",
+      "--non-interactive",
+    ]);
+    const submissions = easJson([
+      "submit:list",
+      "--platform",
+      platform,
+      "--limit",
+      "5",
+      "--json",
+      "--non-interactive",
+    ]);
     const build = builds?.[0];
     const buildRuntime = build?.runtime?.version ?? build?.fingerprint?.hash ?? null;
     const updateState = build

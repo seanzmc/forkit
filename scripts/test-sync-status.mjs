@@ -7,6 +7,8 @@ import {
   evaluateLag,
   evaluatePlatformApp,
   formatChangedPaths,
+  isValidCommitSha,
+  isValidUpdateGroupId,
   selectMatchingUpdateGroup,
 } from "./sync-status.mjs";
 
@@ -91,6 +93,24 @@ describe("evaluateLag", () => {
       behind: Infinity,
       files: [],
       text: "deadbee (not in this clone)",
+    });
+  });
+
+  it("rejects malformed or option-like commit hashes before calling git", () => {
+    const neverCalledGit = (args) => {
+      throw new Error(`git should not be called: ${args.join(" ")}`);
+    };
+    for (const bad of ["--output=/tmp/pwn", "$(whoami)", "abc;rm -rf /", "short", "g".repeat(40), "a".repeat(41)]) {
+      assert.deepEqual(evaluateLag({ sha: bad, main, git: neverCalledGit }), {
+        behind: Infinity,
+        files: [],
+        text: "invalid commit hash",
+      });
+    }
+    assert.deepEqual(evaluateLag({ sha: buildSha, main: "--bad", git: neverCalledGit }), {
+      behind: Infinity,
+      files: [],
+      text: "invalid target commit hash",
     });
   });
 
@@ -303,5 +323,36 @@ describe("evaluatePlatformApp", () => {
     });
     assert.equal(res.ok, false);
     assert.match(res.detail, /: latest build not yet submitted$/);
+  });
+
+  it("fails when EAS update group id is invalid", () => {
+    const res = evaluatePlatformApp({
+      platform: "ios",
+      build: iosBuild,
+      submissions: iosSubmission,
+      updateState: { update: null, rolledBack: false, invalidGroup: true },
+      evaluateCommitLag: () => null,
+    });
+    assert.equal(res.ok, false);
+    assert.match(res.detail, /invalid EAS update group id$/);
+  });
+});
+
+describe("isValidCommitSha and isValidUpdateGroupId", () => {
+  it("accepts 7-40 hex commit hashes and rejects shell or flag inputs", () => {
+    assert.equal(isValidCommitSha("9fa8d62"), true);
+    assert.equal(isValidCommitSha("9fa8d62996bb96de9bdfdc838b03f38f3571fd2c"), true);
+    assert.equal(isValidCommitSha("123456"), false);
+    assert.equal(isValidCommitSha("--upload-pack=evil"), false);
+    assert.equal(isValidCommitSha("9fa8d62;id"), false);
+    assert.equal(isValidCommitSha(null), false);
+  });
+
+  it("accepts UUID update group ids and rejects non-UUIDs", () => {
+    assert.equal(isValidUpdateGroupId("39ca2d5c-53e8-4c29-b917-9a8f01488a59"), true);
+    assert.equal(isValidUpdateGroupId("39CA2D5C-53E8-4C29-B917-9A8F01488A59"), true);
+    assert.equal(isValidUpdateGroupId("39ca2d5c;id"), false);
+    assert.equal(isValidUpdateGroupId("--json"), false);
+    assert.equal(isValidUpdateGroupId(""), false);
   });
 });
