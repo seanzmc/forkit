@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { on, once } from "node:events";
 import WebSocket from "ws";
 
@@ -95,10 +95,14 @@ async function checkRestaurantMajority() {
   second.send({ type: "swipe", dishId: samePlace[1].id, vote: "like" });
   await expectCount(host, second.id, 1);
   const state = await (await fetch(origin + "/api/sessions/" + code, { signal })).json();
+  assert.deepEqual(Object.keys(state).sort(), ["code", "mode", "status"]);
   assert.equal(state.status, "swiping"); // Two out of four is still a tie.
   third.send({ type: "swipe", dishId: samePlace[0].id, vote: "like" });
   await expectCount(host, third.id, 1);
   assert.equal((await host.next("match")).dish.restaurant, samePlace[0].restaurant);
+  const matchedState = await (await fetch(origin + "/api/sessions/" + code, { signal })).json();
+  assert.deepEqual(Object.keys(matchedState).sort(), ["code", "matchedDish", "mode", "status"]);
+  assert.equal(matchedState.status, "matched");
 }
 
 async function checkOversizedPayloadContained() {
@@ -178,7 +182,8 @@ async function checkPresetAliases() {
 
   // Legacy clients sending free text (or profanity) and 1.0.8+ clients omitting
   // name all receive distinct server-assigned preset aliases (never "Guest").
-  const client1 = await join(code, "Alice");
+  const client1Token = "preset-alias-token-1234567890";
+  const client1 = await join(code, "Alice", { reconnectToken: client1Token });
   const client2 = await join(code, "fuck");
   const client3 = await join(code, undefined);
 
@@ -197,7 +202,7 @@ async function checkPresetAliases() {
   assert.equal(new Set([alias1, alias2, alias3]).size, 3);
 
   // Reconnecting with a different legacy free-text name keeps the assigned alias.
-  const rejoined1 = await join(code, "Bob", { userId: client1.id });
+  const rejoined1 = await join(code, "Bob", { userId: client1.id, reconnectToken: client1Token });
   assert.equal(memberName(rejoined1.joined, client1.id), alias1);
 
   // Legacy set_name does not change the displayed alias.
@@ -222,10 +227,145 @@ async function checkPresetAliases() {
   assert.equal(new Set([updatedAlias1, alias2, alias3]).size, 3);
 }
 
+async function checkSeatAndReconnectHardening() {
+  const { code: code1 } = await instantRoom({ mode: "cook-in" });
+  const { code: code2 } = await instantRoom({ mode: "cook-in" });
+
+  // #13: Legacy tokenless seats cannot be replaced from a second socket.
+  const legacy = await join(code1, "Legacy");
+  for (const attempt of [{}, { reconnectToken: "forged-token-000000000000" }]) {
+    const attacker = new WebSocket(origin.replace("http:", "ws:") + "/ws");
+    sockets.push(attacker);
+    await once(attacker, "open", { signal });
+    const reply = once(attacker, "message", { signal });
+    attacker.send(JSON.stringify({ type: "join", code: code1, userId: legacy.id, ...attempt }));
+    const [raw] = await reply;
+    assert.deepEqual(JSON.parse(String(raw)), {
+      type: "error",
+      message: "Unable to rejoin as this member",
+    });
+    attacker.terminate();
+  }
+
+  // #15: One active seat per socket (idempotent same-seat rejoin allowed;
+  // second userId or second room rejected until explicit leave).
+  const seatToken = "single-seat-token-1234567890";
+  const peer = await join(code1, "SeatHolder", { reconnectToken: seatToken });
+
+  // Same (code, userId) on same socket succeeds idempotently.
+  peer.send({ type: "join", code: code1, userId: peer.id, reconnectToken: seatToken });
+  const idempotent = await peer.next("joined");
+  assert.equal(idempotent.session.code, code1);
+
+  // Second userId in same room is rejected.
+  peer.send({ type: "join", code: code1, userId: randomUUID(), reconnectToken: "other-token-1234567890" });
+  assert.deepEqual(await peer.next("error"), {
+    type: "error",
+    message: "Already joined another seat on this connection",
+  });
+
+  // Second room on same socket is rejected before leave.
+  peer.send({ type: "join", code: code2, userId: peer.id, reconnectToken: seatToken });
+  assert.deepEqual(await peer.next("error"), {
+    type: "error",
+    message: "Already joined another seat on this connection",
+  });
+
+  // Explicit leave clears socket binding so it can join another room.
+  peer.send({ type: "leave" });
+  peer.send({ type: "join", code: code2, userId: peer.id, reconnectToken: seatToken });
+  const moved = await peer.next("joined");
+  assert.equal(moved.session.code, code2);
+}
+
+async function checkFailedLookupRateLimit() {
+  const syntheticClientIp = `198.51.100.${randomInt(2, 254)}`;
+  const headers = {
+    "x-forwarded-for": `${syntheticClientIp}, 198.51.100.1`,
+    "content-type": "application/json",
+  };
+  for (let i = 0; i < 10; i++) {
+    const getRes = await fetch(origin + "/api/sessions/ZZZZZZ", { headers, signal });
+    assert.equal(getRes.status, 404);
+
+    const leaveRes = await fetch(origin + "/api/sessions/ZZZZZZ/leave", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ userId: "u1", reconnectToken: "valid-token-1234567890" }),
+      signal,
+    });
+    assert.equal(leaveRes.status, 404);
+  }
+
+  const ws = new WebSocket(origin.replace("http:", "ws:") + "/ws", {
+    headers: { "x-forwarded-for": headers["x-forwarded-for"] },
+  });
+  sockets.push(ws);
+  await once(ws, "open", { signal });
+  const messages = on(ws, "message", { signal });
+  for (let i = 0; i < 10; i++) {
+    ws.send(JSON.stringify({ type: "join", code: "ZZZZZZ", userId: "u1" }));
+    const { value } = await messages.next();
+    assert.deepEqual(JSON.parse(String(value[0])), {
+      type: "error",
+      message: "Session not found",
+    });
+  }
+
+  // 31st failed lookup is blocked across both HTTP and WS for this forwarded IP.
+  const blockedGet = await fetch(origin + "/api/sessions/ZZZZZZ", { headers, signal });
+  assert.equal(blockedGet.status, 429);
+  ws.send(JSON.stringify({ type: "join", code: "ZZZZZZ", userId: "u1" }));
+  const { value: wsBlocked } = await messages.next();
+  assert.deepEqual(JSON.parse(String(wsBlocked[0])), {
+    type: "error",
+    message: "Too many failed attempts. Please wait a moment and try again.",
+  });
+
+  // Other IPs remain unaffected.
+  const healthy = await fetch(origin + "/api/health", { signal });
+  assert.equal(healthy.status, 200);
+}
+
+async function checkProductionOriginPolicy() {
+  const prodOrigin = "https://forkit-server-production.up.railway.app";
+
+  const deniedCors = await fetch(origin + "/api/health", {
+    headers: { Origin: "http://localhost:8081" },
+    signal,
+  });
+  assert.equal(deniedCors.status, 200);
+  assert.equal(deniedCors.headers.get("access-control-allow-origin"), null);
+
+  const allowedCors = await fetch(origin + "/api/health", {
+    headers: { Origin: prodOrigin },
+    signal,
+  });
+  assert.equal(allowedCors.status, 200);
+  assert.equal(allowedCors.headers.get("access-control-allow-origin"), prodOrigin);
+
+  for (const badOrigin of ["http://localhost:8081", "https://evil.example", "null"]) {
+    const ws = new WebSocket(origin.replace("http:", "ws:") + "/ws", { origin: badOrigin });
+    ws.on("error", () => {});
+    const [req, res] = await once(ws, "unexpected-response", { signal });
+    assert.equal(res.statusCode, 403);
+    res.resume();
+    req.destroy();
+  }
+
+  const okWs = new WebSocket(origin.replace("http:", "ws:") + "/ws", { origin: prodOrigin });
+  sockets.push(okWs);
+  await once(okWs, "open", { signal });
+  okWs.terminate();
+}
+
 try {
   await checkOversizedPayloadContained();
   await checkPresetAliases();
   await checkProtectedReconnect();
+  await checkSeatAndReconnectHardening();
+  await checkFailedLookupRateLimit();
+  await checkProductionOriginPolicy();
   await checkInviteAfterSwiping();
   await checkRestaurantMajority();
   const response = await fetch(origin + "/api/sessions", {
@@ -236,7 +376,8 @@ try {
   });
   assert.ok(response.ok);
   const { code } = await response.json();
-  const host = await join(code, "Host", { supportsSwipeCounts: true });
+  const hostToken = "main-host-reconnect-token-1234";
+  const host = await join(code, "Host", { supportsSwipeCounts: true, reconnectToken: hostToken });
   const peer = await join(code, "Peer", { supportsSwipeCounts: true });
   const build9 = await join(code, "Build 9");
   host.send({ type: "start" });
@@ -262,6 +403,7 @@ try {
 
   const rejoined = await join(code, "Host", {
     userId: host.id,
+    reconnectToken: hostToken,
     supportsSwipeCounts: true,
     swipes: { [first.id]: "like", [second.id]: "pass" },
   });

@@ -4,13 +4,20 @@ import { DISHES, RECIPES } from "../lib/food-data";
 import { ingredientText, RECIPE_DETAILS } from "../lib/recipes";
 import { describeRequestError } from "./error-log";
 import { TRUST_PROXY_HOPS } from "./limits";
-import { escapeHtml, escapeJsString, resolvePublicOrigin, type PublicOrigin } from "./origin";
+import {
+  escapeHtml,
+  escapeJsString,
+  isAllowedBrowserOrigin,
+  resolveAllowedOrigins,
+  resolvePublicOrigin,
+  type PublicOrigin,
+} from "./origin";
 import { registerRoutes } from "./routes";
 import * as fs from "fs";
 import * as path from "path";
 
 const app = express();
-// Railway sits behind TRUST_PROXY_HOPS reverse proxy hop(s) (default 1); keep
+// Railway sits behind TRUST_PROXY_HOPS reverse proxy hop(s) (default 2); keep
 // Express req.ip aligned with WebSocket clientIpFromIncoming() for rate limits.
 app.set("trust proxy", TRUST_PROXY_HOPS);
 const log = console.log;
@@ -26,41 +33,13 @@ const PLAY_STORE_URL = process.env.PLAY_STORE_URL;
 const ANDROID_SIGNUP_URL =
   "https://docs.google.com/forms/d/e/1FAIpQLSdT20TuugOF8F2Axs1h2ID_9IR5RMJs584phhH9FrKOma3EMA/viewform";
 
-function setupCors(app: express.Application) {
+function setupCors(app: express.Application, allowedOrigins: ReadonlySet<string>) {
   app.use((req, res, next) => {
-    const origins = new Set<string>();
-
-    // Comma-separated list of allowed origins, with or without scheme.
-    // Primary mechanism for non-Replit deployments.
-    if (process.env.ALLOWED_ORIGINS) {
-      process.env.ALLOWED_ORIGINS.split(",").forEach((o) => {
-        const trimmed = o.trim();
-        if (!trimmed) return;
-        origins.add(
-          /^https?:\/\//.test(trimmed) ? trimmed : `https://${trimmed}`,
-        );
-      });
-    }
-
-    if (process.env.REPLIT_DEV_DOMAIN) {
-      origins.add(`https://${process.env.REPLIT_DEV_DOMAIN}`);
-    }
-
-    if (process.env.REPLIT_DOMAINS) {
-      process.env.REPLIT_DOMAINS.split(",").forEach((d) => {
-        origins.add(`https://${d.trim()}`);
-      });
-    }
-
     const origin = req.header("origin");
 
-    // Allow localhost origins for Expo web development (any port)
-    const isLocalhost =
-      origin?.startsWith("http://localhost:") ||
-      origin?.startsWith("http://127.0.0.1:");
-
-    if (origin && (origins.has(origin) || isLocalhost)) {
-      res.header("Access-Control-Allow-Origin", origin);
+    if (isAllowedBrowserOrigin(origin, allowedOrigins)) {
+      res.header("Access-Control-Allow-Origin", origin!);
+      res.vary("Origin");
       res.header(
         "Access-Control-Allow-Methods",
         "GET, POST, PUT, DELETE, OPTIONS",
@@ -380,14 +359,15 @@ function setupErrorHandler(app: express.Application) {
 (async () => {
   const port = parseInt(process.env.PORT || "5000", 10);
   const publicOrigin = resolvePublicOrigin(process.env, port);
+  const allowedOrigins = resolveAllowedOrigins(process.env, publicOrigin);
 
-  setupCors(app);
+  setupCors(app, allowedOrigins);
   setupBodyParsing(app);
   setupRequestLogging(app);
 
   configureExpoAndLanding(app, publicOrigin);
 
-  const server = await registerRoutes(app);
+  const server = await registerRoutes(app, { allowedOrigins });
 
   setupErrorHandler(app);
 

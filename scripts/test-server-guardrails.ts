@@ -2,17 +2,20 @@ import assert from "node:assert/strict";
 import type { IncomingMessage } from "node:http";
 import { describe, it } from "node:test";
 import {
-  classifyIpScope,
+  acquirePlacesSlot,
   clientIpFromIncoming,
   ConcurrencyGate,
   DEFAULT_TRUST_PROXY_HOPS,
-  formatProxyDiagnostic,
+  failedLookupLimiter,
   IP_RETENTION_MAX_MS,
   isValidCoords,
   MAX_CONCURRENT_PLACES_SEARCHES,
+  MAX_MEMBER_TOKENS_PER_SESSION,
   MAX_MEMBERS_PER_SESSION,
   parseForwardedFor,
+  PLACES_SEARCH_GLOBAL,
   PLACES_SEARCH_PER_IP,
+  placesConcurrency,
   placesGlobalLimiter,
   placesIpLimiter,
   resolveTrustProxyHops,
@@ -20,12 +23,26 @@ import {
   tryAcquirePlacesSlot,
 } from "../server/limits";
 import { describeRequestError } from "../server/error-log";
-import { menuGroundingEnabled } from "../server/menu-grounding";
-import { escapeHtml, escapeJsString, resolvePublicOrigin } from "../server/origin";
+import { extractGroundedSources, menuGroundingEnabled } from "../server/menu-grounding";
+import {
+  escapeHtml,
+  escapeJsString,
+  isAllowedBrowserOrigin,
+  isAllowedWebSocketOrigin,
+  isLocalDevOrigin,
+  resolveAllowedOrigins,
+  resolvePublicOrigin,
+} from "../server/origin";
+import { sanitizePhotoAuthors, sanitizePlaceAttributions } from "../server/places";
+import { safeGoogleMapsUrl, safeHttpsUrl, safeWebUrl } from "../server/safe-url";
 import {
   assignMemberAlias,
+  generateCode,
+  getPublicSessionSummary,
   isValidReconnectToken,
+  leaveSession,
   reconnectTokensMatch,
+  rememberMemberToken,
   rerollMemberAlias,
   type Session,
   type SessionMember,
@@ -263,12 +280,19 @@ describe("limits, budgets, and coordinate validation", () => {
     assert.equal(isValidCoords("37.7", -122.4), false);
   });
 
-  it("uses rightmost X-Forwarded-For hop for raw upgrade requests", () => {
-    const req = {
+  it("uses DEFAULT_TRUST_PROXY_HOPS (2) for raw upgrade requests", () => {
+    assert.equal(DEFAULT_TRUST_PROXY_HOPS, 2);
+    const twoHops = {
       headers: { "x-forwarded-for": "1.2.3.4, 5.6.7.8" },
       socket: { remoteAddress: "10.0.0.1" },
     } as unknown as IncomingMessage;
-    assert.equal(clientIpFromIncoming(req), "5.6.7.8");
+    assert.equal(clientIpFromIncoming(twoHops), "1.2.3.4");
+
+    const threeHops = {
+      headers: { "x-forwarded-for": "1.1.1.1, 5.6.7.8, 9.10.11.12" },
+      socket: { remoteAddress: "10.0.0.1" },
+    } as unknown as IncomingMessage;
+    assert.equal(clientIpFromIncoming(threeHops), "5.6.7.8");
   });
 });
 
@@ -305,7 +329,7 @@ describe("Gemini feature flag", () => {
   });
 });
 
-describe("proxy hop resolution and N2 diagnostics", () => {
+describe("proxy hop resolution", () => {
   it("resolves TRUST_PROXY_HOPS safely and rejects invalid values", () => {
     assert.equal(resolveTrustProxyHops({}), DEFAULT_TRUST_PROXY_HOPS);
     assert.equal(resolveTrustProxyHops({ TRUST_PROXY_HOPS: "" }), DEFAULT_TRUST_PROXY_HOPS);
@@ -359,110 +383,316 @@ describe("proxy hop resolution and N2 diagnostics", () => {
     assert.equal(clientIpFromIncoming(noXff, 1), "10.0.0.2");
     assert.equal(clientIpFromIncoming({ headers: {} } as unknown as IncomingMessage, 1), "unknown");
   });
+});
 
-  it("classifies IPv4, IPv6, IPv4-mapped IPv6, and invalid addresses into coarse scopes", () => {
-    assert.equal(classifyIpScope("127.0.0.1"), "loopback");
-    assert.equal(classifyIpScope("10.0.0.5"), "private");
-    assert.equal(classifyIpScope("172.15.255.255"), "public");
-    assert.equal(classifyIpScope("172.16.0.1"), "private");
-    assert.equal(classifyIpScope("172.31.255.255"), "private");
-    assert.equal(classifyIpScope("172.32.0.1"), "public");
-    assert.equal(classifyIpScope("192.168.1.1"), "private");
-    assert.equal(classifyIpScope("100.63.255.255"), "public");
-    assert.equal(classifyIpScope("100.64.0.1"), "cgnat");
-    assert.equal(classifyIpScope("100.127.255.255"), "cgnat");
-    assert.equal(classifyIpScope("100.128.0.1"), "public");
-    assert.equal(classifyIpScope("169.254.169.254"), "link-local");
-    assert.equal(classifyIpScope("203.0.113.7"), "reserved");
-    assert.equal(classifyIpScope("8.8.8.8"), "public");
-
-    assert.equal(classifyIpScope("::1"), "loopback");
-    assert.equal(classifyIpScope("::"), "reserved");
-    assert.equal(classifyIpScope("fc00::1"), "private");
-    assert.equal(classifyIpScope("fd12:3456::1"), "private");
-    assert.equal(classifyIpScope("fe80::1%en0"), "link-local");
-    assert.equal(classifyIpScope("2001:db8::1"), "reserved");
-    assert.equal(classifyIpScope("ff02::1"), "reserved");
-    assert.equal(classifyIpScope("2606:4700:4700::1111"), "public");
-
-    assert.equal(classifyIpScope("::ffff:127.0.0.1"), "loopback");
-    assert.equal(classifyIpScope("::ffff:10.0.0.1"), "private");
-    assert.equal(classifyIpScope("::ffff:100.64.0.5"), "cgnat");
-    assert.equal(classifyIpScope("::ffff:8.8.8.8"), "public");
-    assert.equal(classifyIpScope("::ffff:7f00:1"), "loopback");
-
-    assert.equal(classifyIpScope(""), "invalid");
-    assert.equal(classifyIpScope("unknown"), "invalid");
-    assert.equal(classifyIpScope("not-an-ip"), "invalid");
-    assert.equal(classifyIpScope(undefined), "invalid");
+describe("room codes, failed lookup budget, summary, and member tokens (#17, #22)", () => {
+  it("generates 6-character room codes from the unambiguous charset using CSPRNG", () => {
+    const codes = new Set<string>();
+    for (let i = 0; i < 25; i++) {
+      const code = generateCode();
+      assert.match(code, /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
+      codes.add(code);
+    }
+    assert.ok(codes.size > 1);
   });
 
-  it("formats proxy diagnostics without raw IPs, per-IP tags, non-allowlisted headers, or spoof sensitivity", () => {
-    const baseReq = {
-      ip: "8.8.4.4",
-      headers: {
-        "x-forwarded-for": "1.1.1.1, 203.0.113.77, 198.51.100.88, 10.24.0.9, 100.64.0.5, 8.8.4.4",
-        "x-railway-edge": "us-east4",
-        authorization: "secret-bearer",
-      },
-      socket: { remoteAddress: "10.24.0.9" },
-    } as unknown as IncomingMessage & { ip?: string };
+  it("sweeps failedLookupLimiter buckets within the stated retention window", () => {
+    failedLookupLimiter.reset();
+    assert.ok(IP_RETENTION_MAX_MS <= 11 * 60_000);
+    failedLookupLimiter.record("198.51.100.10", 1_000);
+    assert.equal(failedLookupLimiter.size, 1);
+    failedLookupLimiter.sweep(1_000 + 10 * 60_000 + 1);
+    assert.equal(failedLookupLimiter.size, 0);
+    failedLookupLimiter.reset();
+  });
 
-    const line = formatProxyDiagnostic("/api/health", baseReq, 1);
-    assert.ok(line.startsWith("[proxy-diag] route=/api/health hops=1 xffCount=6 "));
-    assert.ok(line.includes("xffScopes=reserved,reserved,private,cgnat,public "));
-    assert.ok(line.includes("remoteScope=private "));
-    assert.ok(line.includes("expressScope=public wsScope=public "));
-    assert.ok(line.includes("match=true "));
-    assert.ok(line.includes("headers=x-forwarded-for,x-railway-edge"));
+  it("returns only public summary fields and includes matchedDish only when matched", () => {
+    const sampleDish = {
+      id: "r1",
+      name: "Spicy Ramen",
+      restaurant: "Home",
+      cuisine: "Japanese",
+      description: "Rich broth",
+      image: "https://example.com/ramen.jpg",
+      price: "$12",
+      mode: "cook-in" as const,
+    };
+    const base = {
+      code: "ROOM01",
+      hostId: "secret-host-id",
+      mode: "cook-in" as const,
+      status: "swiping" as const,
+      radius: 1609,
+      matchedDish: sampleDish,
+      members: new Map([["m1", { id: "m1", name: "Crispy Taco" } as SessionMember]]),
+      pushTokens: new Map(),
+      memberTokens: new Map([["m1", "a".repeat(32)]]),
+    } as unknown as Session;
 
-    for (const secret of [
-      "1.1.1.1",
-      "203.0.113.77",
-      "198.51.100.88",
-      "10.24.0.9",
-      "100.64.0.5",
-      "8.8.4.4",
-      "authorization",
-      "secret-bearer",
-      "us-east4",
+    assert.deepEqual(getPublicSessionSummary(base), {
+      code: "ROOM01",
+      status: "swiping",
+      mode: "cook-in",
+    });
+
+    const matched = { ...base, status: "matched" as const };
+    assert.deepEqual(getPublicSessionSummary(matched), {
+      code: "ROOM01",
+      status: "matched",
+      mode: "cook-in",
+      matchedDish: sampleDish,
+    });
+  });
+
+  it("bounds memberTokens without evicting active or push-subscribed members, and cleans up on leaveSession", () => {
+    const session = {
+      code: "ROOM02",
+      hostId: "active-0",
+      status: "swiping",
+      mode: "cook-in",
+      dishes: [],
+      members: new Map<string, SessionMember>(),
+      pushTokens: new Map(),
+      memberTokens: new Map<string, string>(),
+      createdAt: Date.now(),
+      lastActive: Date.now(),
+      round: 1,
+      seenPlaces: new Set<string>(),
+    } as Session;
+
+    session.members.set("active-0", {
+      id: "active-0",
+      name: "Crispy Taco",
+      ws: { readyState: 1, send() {} } as unknown as SessionMember["ws"],
+      supportsSwipeCounts: true,
+      swipes: {},
+    });
+    session.pushTokens.set("away-expired", {
+      token: "ExpoPushToken[away]",
+      matchChannel: "default",
+    });
+
+    rememberMemberToken(session, "active-0", "tok-active-0000000001");
+    rememberMemberToken(session, "away-expired", "tok-away-0000000002");
+
+    for (let i = 0; i < MAX_MEMBER_TOKENS_PER_SESSION + 10; i++) {
+      rememberMemberToken(session, `departed-${i}`, `tok-departed-${String(i).padStart(8, "0")}`);
+    }
+
+    assert.equal(session.memberTokens.size, MAX_MEMBER_TOKENS_PER_SESSION);
+    assert.equal(session.memberTokens.has("active-0"), true);
+    assert.equal(session.memberTokens.has("away-expired"), true);
+
+    leaveSession(session, "away-expired");
+    assert.equal(session.pushTokens.has("away-expired"), false);
+    assert.equal(session.memberTokens.has("away-expired"), true);
+  });
+});
+
+describe("third-party URL sanitization (#18)", () => {
+  it("accepts safe web, https, and Google Maps URLs and blocks unsafe schemes/hosts", () => {
+    assert.equal(safeWebUrl("https://example.com/menu?a=1"), "https://example.com/menu?a=1");
+    assert.equal(safeWebUrl("http://restaurant.example"), "http://restaurant.example/");
+    assert.equal(safeHttpsUrl("http://restaurant.example"), undefined);
+    assert.equal(
+      safeHttpsUrl("//lh3.googleusercontent.com/avatar.jpg", { allowProtocolRelative: true }),
+      "https://lh3.googleusercontent.com/avatar.jpg"
+    );
+
+    for (const allowedMaps of [
+      "https://maps.google.com/?cid=123",
+      "https://www.google.com/maps/place/Test",
+      "https://google.com/maps",
+      "https://maps.app.goo.gl/abc123",
+      "https://goo.gl/maps/xyz789",
     ]) {
-      assert.equal(line.includes(secret), false);
+      assert.ok(safeGoogleMapsUrl(allowedMaps), `Expected allowed Maps URL: ${allowedMaps}`);
+    }
+    assert.equal(
+      safeGoogleMapsUrl("//maps.google.com/maps/contrib/123", { allowProtocolRelative: true }),
+      "https://maps.google.com/maps/contrib/123"
+    );
+
+    for (const rejected of [
+      "javascript:alert(1)",
+      "data:text/html,<script>",
+      "tel:+15551234567",
+      "file:///etc/passwd",
+      "https://user:pass@maps.google.com/?cid=1",
+      "https://evil.example/https://maps.google.com",
+      "https://maps.google.com.evil.example/",
+      "https://www.google.com/url?q=https://evil.example",
+      "https://goo.gl/other",
+      `https://example.com/${"a".repeat(2040)}`,
+      "https://example.com/\nline-break",
+    ]) {
+      assert.equal(safeGoogleMapsUrl(rejected), undefined, `Expected rejected Maps URL: ${rejected}`);
+    }
+    assert.equal(safeWebUrl("javascript:alert(1)"), undefined);
+    assert.equal(safeWebUrl("tel:+15551234567"), undefined);
+  });
+
+  it("sanitizes photo author URIs while preserving displayName", () => {
+    const authors = sanitizePhotoAuthors([
+      {
+        displayName: "Jane Photographer",
+        uri: "//maps.google.com/maps/contrib/101",
+        photoUri: "//lh3.googleusercontent.com/photo",
+      },
+      {
+        displayName: "Attacker",
+        uri: "javascript:alert(1)",
+        photoUri: "http://insecure.example/avatar.png",
+      },
+      { displayName: "   " },
+    ]);
+    assert.deepEqual(authors, [
+      {
+        displayName: "Jane Photographer",
+        uri: "https://maps.google.com/maps/contrib/101",
+        photoUri: "https://lh3.googleusercontent.com/photo",
+      },
+      { displayName: "Attacker" },
+    ]);
+  });
+
+  it("sanitizes place attributions while preserving provider text", () => {
+    assert.deepEqual(
+      sanitizePlaceAttributions([
+        { provider: "Yelp", providerUri: "https://www.yelp.com/biz/demo" },
+        { provider: "BadLink", providerUri: "javascript:alert(1)" },
+        { provider: "" },
+      ]),
+      [{ provider: "Yelp", providerUri: "https://www.yelp.com/biz/demo" }, { provider: "BadLink" }]
+    );
+    assert.equal(sanitizePlaceAttributions([{ provider: "" }]), undefined);
+  });
+
+  it("filters invalid Gemini Maps grounding source URIs", () => {
+    const dropped = extractGroundedSources(
+      [{ maps: { title: "Evil", uri: "https://evil.example/redirect", placeId: "ChIJ1" } }],
+      { id: "ChIJ1", name: "Test Bistro" }
+    );
+    assert.deepEqual(dropped, []);
+
+    const kept = extractGroundedSources(
+      [
+        { maps: { title: "Bad", uri: "javascript:alert(1)", placeId: "ChIJ1" } },
+        { maps: { title: "Test Bistro", uri: "https://maps.google.com/?cid=42", placeId: "places/ChIJ1" } },
+      ],
+      { id: "ChIJ1", name: "Test Bistro" }
+    );
+    assert.deepEqual(kept, [{ title: "Test Bistro", uri: "https://maps.google.com/?cid=42" }]);
+  });
+});
+
+describe("CORS and WebSocket origin policy (#20)", () => {
+  it("allows localhost only outside production and validates WebSocket origins safely", () => {
+    const publicOrigin = { origin: "https://forkit.example.com", host: "forkit.example.com" };
+    const allowed = resolveAllowedOrigins(
+      { ALLOWED_ORIGINS: "https://web.example.com/, extra.example.org" },
+      publicOrigin
+    );
+    assert.deepEqual(
+      [...allowed].sort(),
+      ["https://extra.example.org", "https://forkit.example.com", "https://web.example.com"]
+    );
+
+    assert.equal(isLocalDevOrigin("http://localhost:8081"), true);
+    assert.equal(isLocalDevOrigin("http://127.0.0.1:5000"), true);
+    assert.equal(isLocalDevOrigin("http://localhost:8081@evil.com"), false);
+    assert.equal(isLocalDevOrigin("https://localhost:8081"), false);
+
+    assert.equal(isAllowedBrowserOrigin("http://localhost:8081", allowed, { NODE_ENV: "development" }), true);
+    assert.equal(isAllowedBrowserOrigin("http://localhost:8081", allowed, { NODE_ENV: "production" }), false);
+    assert.equal(isAllowedBrowserOrigin("https://forkit.example.com", allowed, { NODE_ENV: "production" }), true);
+    assert.equal(isAllowedBrowserOrigin("https://evil.example", allowed, { NODE_ENV: "production" }), false);
+
+    // Native apps omit Origin; browser empty/null/disallowed origins are rejected.
+    assert.equal(isAllowedWebSocketOrigin(undefined, allowed, { NODE_ENV: "production" }), true);
+    assert.equal(isAllowedWebSocketOrigin("", allowed, { NODE_ENV: "production" }), false);
+    assert.equal(isAllowedWebSocketOrigin("null", allowed, { NODE_ENV: "production" }), false);
+    assert.equal(isAllowedWebSocketOrigin("http://localhost:8081", allowed, { NODE_ENV: "production" }), false);
+    assert.equal(isAllowedWebSocketOrigin("http://localhost:8081", allowed, { NODE_ENV: "development" }), true);
+    assert.equal(isAllowedWebSocketOrigin("https://web.example.com", allowed, { NODE_ENV: "production" }), true);
+  });
+});
+
+describe("queued concurrency gate and async Places slot (N3)", () => {
+  it("wakes queued waiters in FIFO order, honors wait timeout, and bounds queue length", async () => {
+    const gate = new ConcurrencyGate(1, 2);
+    const holder = gate.tryAcquire();
+    assert.ok(holder);
+
+    const order: string[] = [];
+    const w1 = gate.acquire(1000).then((r) => {
+      if (r) order.push("w1");
+      return r;
+    });
+    const w2 = gate.acquire(1000).then((r) => {
+      if (r) order.push("w2");
+      return r;
+    });
+    assert.equal(gate.queued, 2);
+    // Queue is full (maxQueued=2), so a third waiter returns null immediately.
+    assert.equal(await gate.acquire(1000), null);
+
+    // Double-release must only wake w1 once.
+    holder();
+    holder();
+    const r1 = await w1;
+    assert.ok(r1);
+    assert.equal(gate.inFlight, 1);
+
+    // w2 times out if r1 holds past its short budget, or succeeds if released first.
+    const shortTimed = gate.acquire(15);
+    assert.equal(await shortTimed, null);
+    assert.equal(gate.queued, 1);
+
+    r1();
+    const r2 = await w2;
+    assert.ok(r2);
+    r2();
+    assert.deepEqual(order, ["w1", "w2"]);
+    assert.equal(gate.inFlight, 0);
+    assert.equal(gate.queued, 0);
+  });
+
+  it("waits cleanly via acquirePlacesSlot and releases the slot if quota exhausts while queued", async () => {
+    placesIpLimiter.reset();
+    placesGlobalLimiter.reset();
+    const blockers: (() => void)[] = [];
+    for (let i = 0; i < MAX_CONCURRENT_PLACES_SEARCHES; i++) {
+      const r = tryAcquirePlacesSlot(`seed-${i}`, Date.now());
+      assert.ok(r);
+      blockers.push(r);
     }
 
-    const mismatched = formatProxyDiagnostic(
-      "/api/health",
-      { ...baseReq, ip: "10.24.0.9" } as unknown as IncomingMessage & { ip?: string },
-      1
-    );
-    assert.ok(mismatched.includes("expressScope=private wsScope=public "));
-    assert.ok(mismatched.includes("match=false "));
+    const queuedReq = acquirePlacesSlot("queued-client", 1000);
+    setTimeout(() => blockers.pop()?.(), 10);
+    const queuedRelease = await queuedReq;
+    assert.ok(queuedRelease);
+    queuedRelease();
+    for (const r of blockers) r();
 
-    const spoofedWs = formatProxyDiagnostic(
-      "/ws",
-      {
-        headers: { "x-forwarded-for": "198.51.100.99, 8.8.4.4" },
-        socket: { remoteAddress: "10.24.0.9" },
-      } as unknown as IncomingMessage,
-      1
-    );
-    const otherWs = formatProxyDiagnostic(
-      "/ws",
-      {
-        headers: { "x-forwarded-for": "8.8.4.4, 198.51.100.99" },
-        socket: { remoteAddress: "10.24.0.9" },
-      } as unknown as IncomingMessage,
-      1
-    );
-
-    // A spoofed leftmost entry doesn't move the hop-selected address; the rightmost one does.
-    assert.ok(spoofedWs.includes("expressScope=n/a wsScope=public match=n/a "));
-    assert.ok(otherWs.includes("wsScope=reserved "));
-
-    // Nothing derived from an individual address (hash/HMAC tag) may be logged:
-    // the privacy policy promises IPs are kept in memory only and never logged.
-    for (const formatted of [line, mismatched, spoofedWs, otherWs]) {
-      assert.equal(/Bucket=|[0-9a-f]{8}/.test(formatted), false);
+    // Exhaust global quota while a caller is queued so it rejects cleanly without leaking slots.
+    const fullBlockers: (() => void)[] = [];
+    for (let i = 0; i < MAX_CONCURRENT_PLACES_SEARCHES; i++) {
+      const r = tryAcquirePlacesSlot(`full-${i}`, Date.now());
+      assert.ok(r);
+      fullBlockers.push(r);
     }
+    const doomed = acquirePlacesSlot("doomed-client", 1000);
+    for (let i = 0; i < PLACES_SEARCH_GLOBAL; i++) {
+      placesGlobalLimiter.record("global", Date.now());
+    }
+    setTimeout(() => fullBlockers.pop()?.(), 10);
+    assert.equal(await doomed, null);
+    for (const r of fullBlockers) r();
+    assert.equal(placesConcurrency.inFlight, 0);
+    assert.equal(placesConcurrency.queued, 0);
+
+    placesIpLimiter.reset();
+    placesGlobalLimiter.reset();
   });
 });

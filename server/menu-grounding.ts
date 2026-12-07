@@ -74,10 +74,34 @@ function parseDishes(text: string): GroundedDish[] {
 
 import type { Meal } from "../lib/food-data";
 import { isBreakfastDish } from "./chain-menus";
+import { safeGoogleMapsUrl } from "./safe-url";
 
 // Places API ids come back as "ChIJ..."; grounding chunks may prefix "places/".
 const samePlace = (a?: string, b?: string) =>
   !!a && !!b && a.replace(/^places\//, "") === b.replace(/^places\//, "");
+
+/**
+ * Extracts and validates Google Maps grounding source links from Gemini
+ * grounding metadata, preferring chunks matching the target place.
+ */
+export function extractGroundedSources(
+  chunks: MapsChunk[],
+  place: { id: string; name: string }
+): GroundedSource[] {
+  const valid: { placeId?: string; title: string; uri: string }[] = [];
+  for (const chunk of chunks) {
+    const uri = safeGoogleMapsUrl(chunk.maps?.uri);
+    if (!uri) continue;
+    const title = (typeof chunk.maps?.title === "string" ? chunk.maps.title.trim() : "") || place.name;
+    valid.push({ placeId: chunk.maps?.placeId, title, uri });
+  }
+  const matched = valid.filter((m) => samePlace(m.placeId, place.id));
+  return [
+    ...new Map(
+      (matched.length ? matched : valid).map((m) => [m.uri, { title: m.title, uri: m.uri }])
+    ).values(),
+  ];
+}
 
 // What a room's meal asks the model for.
 const MEAL_ASK: Record<Meal, string> = {
@@ -167,20 +191,7 @@ export async function fetchPopularDishes(
     );
     if (dishes.length === 0) return drop("no parseable dishes for the meal");
 
-    const maps = chunks
-      .map((c) => c.maps)
-      .filter((m): m is NonNullable<MapsChunk["maps"]> => !!m?.uri);
-    // Prefer the chunk for this exact place; otherwise keep every source the
-    // model used, since each one supports the generated text.
-    const matched = maps.filter((m) => samePlace(m.placeId, place.id));
-    const sources = [
-      ...new Map(
-        (matched.length ? matched : maps).map((m) => [
-          m.uri!,
-          { title: m.title || place.name, uri: m.uri! },
-        ])
-      ).values(),
-    ];
+    const sources = extractGroundedSources(chunks, place);
     // No Google Maps source means the answer isn't grounded and can't be
     // attributed, so it can't be shown.
     if (sources.length === 0) return drop("no Google Maps sources");
