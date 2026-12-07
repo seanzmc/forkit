@@ -117,11 +117,6 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const roomIdentity = activeRoomCode && roomIdentityState?.code === activeRoomCode ? roomIdentityState : null;
   const userId = roomIdentity?.memberId ?? "";
   const reconnectToken = roomIdentity?.reconnectToken ?? "";
-  const [name, setName] = useState("");
-  const nameRef = useRef("");
-  // The name last written to storage and sent to the room, so blur,
-  // submit and closing the sheet save it once.
-  const savedName = useRef("");
   const [showHint, setShowHint] = useState(true);
   const [loadingRound, setLoadingRound] = useState(false);
   const muted = useSoundsMuted();
@@ -134,19 +129,8 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const compact = height - insets.top - insets.bottom < 620;
   useEffect(() => {
     mounted.current = true;
-    let active = true;
-    void AsyncStorage.getItem("userName")
-      .catch(() => null)
-      .then((stored) => {
-        if (!active) return;
-        if (!nameRef.current) {
-          nameRef.current = stored ?? "";
-          savedName.current = nameRef.current.trim();
-          setName(nameRef.current);
-        }
-      });
+    void AsyncStorage.removeItem("userName").catch(() => {});
     return () => {
-      active = false;
       mounted.current = false;
     };
   }, []);
@@ -224,7 +208,6 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     if (next.code && userId) rememberSwipes(next.code, userId, next.round, next.history);
   }
   function open(which: Panel) {
-    if (panel === "friends" && which !== "friends") saveName();
     if (which !== "friends") sharePending.current = false;
     setNotice("");
     setPanel(which);
@@ -321,7 +304,6 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     () => {
       const current = latest.current;
       return {
-        name: nameRef.current.trim() || "Guest",
         votes: current.dishes.length ? choices(current) : undefined,
       };
     },
@@ -523,12 +505,8 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       switchDeck(personal.current["cook-in"] ?? cookDeck());
     }
   }
-  function saveName() {
-    const clean = nameRef.current.trim();
-    if (clean === savedName.current) return;
-    savedName.current = clean;
-    void AsyncStorage.setItem("userName", clean).catch(() => {});
-    if (deck.code) room.send({ type: "set_name", name: clean || "Guest" });
+  function rerollAlias() {
+    if (deck.code) room.send({ type: "reroll_alias" });
   }
   const byDish = settings.deck === "dishes";
   const cards = useMemo(() => groupCards(deck.dishes, byDish), [deck.dishes, byDish]);
@@ -912,16 +890,13 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                 shared={deck.shared}
                 connected={tour ? true : connected}
                 userId={userId}
-                name={name}
                 total={cards.length}
                 count={count}
                 busy={!tour && (busy || (!!liveDeck.code && !userId))}
                 tourTarget={tour?.step === "invite" ? target : undefined}
-                onName={(value) => {
-                  nameRef.current = value;
-                  setName(value);
+                onRerollAlias={() => {
+                  if (!tour) rerollAlias();
                 }}
-                onSaveName={saveName}
                 onInvite={() => {
                   if (tour) closeTutorial();
                   else void invite();

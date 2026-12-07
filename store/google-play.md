@@ -19,7 +19,7 @@ ForkIt: Swipe to Decide
 Swipe on recipes or nearby restaurants. Invite friends to the deck you're using.
 ```
 
-**Full description** [2115 / 4000]
+**Full description** [2136 / 4000]
 
 Play's metadata policy frowns on all-caps text, so this is the App Store
 text with sentence-case headings.
@@ -34,7 +34,7 @@ Dine out
 Tap Dine Out for restaurants near you. Choose breakfast, lunch or dinner, set the distance, and browse by place or by dish. Tap the sides of a restaurant card to see more of its dishes. ForkIt checks opening hours when available and labels suggested dishes and sample places.
 
 Invite when you're ready
-Open Friends to send a link or share a six-character room code. Your friend gets the same deck, and the likes and passes you've already made count. You can join as Guest or add a name. See how far everyone has swiped while each person's votes stay private.
+Open Friends to send a link or share a six-character room code. Your friend gets the same deck, and the likes and passes you've already made count. Each person gets a fun food alias you can reroll anytime. See how far everyone has swiped while each person's votes stay private.
 
 When it's a match
 At least two people and more than half the group must agree. For Cook In, that's the same recipe. For Dine Out, you can like the pad thai and your friend can like the curry at the same restaurant. A dinner bell and a burst of confetti celebrate your pick. If everyone finishes without a match, deal another round. Turn on notifications after you vote in a shared room to hear when the group decides.

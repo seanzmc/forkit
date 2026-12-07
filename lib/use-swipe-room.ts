@@ -12,7 +12,7 @@ export function useSwipeRoom(
   code: string | undefined,
   userId: string,
   reconnectToken: string,
-  getJoin: () => { name: string; votes?: OwnVotes },
+  getJoin: () => { votes?: OwnVotes },
   receive: (message: WsMessage, sent?: OwnVotes) => void
 ) {
   const handlers = useRef({ getJoin, receive });
@@ -72,7 +72,6 @@ export function useSwipeRoom(
             code,
             userId,
             reconnectToken,
-            name: join.name,
             supportsSwipeCounts: true,
             ...sent,
           })

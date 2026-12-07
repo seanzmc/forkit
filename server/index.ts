@@ -15,7 +15,7 @@ app.set("trust proxy", 1);
 const log = console.log;
 
 // Bump this when the privacy policy text changes.
-const PRIVACY_LAST_UPDATED = "5 December 2026";
+const PRIVACY_LAST_UPDATED = "7 December 2026";
 const PRIVACY_CONTACT_EMAIL =
   process.env.PRIVACY_CONTACT_EMAIL || "seanzmc9613@gmail.com";
 const APP_STORE_URL = process.env.APP_STORE_URL ||

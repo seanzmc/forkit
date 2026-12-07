@@ -7,6 +7,7 @@ import {
   IP_RETENTION_MAX_MS,
   isValidCoords,
   MAX_CONCURRENT_PLACES_SEARCHES,
+  MAX_MEMBERS_PER_SESSION,
   PLACES_SEARCH_PER_IP,
   placesGlobalLimiter,
   placesIpLimiter,
@@ -17,11 +18,14 @@ import { describeRequestError } from "../server/error-log";
 import { menuGroundingEnabled } from "../server/menu-grounding";
 import { escapeHtml, escapeJsString, resolvePublicOrigin } from "../server/origin";
 import {
-  cleanMemberName,
-  containsProfanity,
+  assignMemberAlias,
   isValidReconnectToken,
   reconnectTokensMatch,
+  rerollMemberAlias,
+  type Session,
+  type SessionMember,
 } from "../server/sessions";
+import { isPresetAlias, pickUnusedAlias, PRESET_ALIASES } from "../shared/aliases";
 
 describe("resolvePublicOrigin and template escaping", () => {
   it("uses validated PUBLIC_BASE_URL and strips trailing slashes", () => {
@@ -69,53 +73,75 @@ describe("resolvePublicOrigin and template escaping", () => {
   });
 });
 
-describe("cleanMemberName profanity filter", () => {
-  it("preserves ordinary names without Scunthorpe false positives", () => {
-    const safeNames = [
-      "Sean",
-      "Alex",
-      "Cassandra",
-      "Dickens",
-      "Scunthorpe",
-      "Shiloh",
-      "Titus",
-      "Mitch",
-      "Bass",
-      "Sasha",
-      "Penelope",
-      "Hancock",
-    ];
-    for (const name of safeNames) {
-      assert.equal(containsProfanity(name), false, `False positive on "${name}"`);
-      assert.equal(cleanMemberName(name), name);
+describe("preset food aliases", () => {
+  it("provides at least MAX_MEMBERS_PER_SESSION unique presets and rejects free-text inputs", () => {
+    assert.ok(PRESET_ALIASES.length >= MAX_MEMBERS_PER_SESSION);
+    assert.equal(new Set(PRESET_ALIASES).size, PRESET_ALIASES.length);
+    for (const alias of PRESET_ALIASES) {
+      assert.equal(isPresetAlias(alias), true);
+    }
+    for (const rejected of ["Alice", "Guest", "fuck", "", null, undefined, 42]) {
+      assert.equal(isPresetAlias(rejected), false);
     }
   });
 
-  it("replaces profanity, slurs, leetspeak, spacing, and accented bypasses with Guest", () => {
-    const blocked = [
-      "fuck",
-      "F.U.C.K",
-      "F U C K",
-      "fuuuuck",
-      "fück",
-      "sh1t",
-      "a$$hole",
-      "assss",
-      "b!tch",
-      "Dick",
-      "Cunt",
-      "n1gger",
-    ];
-    for (const name of blocked) {
-      assert.equal(containsProfanity(name), true, `Expected "${name}" to be blocked`);
-      assert.equal(cleanMemberName(name), "Guest");
-    }
+  it("picks unused aliases cleanly and adds numeric suffixes only if all bases are occupied", () => {
+    const used = PRESET_ALIASES.slice(0, PRESET_ALIASES.length - 1);
+    const remaining = PRESET_ALIASES[PRESET_ALIASES.length - 1];
+    assert.equal(
+      pickUnusedAlias(used, { exclude: remaining, random: () => 0 }),
+      `${PRESET_ALIASES[0]} 2`
+    );
+
+    const picked = pickUnusedAlias(PRESET_ALIASES, { random: () => 0 });
+    assert.equal(picked, `${PRESET_ALIASES[0]} 2`);
+    assert.equal(PRESET_ALIASES.includes(picked as (typeof PRESET_ALIASES)[number]), false);
+
+    const nextPicked = pickUnusedAlias([...PRESET_ALIASES, `${PRESET_ALIASES[0]} 2`], {
+      random: () => 0,
+    });
+    assert.equal(nextPicked, `${PRESET_ALIASES[1]} 2`);
   });
 
-  it("strips control chars and caps length at 24 characters", () => {
-    assert.equal(cleanMemberName("  Alice\u0007\n  "), "Alice");
-    assert.equal(cleanMemberName("A".repeat(40)).length, 24);
-    assert.equal(cleanMemberName("   "), "Guest");
+  it("assigns room-unique preset aliases across a full room and preserves aliases on reconnect", () => {
+    const session = {
+      code: "TEST01",
+      hostId: "m-0",
+      members: new Map<string, SessionMember>(),
+    } as Session;
+
+    for (let i = 0; i < MAX_MEMBERS_PER_SESSION; i++) {
+      const id = `m-${i}`;
+      const alias = assignMemberAlias(session);
+      assert.equal(isPresetAlias(alias), true);
+      assert.notEqual(alias, "Guest");
+      session.members.set(id, { id, name: alias } as SessionMember);
+    }
+
+    const assigned = Array.from(session.members.values(), (m) => m.name);
+    assert.equal(new Set(assigned).size, MAX_MEMBERS_PER_SESSION);
+
+    const existing = session.members.get("m-0")!;
+    assert.equal(assignMemberAlias(session, existing), existing.name);
+  });
+
+  it("rerolls a member's alias to a different unused preset without room collisions", () => {
+    const session = {
+      code: "TEST02",
+      hostId: "m-0",
+      members: new Map<string, SessionMember>([
+        ["m-0", { id: "m-0", name: PRESET_ALIASES[0] } as SessionMember],
+        ["m-1", { id: "m-1", name: PRESET_ALIASES[1] } as SessionMember],
+      ]),
+    } as Session;
+
+    const before = session.members.get("m-0")!.name;
+    const after = rerollMemberAlias(session, "m-0", () => 0);
+    assert.ok(after);
+    assert.equal(isPresetAlias(after), true);
+    assert.notEqual(after, before);
+    assert.notEqual(after, PRESET_ALIASES[1]);
+    assert.equal(rerollMemberAlias(session, "missing"), undefined);
   });
 });
 
