@@ -4,6 +4,7 @@ import type { Deck, Dish, Meal, SampleReason, SessionMode } from "../lib/food-da
 import { DECKS, MEALS, shuffleDishes, shuffleRecipes } from "../lib/food-data";
 import {
   clientIpFromIncoming,
+  formatProxyDiagnostic,
   isValidCoords,
   MAX_ACTIVE_SESSIONS,
   sessionCreateLimiter,
@@ -28,7 +29,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   setInterval(cleanupStaleSessions, 300000).unref();
 
-  app.get("/api/health", (_req, res) => {
+  app.get("/api/health", (req, res) => {
+    // Temporary N2 diagnostic (removed in PR B2): log non-PII proxy hop shape.
+    console.log(formatProxyDiagnostic("/api/health", req));
     res.json({
       status: "ok",
       sessions: sessions.size,

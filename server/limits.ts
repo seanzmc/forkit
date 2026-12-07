@@ -1,4 +1,6 @@
+import { createHmac, randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
+import { isIP, isIPv4 } from "node:net";
 
 // Server-wide resource budgets to bound paid upstream Places work and protect
 // the single-process in-memory server against bursty or abusive traffic.
@@ -172,18 +174,203 @@ export function isValidCoords(lat: unknown, lng: unknown): boolean {
   );
 }
 
-// Extracts the client IP consistently across Express requests (trust proxy = 1)
+// Extracts the client IP consistently across Express requests (trust proxy = TRUST_PROXY_HOPS)
 // and raw HTTP upgrade requests for WebSockets.
-export function clientIpFromIncoming(req: IncomingMessage & { ip?: string }): string {
-  if (typeof req.ip === "string" && req.ip) return req.ip;
-  const xff = req.headers["x-forwarded-for"];
-  const raw = Array.isArray(xff) ? xff[xff.length - 1] : xff;
-  if (typeof raw === "string" && raw.trim()) {
-    const parts = raw
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (parts.length > 0) return parts[parts.length - 1];
+export const DEFAULT_TRUST_PROXY_HOPS = 1;
+export const MAX_TRUST_PROXY_HOPS = 10;
+
+/**
+ * Resolves the reverse-proxy hop count from `TRUST_PROXY_HOPS` (0-10),
+ * falling back to `DEFAULT_TRUST_PROXY_HOPS` on invalid values without
+ * logging raw user input.
+ */
+export function resolveTrustProxyHops(
+  env: Record<string, string | undefined> = process.env
+): number {
+  const raw = env.TRUST_PROXY_HOPS?.trim();
+  if (!raw) return DEFAULT_TRUST_PROXY_HOPS;
+  if (!/^\d+$/.test(raw)) {
+    console.warn("Invalid TRUST_PROXY_HOPS; falling back to default");
+    return DEFAULT_TRUST_PROXY_HOPS;
   }
-  return req.socket?.remoteAddress || "unknown";
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > MAX_TRUST_PROXY_HOPS) {
+    console.warn("Out-of-range TRUST_PROXY_HOPS; falling back to default");
+    return DEFAULT_TRUST_PROXY_HOPS;
+  }
+  return parsed;
+}
+
+export const TRUST_PROXY_HOPS = resolveTrustProxyHops();
+
+/** Splits an `X-Forwarded-For` header (single string or header array) left-to-right. */
+export function parseForwardedFor(header: string | string[] | undefined): string[] {
+  if (!header) return [];
+  const items = Array.isArray(header) ? header : [header];
+  const entries: string[] = [];
+  for (const item of items) {
+    if (typeof item !== "string") continue;
+    for (const part of item.split(",")) {
+      const trimmed = part.trim();
+      if (trimmed) entries.push(trimmed);
+    }
+  }
+  return entries;
+}
+
+export function clientIpFromIncoming(
+  req: IncomingMessage & { ip?: string },
+  trustProxyHops?: number
+): string {
+  if (trustProxyHops === undefined && typeof req.ip === "string" && req.ip) {
+    return req.ip;
+  }
+  const hops = trustProxyHops ?? TRUST_PROXY_HOPS;
+  const remote = req.socket?.remoteAddress || "unknown";
+  if (hops <= 0) return remote;
+  const xff = parseForwardedFor(req.headers?.["x-forwarded-for"]);
+  if (xff.length === 0) return remote;
+  return xff[Math.max(0, xff.length - hops)];
+}
+
+// Temporary N2 diagnostic (remove in PR B2): non-PII IP scope and ephemeral bucket helpers.
+export type IpScope =
+  | "public"
+  | "private"
+  | "cgnat"
+  | "loopback"
+  | "link-local"
+  | "reserved"
+  | "invalid";
+
+function classifyIpv4(addr: string): IpScope {
+  const octets = addr.split(".").map((part) => Number.parseInt(part, 10));
+  if (octets.length !== 4 || octets.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
+    return "invalid";
+  }
+  const [a, b, c] = octets;
+  if (a === 127) return "loopback";
+  if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) {
+    return "private";
+  }
+  if (a === 100 && b >= 64 && b <= 127) return "cgnat";
+  if (a === 169 && b === 254) return "link-local";
+  if (
+    a === 0 ||
+    a >= 224 ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+    (a === 203 && b === 0 && c === 113)
+  ) {
+    return "reserved";
+  }
+  return "public";
+}
+
+function expandIpv6(addr: string): number[] | null {
+  let normalized = addr.toLowerCase();
+  const lastColon = normalized.lastIndexOf(":");
+  if (normalized.includes(".")) {
+    if (lastColon === -1) return null;
+    const v4Part = normalized.slice(lastColon + 1);
+    if (!isIPv4(v4Part)) return null;
+    const [o1, o2, o3, o4] = v4Part.split(".").map((part) => Number.parseInt(part, 10));
+    const hi = ((o1 << 8) | o2).toString(16);
+    const lo = ((o3 << 8) | o4).toString(16);
+    normalized = `${normalized.slice(0, lastColon)}:${hi}:${lo}`;
+  }
+
+  const dbl = normalized.split("::");
+  if (dbl.length > 2) return null;
+
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const parts = side.split(":");
+    const out: number[] = [];
+    for (const part of parts) {
+      if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+      out.push(Number.parseInt(part, 16));
+    }
+    return out;
+  };
+
+  if (dbl.length === 1) {
+    const groups = parseSide(dbl[0]);
+    return groups && groups.length === 8 ? groups : null;
+  }
+
+  const left = parseSide(dbl[0]);
+  const right = parseSide(dbl[1]);
+  if (!left || !right || left.length + right.length >= 8) return null;
+  const fill = new Array<number>(8 - left.length - right.length).fill(0);
+  return [...left, ...fill, ...right];
+}
+
+function classifyIpv6Groups(g: number[]): IpScope {
+  if (g.length !== 8) return "invalid";
+  const allZeroExceptLast = g.slice(0, 7).every((w) => w === 0);
+  if (allZeroExceptLast && g[7] === 0) return "reserved";
+  if (allZeroExceptLast && g[7] === 1) return "loopback";
+  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff) {
+    const v4 = `${g[6] >> 8}.${g[6] & 0xff}.${g[7] >> 8}.${g[7] & 0xff}`;
+    return classifyIpv4(v4);
+  }
+  if ((g[0] & 0xfe00) === 0xfc00) return "private";
+  if ((g[0] & 0xffc0) === 0xfe80) return "link-local";
+  if ((g[0] & 0xff00) === 0xff00 || (g[0] === 0x2001 && g[1] === 0x0db8)) return "reserved";
+  return "public";
+}
+
+/** Classifies an IP address into a coarse network scope without returning the address. */
+export function classifyIpScope(ip: string | undefined): IpScope {
+  if (typeof ip !== "string") return "invalid";
+  const trimmed = ip.trim();
+  if (!trimmed) return "invalid";
+  const zoneIdx = trimmed.indexOf("%");
+  const cleaned = zoneIdx === -1 ? trimmed : trimmed.slice(0, zoneIdx);
+  const version = isIP(cleaned);
+  if (version === 4) return classifyIpv4(cleaned);
+  if (version === 6) {
+    const groups = expandIpv6(cleaned);
+    return groups ? classifyIpv6Groups(groups) : "invalid";
+  }
+  return "invalid";
+}
+
+const DIAGNOSTIC_HMAC_KEY = randomBytes(32);
+const DIAGNOSTIC_PROXY_HEADERS = [
+  "x-forwarded-for",
+  "x-real-ip",
+  "forwarded",
+  "cf-connecting-ip",
+  "true-client-ip",
+  "x-railway-edge",
+] as const;
+
+/** Produces a per-boot ephemeral 8-hex-char HMAC bucket tag (never logs raw IPs). */
+export function diagnosticIpTag(ip: string, key: Buffer = DIAGNOSTIC_HMAC_KEY): string {
+  return createHmac("sha256", key).update(ip).digest("hex").slice(0, 8);
+}
+
+/** Formats a non-PII diagnostic line comparing Express `req.ip` and raw WS extraction. */
+export function formatProxyDiagnostic(
+  route: "/api/health" | "/ws",
+  req: IncomingMessage & { ip?: string },
+  trustProxyHops = TRUST_PROXY_HOPS,
+  key: Buffer = DIAGNOSTIC_HMAC_KEY
+): string {
+  const xff = parseForwardedFor(req.headers?.["x-forwarded-for"]);
+  const xffScopes = xff.length === 0 ? "none" : xff.slice(-5).map(classifyIpScope).join(",");
+  const remoteScope = classifyIpScope(req.socket?.remoteAddress);
+  const wsIp = clientIpFromIncoming(req, trustProxyHops);
+  const wsScope = classifyIpScope(wsIp);
+  const wsBucket = diagnosticIpTag(wsIp, key);
+  const hasExpressIp = typeof req.ip === "string" && req.ip.length > 0;
+  const expressScope = hasExpressIp ? classifyIpScope(req.ip) : "n/a";
+  const expressBucket = hasExpressIp ? diagnosticIpTag(req.ip!, key) : "n/a";
+  const match = hasExpressIp ? String(req.ip === wsIp) : "n/a";
+  const headersPresent =
+    DIAGNOSTIC_PROXY_HEADERS.filter((name) => Boolean(req.headers?.[name])).join(",") || "none";
+
+  return `[proxy-diag] route=${route} hops=${trustProxyHops} xffCount=${xff.length} xffScopes=${xffScopes} remoteScope=${remoteScope} expressScope=${expressScope} wsScope=${wsScope} expressBucket=${expressBucket} wsBucket=${wsBucket} match=${match} headers=${headersPresent}`;
 }

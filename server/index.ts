@@ -3,15 +3,16 @@ import type { Request, Response, NextFunction } from "express";
 import { DISHES, RECIPES } from "../lib/food-data";
 import { ingredientText, RECIPE_DETAILS } from "../lib/recipes";
 import { describeRequestError } from "./error-log";
+import { TRUST_PROXY_HOPS } from "./limits";
 import { escapeHtml, escapeJsString, resolvePublicOrigin, type PublicOrigin } from "./origin";
 import { registerRoutes } from "./routes";
 import * as fs from "fs";
 import * as path from "path";
 
 const app = express();
-// Railway sits behind one reverse proxy hop; trust that hop so req.ip
-// reflects the client IP for rate limiting without trusting arbitrary chains.
-app.set("trust proxy", 1);
+// Railway sits behind TRUST_PROXY_HOPS reverse proxy hop(s) (default 1); keep
+// Express req.ip aligned with WebSocket clientIpFromIncoming() for rate limits.
+app.set("trust proxy", TRUST_PROXY_HOPS);
 const log = console.log;
 
 // Bump this when the privacy policy text changes.
@@ -398,7 +399,7 @@ function setupErrorHandler(app: express.Application) {
       reusePort: process.platform === "linux",
     },
     () => {
-      log(`express server serving on port ${port}`);
+      log(`express server serving on port ${port} (trust proxy hops: ${TRUST_PROXY_HOPS})`);
     },
   );
 })();
