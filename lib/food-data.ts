@@ -583,7 +583,7 @@ export const RECIPES: Dish[] = [
     restaurant: "Home Kitchen",
     cuisine: "Japanese",
     description: "Glazed salmon, sushi rice, edamame, avocado, cucumber, sesame seeds",
-    image: "https://images.unsplash.com/photo-1467003909585-2f8a72700288?w=800&q=80",
+    image: "https://images.unsplash.com/photo-1633862472152-e3873eb1b3ff?w=800&q=80",
     price: "$12",
     cookTime: "25 min",
     servings: "2",

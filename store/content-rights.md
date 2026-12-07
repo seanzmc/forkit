@@ -13,7 +13,7 @@ Rights and source pages checked November 18, 2026 for version 1.0.
 
 ## Unsplash photographs
 
-The 33 retained photographs and one replacement below each had an individual page offering the free Unsplash License. ForkIt displays the photographs as food illustrations. The two retired CDN images were removed because an original license page could not be verified. [Unsplash License](https://unsplash.com/license)
+The 33 retained photographs and two replacements below each had an individual page offering the free Unsplash License. ForkIt displays the photographs as food illustrations. The two retired CDN images were removed because an original license page could not be verified. [Unsplash License](https://unsplash.com/license)
 
 | ForkIt card | CDN asset | Original license record |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ The 33 retained photographs and one replacement below each had an individual pag
 | Lobster Bisque | `photo-1547592180-85f173990554` | [Original photo](https://unsplash.com/photos/vegetable-salad-KPDbRyFOTnE) |
 | Mushroom Ramen, Homemade Ramen | `photo-1569718212165-3a8278d5f624` | [Original photo](https://unsplash.com/photos/round-white-bowl-with-ramen-and-egg-rAyCBQTH7ws) |
 | Mushroom Risotto | `photo-1476124369491-e7addf5db371` | [Original photo](https://unsplash.com/photos/risotto-on-white-ceramic-plate-qIPRTMulc-g) |
-| One-Pan Lemon Herb Salmon, Teriyaki Salmon Bowl | `photo-1467003909585-2f8a72700288` | [Original photo](https://unsplash.com/photos/salmon-fillet-with-salsa-and-red-wine-awj7sRviVXo) |
+| One-Pan Lemon Herb Salmon | `photo-1467003909585-2f8a72700288` | [Original photo](https://unsplash.com/photos/salmon-fillet-with-salsa-and-red-wine-awj7sRviVXo) |
 | Pepperoni Deep Dish | `photo-1513104890138-7c749659a591` | [Original photo](https://unsplash.com/photos/cheese-pizza-with-tomatoes-and-rosemary-MQUqbmszGGM) |
 | Pho Bo | `photo-1582878826629-29b7ad1cdc43` | [Original photo](https://unsplash.com/photos/white-noodle-soup-with-green-leaf-vegetable-in-white-ceramic-bowl-08aic3qPcag) |
 | Prawn Laksa | `photo-1617093727343-374698b1b08d` | [Original photo](https://unsplash.com/photos/pasta-dish-on-black-ceramic-plate-YpfRCe5lda0) |
@@ -48,6 +48,7 @@ The 33 retained photographs and one replacement below each had an individual pag
 | Shrimp Scampi Linguine | `photo-1563379926898-05f4575a45d8` | [Original photo](https://unsplash.com/photos/cooked-noodles-with-shrimps-r01ZopTiEV8) |
 | Spicy Pad Thai | `photo-1559314809-0d155014e29e` | [Original photo](https://unsplash.com/photos/cooked-shrimp-food-byTYXNHeVoU) |
 | Steak Frites | `photo-1544025162-d76694265947` | [Original photo](https://unsplash.com/photos/roasted-ribs-with-sliced-tomatoes-and-potatoes-UeYkqQh4PoI) |
+| Teriyaki Salmon Bowl | `photo-1633862472152-e3873eb1b3ff` | [Original photo](https://unsplash.com/photos/a-close-up-of-a-bowl-of-food-on-a-table-liRzVVBbxnM), checked December 7, 2026; replaced the photo it shared with One-Pan Lemon Herb Salmon |
 | Thai Green Curry | `photo-1455619452474-d2be8b1e70cd` | [Original photo](https://unsplash.com/photos/flat-lay-photography-of-vegetable-soup-on-white-ceramic-cup-XoByiBymX20) |
 | Truffle Margherita, Homemade Margherita Pizza | `photo-1574071318508-1cdbab80d002` | [Original photo](https://unsplash.com/photos/round-cooked-pizza-x00CzBt4Dfk) |
 | Wagyu Burger, Smash Burgers | `photo-1568901346375-23c9450c58cd` | [Original photo](https://unsplash.com/photos/burger-with-lettuce-and-tomatoes-sc5sTPMrVfk) |
