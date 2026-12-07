@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -355,5 +356,72 @@ describe("EAS submission retry guard", () => {
     assert.match(submitYml, /--verify-build/);
     assert.match(submitYml, /needs:\s*\[check_submission\]/);
     assert.match(submitYml, /after:\s*\[check_submission, submit\]/);
+  });
+});
+
+describe("staging backend and preview config isolation", () => {
+  const require = createRequire(import.meta.url);
+  const repoRoot = path.resolve(import.meta.dirname, "..");
+
+  it("isolates development and preview EXPO_PUBLIC_DOMAIN in eas.json", () => {
+    const easJson = JSON.parse(fs.readFileSync(path.join(repoRoot, "eas.json"), "utf8"));
+    assert.equal(easJson.build?.development?.env?.EXPO_PUBLIC_DOMAIN, undefined);
+    assert.equal(
+      easJson.build?.preview?.env?.EXPO_PUBLIC_DOMAIN,
+      "forkit-server-staging.up.railway.app"
+    );
+    assert.equal(
+      easJson.build?.production?.env?.EXPO_PUBLIC_DOMAIN,
+      "forkit-server-production.up.railway.app"
+    );
+  });
+
+  it("adds staging universal/app links in app.config.js only for preview builds", () => {
+    const appJson = JSON.parse(fs.readFileSync(path.join(repoRoot, "app.json"), "utf8"));
+    const resolveConfig = require(path.join(repoRoot, "app.config.js"));
+    const previousProfile = process.env.EAS_BUILD_PROFILE;
+
+    try {
+      delete process.env.EAS_BUILD_PROFILE;
+      const defaultResolved = resolveConfig({ config: appJson.expo });
+      assert.deepEqual(
+        defaultResolved.ios?.associatedDomains,
+        appJson.expo.ios.associatedDomains
+      );
+      assert.deepEqual(defaultResolved.android?.intentFilters, appJson.expo.android.intentFilters);
+
+      process.env.EAS_BUILD_PROFILE = "production";
+      const prodResolved = resolveConfig({ config: appJson.expo });
+      assert.deepEqual(prodResolved.ios?.associatedDomains, appJson.expo.ios.associatedDomains);
+      assert.deepEqual(prodResolved.android?.intentFilters, appJson.expo.android.intentFilters);
+
+      process.env.EAS_BUILD_PROFILE = "preview";
+      const previewResolved = resolveConfig({ config: appJson.expo });
+      assert.ok(
+        previewResolved.ios?.associatedDomains?.includes(
+          "applinks:forkit-server-staging.up.railway.app"
+        )
+      );
+      assert.ok(
+        previewResolved.ios?.associatedDomains?.includes(
+          "applinks:forkit-server-production.up.railway.app"
+        )
+      );
+      const hasStagingIntent = (previewResolved.android?.intentFilters || []).some(
+        (filter) =>
+          filter?.autoVerify &&
+          Array.isArray(filter.data) &&
+          filter.data.some(
+            (d) =>
+              d?.scheme === "https" &&
+              d?.host === "forkit-server-staging.up.railway.app" &&
+              d?.pathPrefix === "/join/"
+          )
+      );
+      assert.equal(hasStagingIntent, true);
+    } finally {
+      if (previousProfile === undefined) delete process.env.EAS_BUILD_PROFILE;
+      else process.env.EAS_BUILD_PROFILE = previousProfile;
+    }
   });
 });

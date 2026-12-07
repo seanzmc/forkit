@@ -8,9 +8,6 @@
       "developmentClient": true,
       "distribution": "internal",
       "environment": "development",
-      "env": {
-        "EXPO_PUBLIC_DOMAIN": "forkit-server-production.up.railway.app"
-      },
       "ios": {
         "simulator": false
       },
@@ -27,7 +24,7 @@
       "autoIncrement": true,
       "environment": "preview",
       "env": {
-        "EXPO_PUBLIC_DOMAIN": "forkit-server-production.up.railway.app"
+        "EXPO_PUBLIC_DOMAIN": "forkit-server-staging.up.railway.app"
       },
       "ios": {
         "simulator": false

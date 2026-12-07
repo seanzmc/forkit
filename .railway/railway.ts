@@ -26,21 +26,32 @@ const SERVER_WATCH_PATTERNS = [
 ];
 
 export default defineRailway(() => {
-  const forkitServer = service("forkit-server", {
+  const baseServiceConfig = {
     // "Wait for CI" (checkSuites) must stay off: on, Railway waits for
     // verify-deploy while verify-deploy waits for Railway, and every deploy is skipped.
     source: github("seanzmc/forkit", { branch: "main", checkSuites: false }),
     build: {
-      builder: "NIXPACKS",
+      builder: "NIXPACKS" as const,
       buildCommand: "npm run server:build",
       watchPatterns: SERVER_WATCH_PATTERNS,
     },
     start: "npm run server:prod",
     healthcheck: "/api/health",
     healthcheckTimeout: 30,
-    // Session state is an in-memory Map; a second replica would split sessions.
+    // Session state is an in-memory Map per service; a second replica would split sessions.
     replicas: 1,
-    deploy: { restartPolicyType: "ON_FAILURE", restartPolicyMaxRetries: 10 },
+    deploy: { restartPolicyType: "ON_FAILURE" as const, restartPolicyMaxRetries: 10 },
+  };
+
+  const forkitServer = service("forkit-server", baseServiceConfig);
+
+  const forkitServerStaging = service("forkit-server-staging", {
+    ...baseServiceConfig,
+    networking: {
+      serviceDomains: {
+        "forkit-server-staging.up.railway.app": {},
+      },
+    },
   });
 
   return project("forkit", {
@@ -48,6 +59,6 @@ export default defineRailway(() => {
     // or writes them. The repo is public, so they must never land here.
     // (The CLI reads this key; railway 3.16's types don't declare it yet.)
     variables: { managed: false },
-    resources: [forkitServer],
+    resources: [forkitServer, forkitServerStaging],
   });
 });

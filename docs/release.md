@@ -36,7 +36,7 @@ Store listing text (App Store and Play descriptions, keywords, review notes, pri
 
 ## Server on Railway
 
-The server runs on Railway (project `forkit`, service `forkit-server`) at `https://forkit-server-production.up.railway.app`. Pushing to `main` auto-deploys.
+The server runs on Railway in project `forkit`: production service `forkit-server` at `https://forkit-server-production.up.railway.app` and staging service `forkit-server-staging` at `https://forkit-server-staging.up.railway.app` (for `preview` builds). Both deploy from `main` on push.
 
 Its settings (builder, build and start commands, healthcheck, restart policy, replicas, deploy trigger with "Wait for CI" off, variables left to the dashboard) live in [.railway/railway.ts](../.railway/railway.ts), Railway's Infrastructure as Code; it imports the `railway` dev dependency. Railway never reads that file on deploy: after changing it, run `railway config plan`, check that only the settings you meant to change appear, then `railway config apply`. Settings changed in the dashboard drift from the file, and the next plan shows them. Don't add a `railway.json` or `railway.toml` back: Config as Code is deprecated and would override these settings on every deploy. `railway config plan` always lists the restart policy as changing from `null` to `ON_FAILURE`/10; Railway stores no value when it equals the default, so this is cosmetic.
 
