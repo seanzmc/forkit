@@ -19,13 +19,15 @@
 // computed the way EAS would compute it for that commit.
 
 const path = require("path");
+const { validateNativeVersionChange } = require("./version.cjs");
 
 async function inspect(dir) {
   const root = path.resolve(dir);
   const { createFingerprintAsync } = require(
     path.join(root, "node_modules/@expo/fingerprint"),
   );
-  const { expo } = require(path.join(root, "app.json"));
+  const appJson = require(path.join(root, "app.json"));
+  const { expo } = appJson;
   const hashes = {};
   for (const platform of ["ios", "android"]) {
     const fp = await createFingerprintAsync(root, {
@@ -34,7 +36,7 @@ async function inspect(dir) {
     });
     hashes[platform] = fp.hash;
   }
-  return { hashes, iosVersion: expo.ios?.version ?? expo.version };
+  return { hashes, appJson, iosVersion: expo.ios?.version ?? expo.version };
 }
 
 async function main() {
@@ -51,28 +53,18 @@ async function main() {
     console.log(`${p} fingerprint: ${base.hashes[p]} -> ${head.hashes[p]}`);
   }
 
-  if (base.hashes.ios === head.hashes.ios) {
-    console.log("No iOS native change: no new iOS build to be rejected.");
+  const result = validateNativeVersionChange({
+    baseHashes: base.hashes,
+    headHashes: head.hashes,
+    baseAppJson: base.appJson,
+    headAppJson: head.appJson,
+    sameVersionBuild: process.env.SAME_VERSION_BUILD === "1",
+  });
+  if (result.ok) {
+    console.log(result.message);
     return;
   }
-  if (base.iosVersion !== head.iosVersion) {
-    console.log("iOS native change with an iOS version bump: OK.");
-    return;
-  }
-  if (process.env.SAME_VERSION_BUILD === "1") {
-    console.log(
-      'iOS native change without an iOS version bump, allowed by the "same-version-build" label.',
-    );
-    return;
-  }
-  console.error(
-    [
-      `iOS native change without an iOS version bump (still ${head.iosVersion}).`,
-      "Merging builds a new iOS binary, and App Store Connect rejects new builds of an approved version.",
-      'Bump "version" and "ios.version" in app.json, or, if this version is not approved yet,',
-      'add the PR label "same-version-build".',
-    ].join("\n"),
-  );
+  console.error(result.message);
   process.exit(1);
 }
 

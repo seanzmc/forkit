@@ -18,11 +18,17 @@
    npx expo customize tsconfig.json   # once per fresh checkout; generates expo-env.d.ts
    npm run typecheck
    npm run lint
+   npx tsx --test scripts/test-matching.ts
+   npx tsx --test scripts/test-server-guardrails.ts
+   node --test scripts/test-sync-status.mjs
+   node --test scripts/test-release-tools.mjs
    node --test scripts/android-testers/tests/workflow.cjs
    ```
 4. Push and open a PR against `main`. Fill in the PR template.
-5. CI (`.github/workflows/ci.yml`) must pass. It runs typecheck, lint, the tester-onboarding tests,
-   an Expo config check, a server build, a boot/health/create-session smoke test with the
+5. CI (`.github/workflows/ci.yml`) must pass. It runs typecheck, lint, the matching,
+   security-guardrail, sync-status, release-tools, and tester-onboarding tests,
+   an Expo config check (plus iOS/Android `expo export` when mobile inputs change),
+   a server build, a boot/health/create-session smoke test with the
    swipe-progress and match-push scripts, and, on PRs, the native-version check.
 6. Squash-merge once CI is green. Merging to `main` deploys the server on Railway.
    Mobile builds do not run automatically on merge: push a `v*` tag to trigger

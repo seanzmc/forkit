@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-// Starts a store release: node scripts/release-prep.mjs 1.0.6
+// Starts a store release: node scripts/release-prep.mjs 1.0.8
 //
 // Does the mechanical part and lists what a person (or agent) still has to
 // write, all in the working tree for one PR:
-// 1. Sets "version" and "ios.version" in app.json. Merging that PR and pushing
+// 1. Validates app.json, store/app-store.md, and CHANGELOG.md before writing.
+// 2. Archives the outgoing version's What's New notes into CHANGELOG.md.
+// 3. Sets "version" and "ios.version" in app.json. Merging that PR and pushing
 //    the v<next> tag builds both apps and sends them to TestFlight and the Play
 //    closed track (fingerprint.config.js puts the version in the native fingerprint).
-// 2. Renames "## Version <old>" in store/app-store.md, which store.config.js
+// 4. Renames "## Version <old>" in store/app-store.md, which store.config.js
 //    reads for `npx eas-cli@latest metadata:push --non-interactive`.
-// 3. Prints the commits merged since the last version bump, to write the
+// 5. Prints the commits merged since the last version bump, to write the
 //    release text from.
 //
 // See "Cutting a release" in docs/release.md.
@@ -17,60 +19,146 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import version from "./version.cjs";
+
+const { parseSemver, isGreaterSemver } = version;
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const appJsonPath = path.join(root, "app.json");
 const storePath = path.join(root, "store/app-store.md");
+const changelogPath = path.join(root, "CHANGELOG.md");
 
-function fail(message) {
-  console.error(message);
-  process.exit(1);
+function extractWhatsNew(storeText, versionStr) {
+  const lines = storeText.split("\n");
+  const heading = `## Version ${versionStr}`;
+  const startIdx = lines.indexOf(heading);
+  if (startIdx < 0) {
+    throw new Error(`store/app-store.md has no "${heading}" section.`);
+  }
+  let endIdx = lines.length;
+  for (let i = startIdx + 1; i < lines.length; i++) {
+    if (/^## /.test(lines[i])) {
+      endIdx = i;
+      break;
+    }
+  }
+  const sectionLines = lines.slice(startIdx + 1, endIdx);
+  const labelIdx = sectionLines.findIndex((l) => l.startsWith("**What's New**"));
+  if (labelIdx < 0) {
+    throw new Error(`store/app-store.md "${heading}" section has no "**What's New**" field.`);
+  }
+  const fenceStart = sectionLines.indexOf("```", labelIdx + 1);
+  const fenceEnd = fenceStart >= 0 ? sectionLines.indexOf("```", fenceStart + 1) : -1;
+  if (fenceStart < 0 || fenceEnd < 0) {
+    throw new Error(`store/app-store.md "${heading}" "**What's New**" has no fenced block.`);
+  }
+  const body = sectionLines.slice(fenceStart + 1, fenceEnd).join("\n").trim();
+  if (!body) {
+    throw new Error(`store/app-store.md "${heading}" "**What's New**" block is empty.`);
+  }
+  return body;
 }
 
-function parse(v) {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v ?? "");
-  return m ? m.slice(1).map(Number) : null;
+function appendChangelogEntry(changelogText, versionStr, whatsNew, date) {
+  const base = changelogText && changelogText.trim()
+    ? changelogText
+    : "# Changelog\n\nStore release notes are archived here by `scripts/release-prep.mjs` before `store/app-store.md` is updated for the next version.\n";
+  const escaped = versionStr.replaceAll(".", "\\.");
+  const alreadyArchived = new RegExp(`^## ${escaped}(?:\\s|$)`, "m").test(base);
+  if (alreadyArchived) {
+    return { nextChangelogText: base, changelogUpdated: false };
+  }
+  const heading = date ? `## ${versionStr} — ${date}` : `## ${versionStr}`;
+  const entry = `${heading}\n\n${whatsNew}\n\n`;
+  const firstReleaseIdx = base.search(/^## /m);
+  if (firstReleaseIdx >= 0) {
+    const before = base.slice(0, firstReleaseIdx).replace(/\n*$/, "\n\n");
+    const after = base.slice(firstReleaseIdx);
+    return { nextChangelogText: `${before}${entry}${after}`, changelogUpdated: true };
+  }
+  const trimmed = base.replace(/\n*$/, "\n\n");
+  return { nextChangelogText: `${trimmed}${entry}`.replace(/\n\n$/, "\n"), changelogUpdated: true };
 }
 
-function greater(a, b) {
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
-  return false;
+export function prepareReleaseEdits({ next, appJsonText, storeText, changelogText = "", date }) {
+  if (!parseSemver(next)) {
+    throw new Error("Usage: node scripts/release-prep.mjs <major.minor.patch>, e.g. 1.0.8");
+  }
+  const { expo } = JSON.parse(appJsonText);
+  const current = expo?.ios?.version ?? expo?.version;
+  if (!parseSemver(expo?.version) || !parseSemver(expo?.ios?.version)) {
+    throw new Error(`app.json has invalid version fields (version="${expo?.version ?? ""}", ios.version="${expo?.ios?.version ?? ""}").`);
+  }
+  if (expo.version !== expo.ios.version) {
+    throw new Error(`app.json has version ${expo.version} but ios.version ${expo.ios.version}; make them equal first.`);
+  }
+  if (!isGreaterSemver(next, current)) {
+    throw new Error(`${next} is not higher than the current ${current}.`);
+  }
+
+  // Text replace keeps app.json's formatting; exactly the two version keys match.
+  const versionKey = `"version": "${current}"`;
+  const count = appJsonText.split(versionKey).length - 1;
+  if (count !== 2) {
+    throw new Error(`Expected 2 × ${versionKey} in app.json (version, ios.version), found ${count}.`);
+  }
+
+  const whatsNew = extractWhatsNew(storeText, current);
+  const { nextChangelogText, changelogUpdated } = appendChangelogEntry(
+    changelogText,
+    current,
+    whatsNew,
+    date,
+  );
+  const nextAppJsonText = appJsonText.replaceAll(versionKey, `"version": "${next}"`);
+  const nextStoreText = storeText.replace(`## Version ${current}\n`, `## Version ${next}\n`);
+
+  return {
+    current,
+    next,
+    nextAppJsonText,
+    nextStoreText,
+    nextChangelogText,
+    changelogUpdated,
+  };
 }
 
-const next = process.argv[2];
-if (!parse(next)) fail("Usage: node scripts/release-prep.mjs <major.minor.patch>, e.g. 1.0.6");
+function main() {
+  const next = process.argv[2];
+  const appJsonText = fs.readFileSync(appJsonPath, "utf8");
+  const storeText = fs.readFileSync(storePath, "utf8");
+  const changelogText = fs.existsSync(changelogPath) ? fs.readFileSync(changelogPath, "utf8") : "";
+  const date = new Date().toISOString().slice(0, 10);
 
-const appJsonText = fs.readFileSync(appJsonPath, "utf8");
-const { expo } = JSON.parse(appJsonText);
-const current = expo.ios?.version ?? expo.version;
-if (expo.version !== current) {
-  fail(`app.json has version ${expo.version} but ios.version ${current}; make them equal first.`);
-}
-if (!greater(parse(next), parse(current))) fail(`${next} is not higher than the current ${current}.`);
+  let edits;
+  try {
+    edits = prepareReleaseEdits({ next, appJsonText, storeText, changelogText, date });
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
 
-// Text replace keeps app.json's formatting; exactly the two version keys match.
-const versionKey = `"version": "${current}"`;
-const count = appJsonText.split(versionKey).length - 1;
-if (count !== 2) fail(`Expected 2 × ${versionKey} in app.json (version, ios.version), found ${count}.`);
-fs.writeFileSync(appJsonPath, appJsonText.replaceAll(versionKey, `"version": "${next}"`));
+  fs.writeFileSync(appJsonPath, edits.nextAppJsonText);
+  fs.writeFileSync(storePath, edits.nextStoreText);
+  if (edits.changelogUpdated) {
+    fs.writeFileSync(changelogPath, edits.nextChangelogText);
+  }
 
-const store = fs.readFileSync(storePath, "utf8");
-const heading = `## Version ${current}`;
-if (!store.includes(`${heading}\n`)) fail(`store/app-store.md has no "${heading}" section.`);
-fs.writeFileSync(storePath, store.replace(`${heading}\n`, `## Version ${next}\n`));
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+  const lastBump = git("log", "-1", "--format=%H", `-G"version": "${edits.current}"`, "--", "app.json");
+  const commits = lastBump
+    ? git("log", "--format=%h %ad %s", "--date=short", `${lastBump}..HEAD`)
+        .split("\n")
+        .filter((l) => l && !l.includes("[skip eas]"))
+    : [];
 
-const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
-const lastBump = git("log", "-1", "--format=%H", `-G"version": "${current}"`, "--", "app.json");
-const commits = lastBump
-  ? git("log", "--format=%h %ad %s", "--date=short", `${lastBump}..HEAD`)
-      .split("\n")
-      .filter((l) => l && !l.includes("[skip eas]"))
-  : [];
-
-console.log(`app.json and store/app-store.md now say ${next} (was ${current}).\n`);
-console.log(`Changes since ${current} (${lastBump ? lastBump.slice(0, 7) : "unknown"}), app commits only:`);
-console.log(commits.length ? commits.map((c) => `  ${c}`).join("\n") : "  (none found)");
-console.log(`
+  console.log(`app.json and store/app-store.md now say ${next} (was ${edits.current}).`);
+  if (edits.changelogUpdated) {
+    console.log(`Archived ${edits.current} What's New into CHANGELOG.md.`);
+  }
+  console.log(`\nChanges since ${edits.current} (${lastBump ? lastBump.slice(0, 7) : "unknown"}), app commits only:`);
+  console.log(commits.length ? commits.map((c) => `  ${c}`).join("\n") : "  (none found)");
+  console.log(`
 Still to write in this PR (describe what users see, in on-screen words):
   store/app-store.md   Version ${next}: What's New; Promotional text and Keywords if they should change
   store/app-store.md   TestFlight: Beta App Description, What to Test
@@ -81,3 +169,11 @@ After merging to main, tag and push to trigger the EAS builds:
   git tag v${next} && git push origin v${next}
 Once the ${next} build processes: npx eas-cli@latest metadata:push --non-interactive (needs STORE_COPYRIGHT), add the build to
 Friends in TestFlight, and submit for App Review. Full list: docs/release.md "Cutting a release".`);
+}
+
+const isDirectRun =
+  Boolean(process.argv[1]) &&
+  fs.realpathSync(path.resolve(process.argv[1])) === fs.realpathSync(fileURLToPath(import.meta.url));
+if (isDirectRun) {
+  main();
+}

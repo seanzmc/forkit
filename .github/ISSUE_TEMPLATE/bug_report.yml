@@ -1,0 +1,67 @@
+name: Bug report
+description: Report a problem in the ForkIt mobile app, web app, or server
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! **Please do not post security or privacy vulnerabilities, API keys, or active room codes in public issues** — use the private reporting route in `SECURITY.md` instead.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - iOS
+        - Android
+        - Web
+        - Server / Invite link
+    validations:
+      required: true
+  - type: input
+    id: os_version
+    attributes:
+      label: OS and device
+      description: Example: iOS 26.1 on iPhone 16 Pro, Android 15 on Pixel 9
+      placeholder: iOS 26.1 / iPhone 16
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: App and build version
+      description: Open Friends in the app and scroll to the bottom for the version label (e.g. 1.0.7 (23)).
+      placeholder: 1.0.7 (23)
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Cook In
+        - Dine Out / Location
+        - Friends / Join / Room code
+        - Match screen / Actions
+        - Push notifications
+        - Launch / Splash
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe what you saw and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we trigger the issue?
+      placeholder: |
+        1. Open ForkIt and tap Dine Out
+        2. ...
+    validations:
+      required: true
