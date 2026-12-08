@@ -18,13 +18,7 @@
    npx expo customize tsconfig.json   # once per fresh checkout; generates expo-env.d.ts
    npm run typecheck
    npm run lint
-   npx tsx --test scripts/test-matching.ts
-   npx tsx --test scripts/test-swipe-reducer.ts
-   npx tsx --test scripts/test-client-hardening.ts
-   npx tsx --test scripts/test-server-guardrails.ts
-   node --test scripts/test-sync-status.mjs
-   node --test scripts/test-release-tools.mjs
-   node --test scripts/android-testers/tests/workflow.cjs
+   npm run test:unit
    ```
 4. Push and open a PR against `main`. Fill in the PR template.
 5. CI (`.github/workflows/ci.yml`) must pass. It runs typecheck, lint, the matching,

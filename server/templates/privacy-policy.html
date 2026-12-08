@@ -102,9 +102,12 @@
           <strong>A room-specific random member ID.</strong> Created fresh for
           each room you join, paired with a private reconnect token kept only
           between your device and our server so another person cannot take over
-          your place in the room. Your device remembers only the latest room's
-          credential so if you leave the app and come back you rejoin as the
-          same person; it is never reused across rooms or saved on our server.
+          your place in the room. Your device keeps only the latest room's
+          credential in protected device-only storage (iOS Keychain / Android
+          Keystore, excluded from cloud backups and device transfers, migrating
+          and clearing any legacy plain-storage entry) so if you leave the app
+          and come back you rejoin as the same person; it is never reused
+          across rooms or saved on our server.
         </li>
         <li>
           <strong>Your swipes.</strong> Which dishes you liked or passed on
@@ -135,7 +138,10 @@
         held in the server's memory only, for the length of the session.
         Choosing Leave group removes you and your notification token from the
         room right away, so you will not receive a match notification if the
-        rest of the group decides later. Leaving or backgrounding the app
+        rest of the group decides later. If your device is offline when you tap
+        Leave group, the app saves that leave request in protected device-only
+        storage for up to 65 minutes and retries it automatically once you are
+        back online. Leaving or backgrounding the app
         without choosing Leave group keeps you in the room as away for 15
         minutes and keeps your token for that session so you still hear about a
         match. The room itself is deleted when the last person is gone, when the
@@ -157,6 +163,8 @@
         Your device remembers your preferred search radius and card style.
         On iPhone and Android, it also keeps your votes from your last room so
         you can pick up where you left off. Voting in another room replaces that record.
+        Android backups and device transfers exclude app credentials and local
+        swipe records, and iPhone Keychain credentials stay bound to this device.
         Deleting the app removes these local records.
       </p>
 

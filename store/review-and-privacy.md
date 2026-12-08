@@ -12,11 +12,11 @@ Facts the answers below rest on. Verify them again before submitting.
 | Data | Where it goes | How long |
 | --- | --- | --- |
 | Room alias (server-assigned random food alias from 32 presets, unique per room, rerollable in Friends; server ignores typed names from older clients) | Server memory; shown to others in the room | Until you leave the group or the session ends (every member has left or been away 15 min, server restart, or 1 h idle) |
-| Random member ID & private reconnect token (app-generated per room, never reused across rooms) | AsyncStorage on the device (latest room only); server memory while in a room (reconnect token is never broadcast) | Replaced on the next room or cleared on Leave group / app deletion; on the server session only |
+| Random member ID & private reconnect token (app-generated per room, never reused across rooms) | Protected device-only storage (`expo-secure-store`: iOS Keychain `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` / Android Keystore, legacy AsyncStorage migrated and cleared); Android `allowBackup: false` + 12+ backup/transfer exclusion; server memory while in a room (token never broadcast) | Replaced on the next room or cleared on Leave group / app deletion (offline Leave group queues `{ code, memberId, reconnectToken }` in `expo-secure-store` for up to 65 min and retries on launch/foreground/reconnect); on the server session only |
 | Location (lat/lng, `Accuracy.Balanced`), dine-out only, from whoever creates the room | Server, then Google Places, at creation and on each new round. Never sent to Gemini (which is off by default and would receive only restaurants' names, addresses and coordinates) | Server memory while the room is open (`session.search`, for the next round's search); never logged or written to disk |
 | Local weekday and time of day, dine-out only | Server, to check opening hours | Same as location |
-| Swipes | Personal Cook In votes stay on the device until an invite. Dine Out and shared Cook In votes go to server memory. Native also keeps the last room’s votes on the device for reconnects. | On the server for the session. The local record is replaced by the next room or removed when the app is deleted. |
-| Push token, if allowed | Server memory, then Expo push → APNs / FCM | Session only: deleted immediately if you choose Leave group; kept after a disconnect (away) until the session ends or is swept |
+| Swipes | Personal Cook In votes stay on the device until an invite. Dine Out and shared Cook In votes go to server memory. Native also keeps the last room’s votes on the device for reconnects (excluded from Android backup and device transfer). | On the server for the session. The local record is replaced by the next room or removed when the app is deleted. |
+| Push token, if allowed | Server memory, then Expo push → APNs / FCM | Session only: deleted immediately if you choose Leave group (or retried for up to 65 min via `POST /api/sessions/:code/leave` if offline when leaving); kept after a disconnect (away) until the session ends or is swept |
 | Client IP address (rate limits only: room creation, failed room lookups, Places searches, open WebSocket connections; `server/limits.ts`) | Server memory, never logged or written to disk; not used for location | While connected, and up to 11 min after the last room, search, or failed-lookup request (10-min window + 1-min sweep, `IP_RETENTION_MAX_MS`); gone on restart. No new store row assumed: re-check Play's Device or other IDs / security purpose wording when next editing Data safety |
 | Stock food photos (Cook In & sample Dine Out cards) | Device loads image URLs directly from Unsplash's CDN (`images.unsplash.com`), which receives the request and device IP | Governed by Unsplash's privacy policy; never logged by our server |
 | Search radius, card style (By place / By dish), walkthrough seen (legacy `userName` cleared on launch) | AsyncStorage on the device | Until the app is deleted |
@@ -56,13 +56,15 @@ prompt is needed.
 | Apple data type | Collected | Linked to you | Tracking | Purpose |
 | --- | --- | --- | --- | --- |
 | Location → Precise Location | Yes | Yes | No | App Functionality |
-| Contact Info → Name | Yes | Yes | No | App Functionality |
-| User Content → Other User Content (swipes) | Yes | Yes | No | App Functionality |
+| Contact Info → Name | Yes *(transitional)* | Yes | No | App Functionality |
+| User Content → Product Interaction (swipes) | Yes | Yes | No | App Functionality |
+| Identifiers → User ID (room-scoped random member ID) | Yes | Yes | No | App Functionality |
 | Identifiers → Device ID (push token, `expo-updates` install ID) | Yes | Yes | No | App Functionality, Analytics |
 | Diagnostics → Crash Data (`expo-updates` failed-launch errors) | Yes | No | No | App Functionality |
 
 Notes on the choices:
 
+- **Live `1.0.5` label baseline vs. `1.0.7`/`1.0.8` reconciliation:** The live U.S. App Store label for `1.0.5` declared linked `User ID` and `Product Interaction` (alongside `Precise Location`, `Name`, `Device ID`, and `Crash Data`). The `1.0.7` worksheet accidentally dropped `User ID` and classified swipes under `Other User Content` instead of `Product Interaction`. `1.0.8` reconciles both the App Store Connect worksheet and `ios.privacyManifests` (`PrivacyInfo.xcprivacy`) back to `Identifiers → User ID` (room-scoped random member ID, linked to session state) and `Product Interaction` (like/pass swipe actions, linked to the member ID while the room is open). Check the Xcode Archive Privacy Report (app manifest + CocoaPods/SDK manifests) before submitting `1.0.8`.
 - **Precise, not coarse.** `Accuracy.Balanced` returns full coordinates, and
   Apple counts lat/lng with three or more decimals as precise. To claim
   Coarse Location instead, the app would have to round coordinates before
@@ -77,10 +79,10 @@ Notes on the choices:
   typed name even though the server now ignores and discards it, so keep
   `Contact Info → Name` declared in App Store Connect until `1.0.8` is the
   minimum supported version, then remove it.
-- **Room alias, swipes and push token are "linked".** There is no account, but
-  the server keys the push token, room alias and swipes by the same member ID
-  for the session, so they are tied to a device while it lasts. Apple counts
-  that as linked unless the data is de-identified before collection.
+- **Room alias, member ID, swipes and push token are "linked".** There is no account, but
+  the server keys the push token, room alias, and swipes by the same room-scoped
+  member ID for the session, so they are tied to a session identity while it
+  lasts. Apple counts that as linked unless de-identified before collection.
 - **Location is "linked" too, the cautious reading.** It arrives in the
   create-session request, which carries no member ID or token, but the room
   keeps it for the next round's search, next to its members' room aliases and
@@ -165,8 +167,7 @@ Notes (closed testing is in scope — keep Play Console in sync during alpha):
 
 ### Apple (App Store Connect → Age Ratings)
 
-Answer **None / No** to every content question (violence, sexual content,
-profanity, horror, drugs, alcohol, gambling, contests, medical). Then:
+Answer **None / No** to violence, sexual content, profanity, horror, drugs, gambling, contests, and medical questions. For **Alcohol, Tobacco, or Drug Use or References**, answer **Infrequent/Mild** because built-in Cook In recipes (`lib/recipes.ts`, e.g., beer-battered cod, white wine risotto, shrimp scampi, and mirin glazes) and sample Dine Out descriptions (`lib/food-data.ts`) mention beer, wine, sherry, and mirin as cooking ingredients. Let Apple calculate the age rating from the answers (do not predict `4+`; the live `1.0.5` U.S. App Store rating under that answer was `13+`). Then:
 
 - Unrestricted web access: **No**. Website, directions and delivery
   (DoorDash / Uber Eats search) links open the system browser, Maps or the
@@ -181,14 +182,14 @@ profanity, horror, drugs, alcohol, gambling, contests, medical). Then:
   public content.
 - Advertising: **No**. In-app purchases: **No**.
 
-Expected result: **4+**.
-
 ### Google Play (IARC questionnaire)
 
 - Category: **All other app types** (or Reference/News/Educational if Play
   insists; not a game).
-- Violence, fear, sexuality, gambling, language, controlled substances,
-  crude humour: **No**.
+- Violence, fear, sexuality, gambling, language, crude humour: **No**. Verify
+  Play's **Controlled substances / alcohol** prompt when publishing `1.0.8`
+  given the culinary beer/wine/sherry/mirin references in recipes and sample
+  dishes (`Infrequent/Mild` or equivalent if cooking ingredients are in scope).
 - Do users interact or exchange content? **No** for `1.0.8+` (no free-text user
   input, chat, profiles, or media sharing; members in private invite-code rooms
   receive random preset food aliases from 32 options and see each other's

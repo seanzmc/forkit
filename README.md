@@ -33,11 +33,7 @@ EXPO_PUBLIC_DOMAIN=192.168.1.42:5000 npm start
 ```bash
 npm run typecheck
 npm run lint
-npx tsx --test scripts/test-matching.ts
-npx tsx --test scripts/test-server-guardrails.ts
-node --test scripts/test-sync-status.mjs
-node --test scripts/test-release-tools.mjs
-node --test scripts/android-testers/tests/workflow.cjs
+npm run test:unit
 ```
 
 CI runs all of these plus `node store/check-lengths.js`, a server build, a live boot/health/create-session smoke test (`scripts/test-swipe-progress.mjs`, `scripts/test-match-push.ts`), mobile bundle exports (`expo export --platform ios --platform android`) when mobile files change, and release config/version checks ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
