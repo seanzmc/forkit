@@ -1,5 +1,7 @@
 export const PENDING_LEAVE_TTL_MS = 65 * 60 * 1000;
 export const MAX_PENDING_LEAVES = 8;
+export const PENDING_LEAVE_RETRY_DELAYS_MS = [5_000, 10_000, 20_000, 30_000, 60_000] as const;
+const MIN_RETRY_DELAY_MS = 1_000;
 
 export interface PendingLeave {
   code: string;
@@ -105,4 +107,18 @@ export async function flushPendingLeaveQueue(
     remaining.push(entry);
   }
   return remaining;
+}
+
+export function nextPendingLeaveRetryDelayMs(
+  attempt: number,
+  queue: PendingLeave[],
+  now: number
+): number | null {
+  const active = pruneAndDedupe(queue, now);
+  if (active.length === 0) return null;
+  const safeAttempt = Number.isFinite(attempt) ? Math.floor(attempt) : 0;
+  const index = Math.min(Math.max(0, safeAttempt), PENDING_LEAVE_RETRY_DELAYS_MS.length - 1);
+  const baseDelay = PENDING_LEAVE_RETRY_DELAYS_MS[index];
+  const maxRemainingMs = Math.max(...active.map((entry) => entry.queuedAt + PENDING_LEAVE_TTL_MS - now));
+  return Math.min(baseDelay, Math.max(MIN_RETRY_DELAY_MS, maxRemainingMs));
 }

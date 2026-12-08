@@ -10,7 +10,9 @@ import {
   flushPendingLeaveQueue,
   isTerminalLeaveStatus,
   MAX_PENDING_LEAVES,
+  nextPendingLeaveRetryDelayMs,
   parsePendingLeaves,
+  PENDING_LEAVE_RETRY_DELAYS_MS,
   PENDING_LEAVE_TTL_MS,
 } from "../lib/pending-leaves-logic";
 import { sampleRoomNoticeText } from "../lib/sample-notice";
@@ -188,6 +190,8 @@ describe("cold-start rejected font handling (#1)", () => {
       "@/lib/pending-leaves": {
         hydratePendingLeaves: () => Promise.resolve(),
         flushPendingLeaves: () => Promise.resolve(),
+        pausePendingLeaveRetries: () => {},
+        resumePendingLeaveRetries: () => {},
       },
       "@/lib/push": { onMatchTapped: () => () => {} },
       "@/lib/sounds": { warmSounds: () => {} },
@@ -320,6 +324,210 @@ describe("offline leave queue logic (#22 client)", () => {
       remaining.map((e) => e.code),
       ["RATE429", "ERR500", "NETERR"]
     );
+  });
+
+  it("computes bounded retry backoff delays and expires stale queues", () => {
+    const now = 5_000_000;
+    const active = [{ code: "ABC123", memberId: "u1", reconnectToken: "t1", queuedAt: now - 1_000 }];
+    const expired = [
+      { code: "OLD999", memberId: "u2", reconnectToken: "t2", queuedAt: now - PENDING_LEAVE_TTL_MS },
+    ];
+
+    assert.equal(nextPendingLeaveRetryDelayMs(0, [], now), null);
+    assert.equal(nextPendingLeaveRetryDelayMs(0, expired, now), null);
+
+    assert.deepEqual(
+      [0, 1, 2, 3, 4, 5, 10].map((attempt) => nextPendingLeaveRetryDelayMs(attempt, active, now)),
+      [5_000, 10_000, 20_000, 30_000, 60_000, 60_000, 60_000]
+    );
+    assert.equal(nextPendingLeaveRetryDelayMs(-2, active, now), 5_000);
+    assert.equal(nextPendingLeaveRetryDelayMs(Number.NaN, active, now), 5_000);
+
+    const nearExpiry = [
+      {
+        code: "SOON01",
+        memberId: "u3",
+        reconnectToken: "t3",
+        queuedAt: now - PENDING_LEAVE_TTL_MS + 2_500,
+      },
+    ];
+    assert.equal(nextPendingLeaveRetryDelayMs(1, nearExpiry, now), 2_500);
+
+    const almostExpired = [
+      {
+        code: "TINY01",
+        memberId: "u4",
+        reconnectToken: "t4",
+        queuedAt: now - PENDING_LEAVE_TTL_MS + 300,
+      },
+    ];
+    assert.equal(nextPendingLeaveRetryDelayMs(0, almostExpired, now), 1_000);
+  });
+
+  it("schedules bounded foreground retries, pauses in background, and cleans up once delivered", async () => {
+    const store = new Map<string, string>();
+    const fetchCalls: string[] = [];
+    let fetchMode: "reject" | "503" | "200" = "reject";
+    const appState = { currentState: "active" };
+
+    let nextTimerId = 1;
+    const scheduled = new Map<number, { fn: () => void; delay: number }>();
+    const fakeSetTimeout = (fn: () => void, delay = 0) => {
+      const id = nextTimerId;
+      nextTimerId += 1;
+      scheduled.set(id, { fn, delay });
+      return id as unknown as ReturnType<typeof setTimeout>;
+    };
+    const fakeClearTimeout = (id?: ReturnType<typeof setTimeout>) => {
+      if (id !== undefined) scheduled.delete(id as unknown as number);
+    };
+
+    const stubs: Record<string, unknown> = {
+      react: React,
+      "react-native": {
+        Platform: { OS: "ios" },
+        AppState: appState,
+      },
+      "expo/fetch": {
+        fetch: async (url: string) => {
+          fetchCalls.push(url);
+          if (fetchMode === "reject") throw new Error("network down");
+          return { status: fetchMode === "503" ? 503 : 200 };
+        },
+      },
+      "expo-secure-store": {
+        AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: "afterFirstUnlockThisDeviceOnly",
+        getItemAsync: async (key: string) => store.get(key) ?? null,
+        setItemAsync: async (key: string, value: string) => {
+          store.set(key, value);
+        },
+        deleteItemAsync: async (key: string) => {
+          store.delete(key);
+        },
+      },
+      "./query-client": {
+        getApiUrl: () => "https://api.example.test",
+      },
+    };
+    const stubbedModules = new Set(Object.keys(stubs));
+
+    const result = await esbuild.build({
+      entryPoints: [path.resolve("lib/pending-leaves.ts")],
+      bundle: true,
+      write: false,
+      format: "cjs",
+      platform: "node",
+      plugins: [
+        {
+          name: "stub-pending-leaves-deps",
+          setup(build) {
+            build.onResolve({ filter: /.*/ }, (args) => {
+              if (stubbedModules.has(args.path)) {
+                return { path: args.path, namespace: "stub" };
+              }
+              return undefined;
+            });
+            build.onLoad({ filter: /.*/, namespace: "stub" }, (args) => ({
+              contents: `module.exports = globalThis.__pendingLeavesTestStubs[${JSON.stringify(args.path)}];`,
+              loader: "js",
+            }));
+          },
+        },
+      ],
+    });
+
+    interface PendingLeavesMod {
+      queuePendingLeave: (item: {
+        code: string;
+        memberId: string;
+        reconnectToken: string;
+      }) => Promise<void>;
+      flushPendingLeaves: (options?: { resetBackoff?: boolean }) => Promise<void>;
+      pausePendingLeaveRetries: () => void;
+      resumePendingLeaveRetries: () => void;
+    }
+
+    const mod = { exports: {} as PendingLeavesMod };
+    const globalWithStubs = globalThis as { __pendingLeavesTestStubs?: Record<string, unknown> };
+    globalWithStubs.__pendingLeavesTestStubs = stubs;
+
+    const drainMicrotasks = async () => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    };
+
+    let compiledExports: PendingLeavesMod | null = null;
+    try {
+      const compiled = new Function(
+        "exports",
+        "require",
+        "module",
+        "setTimeout",
+        "clearTimeout",
+        result.outputFiles[0].text
+      );
+      compiled(mod.exports, nodeRequire, mod, fakeSetTimeout, fakeClearTimeout);
+      compiledExports = mod.exports;
+
+      // 1. Offline queue attempt schedules first bounded retry (5s)
+      await compiledExports.queuePendingLeave({
+        code: "abc123",
+        memberId: "u1",
+        reconnectToken: "tok1",
+      });
+      await drainMicrotasks();
+      assert.equal(fetchCalls.length, 1);
+      assert.equal(scheduled.size, 1);
+      const [firstId, firstTimer] = [...scheduled.entries()][0];
+      assert.equal(firstTimer.delay, PENDING_LEAVE_RETRY_DELAYS_MS[0]);
+
+      // 2. Firing retry while still transiently failing advances backoff to 10s
+      fetchMode = "503";
+      scheduled.delete(firstId);
+      firstTimer.fn();
+      await drainMicrotasks();
+      assert.equal(fetchCalls.length, 2);
+      assert.equal(scheduled.size, 1);
+      assert.equal([...scheduled.values()][0].delay, PENDING_LEAVE_RETRY_DELAYS_MS[1]);
+
+      // 3. Explicit resetBackoff restarts backoff to 5s even after prior failures
+      await compiledExports.flushPendingLeaves({ resetBackoff: true });
+      await drainMicrotasks();
+      assert.equal(fetchCalls.length, 3);
+      assert.equal(scheduled.size, 1);
+      assert.equal([...scheduled.values()][0].delay, PENDING_LEAVE_RETRY_DELAYS_MS[0]);
+
+      // 4. Moving to background cancels active timer and suppresses background rescheduling
+      appState.currentState = "background";
+      compiledExports.pausePendingLeaveRetries();
+      assert.equal(scheduled.size, 0);
+      await compiledExports.flushPendingLeaves();
+      await drainMicrotasks();
+      assert.equal(fetchCalls.length, 4);
+      assert.equal(scheduled.size, 0);
+
+      // 5. Returning active resumes retries and resets backoff to 5s on continued transient failure
+      appState.currentState = "active";
+      compiledExports.resumePendingLeaveRetries();
+      await drainMicrotasks();
+      assert.equal(fetchCalls.length, 5);
+      assert.equal(scheduled.size, 1);
+      const [resumedId, resumedTimer] = [...scheduled.entries()][0];
+      assert.equal(resumedTimer.delay, PENDING_LEAVE_RETRY_DELAYS_MS[0]);
+
+      // 6. Connectivity recovery succeeds (200), clears SecureStore entry, and cancels timers
+      fetchMode = "200";
+      scheduled.delete(resumedId);
+      resumedTimer.fn();
+      await drainMicrotasks();
+      assert.equal(fetchCalls.length, 6);
+      assert.equal(fetchCalls[5], "https://api.example.test/api/sessions/ABC123/leave");
+      assert.equal(store.has("forkit_pending_leaves"), false);
+      assert.equal(scheduled.size, 0);
+    } finally {
+      compiledExports?.pausePendingLeaveRetries();
+      delete globalWithStubs.__pendingLeavesTestStubs;
+    }
   });
 });
 

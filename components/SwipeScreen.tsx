@@ -688,7 +688,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               accessibilityRole="button"
               style={s.quiet}
               onPress={() => {
-                void flushPendingLeaves();
+                void flushPendingLeaves({ resetBackoff: true });
               }}
             >
               <Text style={s.link}>Retry</Text>

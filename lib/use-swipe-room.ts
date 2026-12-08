@@ -65,7 +65,7 @@ export function useSwipeRoom(
       let sent: OwnVotes | undefined;
       ws.onopen = () => {
         if (closed || socket.current !== ws) return;
-        void flushPendingLeaves();
+        void flushPendingLeaves({ resetBackoff: true });
         const join = handlers.current.getJoin();
         sent = join.votes ?? saved;
         ws.send(

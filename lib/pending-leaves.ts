@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { fetch } from "expo/fetch";
 import * as SecureStore from "expo-secure-store";
 import {
   enqueuePendingLeave,
   flushPendingLeaveQueue,
+  nextPendingLeaveRetryDelayMs,
   parsePendingLeaves,
   type PendingLeave,
 } from "./pending-leaves-logic";
@@ -20,7 +21,43 @@ let hydrated = Platform.OS === "web";
 let hydratePromise: Promise<void> | null = null;
 let flushPromise: Promise<void> | null = null;
 let flushRequested = false;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryAttempt = 0;
+let retriesPaused = false;
 const listeners = new Set<() => void>();
+
+function clearRetryTimer() {
+  if (retryTimer !== null) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+}
+
+function isAppForegrounded(): boolean {
+  if (Platform.OS === "web") {
+    return typeof document === "undefined" || document.visibilityState !== "hidden";
+  }
+  return AppState.currentState !== "background" && AppState.currentState !== "inactive";
+}
+
+function scheduleRetry() {
+  clearRetryTimer();
+  if (retriesPaused || !isAppForegrounded()) return;
+  const delay = nextPendingLeaveRetryDelayMs(retryAttempt, queue, Date.now());
+  if (delay === null) {
+    if (queue.length > 0) {
+      setQueue([]);
+      void persistQueue([]);
+    }
+    retryAttempt = 0;
+    return;
+  }
+  retryAttempt += 1;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void flushPendingLeaves();
+  }, delay);
+}
 
 function notify() {
   listeners.forEach((listener) => listener());
@@ -109,12 +146,31 @@ function mergeAfterFlush(
 }
 
 /**
+ * Pauses automatic foreground retry timers when the app leaves the active state.
+ */
+export function pausePendingLeaveRetries(): void {
+  retriesPaused = true;
+  clearRetryTimer();
+}
+
+/**
+ * Resumes automatic foreground retries and triggers an immediate flush if needed.
+ */
+export function resumePendingLeaveRetries(): void {
+  retriesPaused = false;
+  if (queue.length > 0 || !hydrated) {
+    void flushPendingLeaves({ resetBackoff: true });
+  }
+}
+
+/**
  * Loads persisted offline leave entries on launch and flushes any unexpired ones.
  */
 export async function hydratePendingLeaves(): Promise<void> {
+  retriesPaused = false;
   await ensureHydrated();
   if (queue.length > 0) {
-    await flushPendingLeaves();
+    await flushPendingLeaves({ resetBackoff: true });
   }
 }
 
@@ -132,18 +188,23 @@ export async function queuePendingLeave(item: {
   const next = enqueuePendingLeave(queue, item, Date.now());
   setQueue(next);
   await persistQueue(next);
-  void flushPendingLeaves();
+  void flushPendingLeaves({ resetBackoff: true });
 }
 
 /**
  * Retries queued offline leaves via `POST /api/sessions/:code/leave` until
  * acknowledged, rejected as invalid/missing, or expired after 65 minutes.
  */
-export function flushPendingLeaves(): Promise<void> {
+export function flushPendingLeaves(options?: { resetBackoff?: boolean }): Promise<void> {
+  if (options?.resetBackoff) {
+    retryAttempt = 0;
+    clearRetryTimer();
+  }
   if (flushPromise) {
     flushRequested = true;
     return flushPromise;
   }
+  clearRetryTimer();
   flushPromise = (async () => {
     try {
       do {
@@ -158,6 +219,12 @@ export function flushPendingLeaves(): Promise<void> {
       } while (flushRequested && queue.length > 0);
     } finally {
       flushPromise = null;
+      if (queue.length === 0) {
+        retryAttempt = 0;
+        clearRetryTimer();
+      } else {
+        scheduleRetry();
+      }
     }
   })();
   return flushPromise;

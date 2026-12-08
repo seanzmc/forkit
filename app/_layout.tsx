@@ -12,7 +12,12 @@ import { Poppins_500Medium } from "@expo-google-fonts/poppins/500Medium";
 import { Poppins_600SemiBold } from "@expo-google-fonts/poppins/600SemiBold";
 import { Poppins_700Bold } from "@expo-google-fonts/poppins/700Bold";
 import { StatusBar } from "expo-status-bar";
-import { flushPendingLeaves, hydratePendingLeaves } from "@/lib/pending-leaves";
+import {
+  flushPendingLeaves,
+  hydratePendingLeaves,
+  pausePendingLeaveRetries,
+  resumePendingLeaveRetries,
+} from "@/lib/pending-leaves";
 import { onMatchTapped } from "@/lib/push";
 import { warmSounds } from "@/lib/sounds";
 import Colors from "@/constants/colors";
@@ -28,9 +33,19 @@ function RootLayoutNav() {
   useEffect(() => {
     void hydratePendingLeaves();
     const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") void flushPendingLeaves();
+      if (state === "active") resumePendingLeaveRetries();
+      else pausePendingLeaveRetries();
     });
-    return () => sub.remove();
+    const webWindow = Platform.OS === "web" && typeof window !== "undefined" ? window : null;
+    const onOnline = () => {
+      void flushPendingLeaves({ resetBackoff: true });
+    };
+    webWindow?.addEventListener("online", onOnline);
+    return () => {
+      sub.remove();
+      webWindow?.removeEventListener("online", onOnline);
+      pausePendingLeaveRetries();
+    };
   }, []);
   // A match notification tapped while the app is open or backgrounded. The
   // one that cold-starts the app is picked up by the start screen instead.
