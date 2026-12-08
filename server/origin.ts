@@ -45,6 +45,92 @@ export function resolvePublicOrigin(
   return { origin: `http://localhost:${safePort}`, host: `localhost:${safePort}` };
 }
 
+/**
+ * Resolves the allowlist of browser origins permitted for CORS and WebSocket
+ * connections from `publicOrigin`, `ALLOWED_ORIGINS`, and `REPLIT_*` env vars.
+ */
+export function resolveAllowedOrigins(
+  env: Record<string, string | undefined> = process.env,
+  publicOrigin?: PublicOrigin
+): Set<string> {
+  const origins = new Set<string>();
+  if (publicOrigin?.origin) {
+    const parsed = parseStrictOrigin(publicOrigin.origin);
+    if (parsed) origins.add(parsed.origin);
+  }
+
+  if (env.ALLOWED_ORIGINS) {
+    for (const entry of env.ALLOWED_ORIGINS.split(",")) {
+      const trimmed = entry.trim().replace(/\/+$/, "");
+      if (!trimmed) continue;
+      const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      const parsed = parseStrictOrigin(candidate);
+      if (parsed) origins.add(parsed.origin);
+    }
+  }
+
+  const replitDev = (env.REPLIT_DEV_DOMAIN || "").trim();
+  if (replitDev) {
+    const parsed = parseStrictOrigin(`https://${replitDev}`);
+    if (parsed) origins.add(parsed.origin);
+  }
+
+  if (env.REPLIT_DOMAINS) {
+    for (const domain of env.REPLIT_DOMAINS.split(",")) {
+      const trimmed = domain.trim();
+      if (!trimmed) continue;
+      const parsed = parseStrictOrigin(`https://${trimmed}`);
+      if (parsed) origins.add(parsed.origin);
+    }
+  }
+
+  return origins;
+}
+
+/**
+ * Checks whether `origin` is a strict local HTTP development origin
+ * (`http://localhost`, `http://127.0.0.1`, or `http://[::1]`).
+ */
+export function isLocalDevOrigin(origin: string): boolean {
+  const parsed = parseStrictOrigin(origin);
+  if (!parsed || parsed.origin !== origin) return false;
+  const url = new URL(parsed.origin);
+  return (
+    url.protocol === "http:" &&
+    (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]")
+  );
+}
+
+/**
+ * Checks whether a browser HTTP `Origin` header is allowed under the current
+ * environment policy. Localhost dev origins are permitted only outside production.
+ */
+export function isAllowedBrowserOrigin(
+  origin: string | undefined,
+  allowedOrigins: ReadonlySet<string>,
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  if (!origin) return false;
+  const parsed = parseStrictOrigin(origin);
+  if (!parsed || parsed.origin !== origin) return false;
+  if (allowedOrigins.has(parsed.origin)) return true;
+  if (env.NODE_ENV !== "production" && isLocalDevOrigin(parsed.origin)) return true;
+  return false;
+}
+
+/**
+ * Checks the WebSocket upgrade `Origin` header: native mobile and CLI clients
+ * legitimately omit `Origin`, while browser connections must pass origin checks.
+ */
+export function isAllowedWebSocketOrigin(
+  origin: string | undefined,
+  allowedOrigins: ReadonlySet<string>,
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  if (origin === undefined) return true;
+  return isAllowedBrowserOrigin(origin, allowedOrigins, env);
+}
+
 export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")

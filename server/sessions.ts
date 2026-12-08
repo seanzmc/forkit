@@ -1,7 +1,8 @@
-import { timingSafeEqual } from "node:crypto";
+import { randomInt, timingSafeEqual } from "node:crypto";
 import { WebSocket } from "ws";
 import type { Deck, Dish, Meal, SampleReason, SessionMode } from "../lib/food-data";
 import { pickUnusedAlias } from "../shared/aliases";
+import { MAX_MEMBER_TOKENS_PER_SESSION } from "./limits";
 import { checkForMatch } from "./matching";
 import type { RoundSearch } from "./places";
 import { sendMatchPush, type PushTarget } from "./push";
@@ -65,6 +66,10 @@ export interface Session {
   // since members who backgrounded the app are who match notifications are
   // for; removed when a member explicitly leaves the group.
   pushTokens: Map<string, PushTarget>;
+  // Private reconnect tokens by member id, persisted for the session lifetime
+  // across 15-min away expiration so offline-queued POST /leave requests can
+  // still authenticate to drop pushTokens and departed userIds stay protected.
+  memberTokens: Map<string, string>;
   // Starts at 1; a room where everyone swiped through without a match can
   // ask for another round with fresh places (or the same deck reshuffled).
   round: number;
@@ -86,9 +91,40 @@ export function generateCode(): string {
   const chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
   let code = "";
   for (let i = 0; i < 6; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
+    code += chars[randomInt(chars.length)];
   }
   return code;
+}
+
+/**
+ * Records a member's reconnect token for the session lifetime, bounding map
+ * growth to `MAX_MEMBER_TOKENS_PER_SESSION` by evicting only departed members
+ * with no remaining seat or push subscription.
+ */
+export function rememberMemberToken(session: Session, memberId: string, token: string): void {
+  session.memberTokens.delete(memberId);
+  session.memberTokens.set(memberId, token);
+  while (session.memberTokens.size > MAX_MEMBER_TOKENS_PER_SESSION) {
+    let evicted = false;
+    for (const key of session.memberTokens.keys()) {
+      if (!session.members.has(key) && !session.pushTokens.has(key)) {
+        session.memberTokens.delete(key);
+        evicted = true;
+        break;
+      }
+    }
+    if (!evicted) break;
+  }
+}
+
+/**
+ * Explicitly leaves a session: removes the member's push token before removing
+ * their seat (so a majority-lowering match cannot push to them) while keeping
+ * any member token for idempotent retry until the session ends.
+ */
+export function leaveSession(session: Session, memberId: string): void {
+  session.pushTokens.delete(memberId);
+  removeMember(session, memberId);
 }
 
 /**
@@ -123,6 +159,17 @@ export function rerollMemberAlias(
   );
   member.name = next;
   return next;
+}
+
+export function getPublicSessionSummary(session: Session) {
+  return {
+    code: session.code,
+    status: session.status,
+    mode: session.mode,
+    ...(session.status === "matched" && session.matchedDish
+      ? { matchedDish: session.matchedDish }
+      : {}),
+  };
 }
 
 export function getSessionState(session: Session) {

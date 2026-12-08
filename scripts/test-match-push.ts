@@ -7,6 +7,7 @@ import WebSocket from "ws";
 import { DISHES } from "../lib/food-data";
 import { matchPushTarget, sendMatchPush } from "../server/push";
 import { registerRoutes } from "../server/routes";
+import { removeMember, sessions } from "../server/sessions";
 
 type PushMessage = { to: string; sound: string; channelId: string; data: { code: string } };
 
@@ -91,7 +92,12 @@ async function checkLeaveAndAwayRecipients() {
     return (await res.json()) as { code: string; dishes: { id: string }[] };
   }
 
-  async function joinRoom(code: string, name: string, pushToken?: string) {
+  async function joinRoom(
+    code: string,
+    name: string,
+    pushToken?: string,
+    reconnectToken?: string
+  ) {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
     sockets.push(ws);
     const messages = on(ws, "message", { signal });
@@ -106,7 +112,14 @@ async function checkLeaveAndAwayRecipients() {
     }
     await once(ws, "open", { signal });
     const id = randomUUID();
-    send({ type: "join", code, name, userId: id, ...(pushToken ? { pushToken, matchChannel: "default" } : {}) });
+    send({
+      type: "join",
+      code,
+      name,
+      userId: id,
+      ...(reconnectToken ? { reconnectToken } : {}),
+      ...(pushToken ? { pushToken, matchChannel: "default" } : {}),
+    });
     const joined = await next("joined");
     return { id, ws, send, next, joined };
   }
@@ -185,6 +198,106 @@ async function checkLeaveAndAwayRecipients() {
 
       const recipients = (await pushPromise).map((m) => m.to).sort();
       assert.deepEqual(recipients, [awayToken, hostToken, voterToken].sort());
+    }
+
+    // 3. Authenticated POST /api/sessions/:code/leave removes push tokens for
+    //    both disconnected (away) and away-expired members (#22), and retries
+    //    stay idempotent.
+    {
+      const { code, dishes } = await createRoom();
+      const hostToken = "ExpoPushToken[hostmember21]";
+      const voterToken = "ExpoPushToken[votermember22]";
+      const offlineLeaverPush = "ExpoPushToken[offlineleaver23]";
+      const expiredLeaverPush = "ExpoPushToken[expiredleaver24]";
+      const offlineReconnect = "offline-leaver-token-12345678";
+      const expiredReconnect = "expired-leaver-token-12345678";
+
+      const host = await joinRoom(code, "Host", hostToken);
+      const voter = await joinRoom(code, "Voter", voterToken);
+      const offlineLeaver = await joinRoom(code, "Offline", offlineLeaverPush, offlineReconnect);
+      const expiredLeaver = await joinRoom(code, "Expired", expiredLeaverPush, expiredReconnect);
+
+      offlineLeaver.ws.close();
+      await host.next("member_left");
+      expiredLeaver.ws.close();
+      await host.next("member_left");
+
+      // Simulate 15-minute awayTimer expiring while session (and pushTokens/memberTokens) survives.
+      const session = sessions.get(code)!;
+      removeMember(session, expiredLeaver.id);
+      await host.next("member_left");
+      assert.equal(session.members.has(expiredLeaver.id), false);
+      assert.equal(session.pushTokens.has(expiredLeaver.id), true);
+      assert.equal(session.memberTokens.has(expiredLeaver.id), true);
+
+      // Hijacking an away-expired userId without the token must fail.
+      const hijacker = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+      sockets.push(hijacker);
+      await once(hijacker, "open", { signal });
+      const hijackReply = once(hijacker, "message", { signal });
+      hijacker.send(JSON.stringify({ type: "join", code, userId: expiredLeaver.id }));
+      const [hijackRaw] = await hijackReply;
+      assert.deepEqual(JSON.parse(String(hijackRaw)), {
+        type: "error",
+        message: "Unable to rejoin as this member",
+      });
+      hijacker.terminate();
+
+      // Validation, wrong token, and missing room checks on HTTP /leave.
+      const badBody = await originalFetch(`${origin}/api/sessions/${code}/leave`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: offlineLeaver.id, reconnectToken: "short" }),
+        signal,
+      });
+      assert.equal(badBody.status, 400);
+
+      const wrongToken = await originalFetch(`${origin}/api/sessions/${code}/leave`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: offlineLeaver.id, reconnectToken: "wrong-token-1234567890" }),
+        signal,
+      });
+      assert.equal(wrongToken.status, 403);
+
+      const missingRoom = await originalFetch(`${origin}/api/sessions/ZZZZZZ/leave`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: offlineLeaver.id, reconnectToken: offlineReconnect }),
+        signal,
+      });
+      assert.equal(missingRoom.status, 404);
+
+      // Offline leave + idempotent retry, plus away-expired leave.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await originalFetch(`${origin}/api/sessions/${code}/leave`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: offlineLeaver.id, reconnectToken: offlineReconnect }),
+          signal,
+        });
+        assert.equal(res.status, 200);
+        assert.deepEqual(await res.json(), { ok: true });
+      }
+      await host.next("member_left");
+
+      const expiredRes = await originalFetch(`${origin}/api/sessions/${code}/leave`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: expiredLeaver.id, reconnectToken: expiredReconnect }),
+        signal,
+      });
+      assert.equal(expiredRes.status, 200);
+      assert.deepEqual(await expiredRes.json(), { ok: true });
+      assert.equal(session.pushTokens.has(expiredLeaver.id), false);
+
+      const pushPromise = nextPush();
+      host.send({ type: "swipe", dishId: dishes[0].id, vote: "like" });
+      voter.send({ type: "swipe", dishId: dishes[0].id, vote: "like" });
+      await host.next("match");
+
+      const recipients = (await pushPromise).map((m) => m.to).sort();
+      assert.deepEqual(recipients, [hostToken, voterToken].sort());
     }
   } finally {
     globalThis.fetch = originalFetch;

@@ -1,10 +1,10 @@
 import type { IncomingMessage } from "node:http";
-import { isIP, isIPv4 } from "node:net";
 
 // Server-wide resource budgets to bound paid upstream Places work and protect
 // the single-process in-memory server against bursty or abusive traffic.
 export const MAX_ACTIVE_SESSIONS = 500;
 export const MAX_MEMBERS_PER_SESSION = 25;
+export const MAX_MEMBER_TOKENS_PER_SESSION = MAX_MEMBERS_PER_SESSION * 4;
 
 export const MAX_WS_PAYLOAD_BYTES = 16 * 1024;
 export const MAX_WS_CONNECTIONS = 1000;
@@ -15,11 +15,16 @@ export const WS_WINDOW_MS = 10_000;
 export const SESSION_CREATE_PER_IP = 20;
 export const SESSION_CREATE_WINDOW_MS = 10 * 60_000;
 
+export const FAILED_LOOKUP_PER_IP = 30;
+export const FAILED_LOOKUP_WINDOW_MS = 10 * 60_000;
+
 export const PLACES_SEARCH_PER_IP = 8;
 export const PLACES_SEARCH_WINDOW_MS = 10 * 60_000;
 export const PLACES_SEARCH_GLOBAL = 60;
 export const PLACES_SEARCH_GLOBAL_WINDOW_MS = 10 * 60_000;
 export const MAX_CONCURRENT_PLACES_SEARCHES = 4;
+export const PLACES_CONCURRENCY_WAIT_MS = 4_500;
+export const MAX_QUEUED_PLACES_SEARCHES = 16;
 
 export class SlidingWindowLimiter {
   private readonly buckets = new Map<string, number[]>();
@@ -98,28 +103,78 @@ export class SlidingWindowLimiter {
 
 export class ConcurrencyGate {
   private current = 0;
+  private readonly waiters: {
+    resolve: (release: (() => void) | null) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }[] = [];
 
-  constructor(private readonly maxConcurrent: number) {}
+  constructor(
+    private readonly maxConcurrent: number,
+    private readonly maxQueued = MAX_QUEUED_PLACES_SEARCHES
+  ) {}
 
   get inFlight(): number {
     return this.current;
   }
 
-  tryAcquire(): (() => void) | null {
-    if (this.current >= this.maxConcurrent) return null;
-    this.current += 1;
+  get queued(): number {
+    return this.waiters.length;
+  }
+
+  private makeRelease(): () => void {
     let released = false;
     return () => {
       if (released) return;
       released = true;
+      const next = this.waiters.shift();
+      if (next) {
+        clearTimeout(next.timer);
+        // Transfer the in-flight slot directly so queued callers keep FIFO order.
+        next.resolve(this.makeRelease());
+        return;
+      }
       this.current = Math.max(0, this.current - 1);
     };
+  }
+
+  tryAcquire(): (() => void) | null {
+    if (this.current >= this.maxConcurrent) return null;
+    this.current += 1;
+    return this.makeRelease();
+  }
+
+  /**
+   * Acquires a concurrency slot, waiting up to `waitMs` in a bounded FIFO
+   * queue if all slots are currently in use.
+   */
+  acquire(waitMs = 0): Promise<(() => void) | null> {
+    const immediate = this.tryAcquire();
+    if (immediate) return Promise.resolve(immediate);
+    if (waitMs <= 0 || this.waiters.length >= this.maxQueued) {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      const entry = {
+        resolve,
+        timer: setTimeout(() => {
+          const idx = this.waiters.indexOf(entry);
+          if (idx !== -1) this.waiters.splice(idx, 1);
+          resolve(null);
+        }, waitMs),
+      };
+      entry.timer.unref?.();
+      this.waiters.push(entry);
+    });
   }
 }
 
 export const sessionCreateLimiter = new SlidingWindowLimiter(
   SESSION_CREATE_PER_IP,
   SESSION_CREATE_WINDOW_MS
+);
+export const failedLookupLimiter = new SlidingWindowLimiter(
+  FAILED_LOOKUP_PER_IP,
+  FAILED_LOOKUP_WINDOW_MS
 );
 export const placesIpLimiter = new SlidingWindowLimiter(
   PLACES_SEARCH_PER_IP,
@@ -130,7 +185,10 @@ export const placesGlobalLimiter = new SlidingWindowLimiter(
   PLACES_SEARCH_GLOBAL_WINDOW_MS,
   1
 );
-export const placesConcurrency = new ConcurrencyGate(MAX_CONCURRENT_PLACES_SEARCHES);
+export const placesConcurrency = new ConcurrencyGate(
+  MAX_CONCURRENT_PLACES_SEARCHES,
+  MAX_QUEUED_PLACES_SEARCHES
+);
 
 // The IP-keyed limiters hold a client's IP address in memory only while it
 // can still count against a budget: at most the 10-minute window plus one
@@ -138,10 +196,12 @@ export const placesConcurrency = new ConcurrencyGate(MAX_CONCURRENT_PLACES_SEARC
 // bound ("How long it is kept"); change both together.
 export const LIMITER_SWEEP_MS = 60_000;
 export const IP_RETENTION_MAX_MS =
-  Math.max(SESSION_CREATE_WINDOW_MS, PLACES_SEARCH_WINDOW_MS) + LIMITER_SWEEP_MS;
+  Math.max(SESSION_CREATE_WINDOW_MS, PLACES_SEARCH_WINDOW_MS, FAILED_LOOKUP_WINDOW_MS) +
+  LIMITER_SWEEP_MS;
 setInterval(() => {
   const now = Date.now();
   sessionCreateLimiter.sweep(now);
+  failedLookupLimiter.sweep(now);
   placesIpLimiter.sweep(now);
   placesGlobalLimiter.sweep(now);
 }, LIMITER_SWEEP_MS).unref();
@@ -160,6 +220,36 @@ export function tryAcquirePlacesSlot(clientKey: string, now = Date.now()): (() =
   return release;
 }
 
+/**
+ * Acquires a Places search slot, waiting briefly in the bounded queue for
+ * bursts before checking and recording per-IP and global rate limits.
+ */
+export async function acquirePlacesSlot(
+  clientKey: string,
+  waitMs = PLACES_CONCURRENCY_WAIT_MS
+): Promise<(() => void) | null> {
+  const initialNow = Date.now();
+  if (
+    !placesIpLimiter.canAllow(clientKey, initialNow) ||
+    !placesGlobalLimiter.canAllow("global", initialNow)
+  ) {
+    return null;
+  }
+  const release = await placesConcurrency.acquire(waitMs);
+  if (!release) return null;
+  const acquiredAt = Date.now();
+  if (
+    !placesIpLimiter.canAllow(clientKey, acquiredAt) ||
+    !placesGlobalLimiter.canAllow("global", acquiredAt)
+  ) {
+    release();
+    return null;
+  }
+  placesIpLimiter.record(clientKey, acquiredAt);
+  placesGlobalLimiter.record("global", acquiredAt);
+  return release;
+}
+
 export function isValidCoords(lat: unknown, lng: unknown): boolean {
   return (
     typeof lat === "number" &&
@@ -174,8 +264,9 @@ export function isValidCoords(lat: unknown, lng: unknown): boolean {
 }
 
 // Extracts the client IP consistently across Express requests (trust proxy = TRUST_PROXY_HOPS)
-// and raw HTTP upgrade requests for WebSockets.
-export const DEFAULT_TRUST_PROXY_HOPS = 1;
+// and raw HTTP upgrade requests for WebSockets. Railway Hikari Edge sends two
+// public X-Forwarded-For entries ([clientIp, hikariEdgeNodeIp]), verified live.
+export const DEFAULT_TRUST_PROXY_HOPS = 2;
 export const MAX_TRUST_PROXY_HOPS = 10;
 
 /**
@@ -230,139 +321,4 @@ export function clientIpFromIncoming(
   const xff = parseForwardedFor(req.headers?.["x-forwarded-for"]);
   if (xff.length === 0) return remote;
   return xff[Math.max(0, xff.length - hops)];
-}
-
-// Temporary N2 diagnostic (remove in PR B2): coarse IP scope helpers. Nothing
-// derived from an individual address (raw IP, hash or tag) is ever logged, so the
-// privacy policy's "IP kept in memory only, never logged" promise still holds.
-export type IpScope =
-  | "public"
-  | "private"
-  | "cgnat"
-  | "loopback"
-  | "link-local"
-  | "reserved"
-  | "invalid";
-
-function classifyIpv4(addr: string): IpScope {
-  const octets = addr.split(".").map((part) => Number.parseInt(part, 10));
-  if (octets.length !== 4 || octets.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
-    return "invalid";
-  }
-  const [a, b, c] = octets;
-  if (a === 127) return "loopback";
-  if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) {
-    return "private";
-  }
-  if (a === 100 && b >= 64 && b <= 127) return "cgnat";
-  if (a === 169 && b === 254) return "link-local";
-  if (
-    a === 0 ||
-    a >= 224 ||
-    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
-    (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
-    (a === 203 && b === 0 && c === 113)
-  ) {
-    return "reserved";
-  }
-  return "public";
-}
-
-function expandIpv6(addr: string): number[] | null {
-  let normalized = addr.toLowerCase();
-  const lastColon = normalized.lastIndexOf(":");
-  if (normalized.includes(".")) {
-    if (lastColon === -1) return null;
-    const v4Part = normalized.slice(lastColon + 1);
-    if (!isIPv4(v4Part)) return null;
-    const [o1, o2, o3, o4] = v4Part.split(".").map((part) => Number.parseInt(part, 10));
-    const hi = ((o1 << 8) | o2).toString(16);
-    const lo = ((o3 << 8) | o4).toString(16);
-    normalized = `${normalized.slice(0, lastColon)}:${hi}:${lo}`;
-  }
-
-  const dbl = normalized.split("::");
-  if (dbl.length > 2) return null;
-
-  const parseSide = (side: string): number[] | null => {
-    if (!side) return [];
-    const parts = side.split(":");
-    const out: number[] = [];
-    for (const part of parts) {
-      if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
-      out.push(Number.parseInt(part, 16));
-    }
-    return out;
-  };
-
-  if (dbl.length === 1) {
-    const groups = parseSide(dbl[0]);
-    return groups && groups.length === 8 ? groups : null;
-  }
-
-  const left = parseSide(dbl[0]);
-  const right = parseSide(dbl[1]);
-  if (!left || !right || left.length + right.length >= 8) return null;
-  const fill = new Array<number>(8 - left.length - right.length).fill(0);
-  return [...left, ...fill, ...right];
-}
-
-function classifyIpv6Groups(g: number[]): IpScope {
-  if (g.length !== 8) return "invalid";
-  const allZeroExceptLast = g.slice(0, 7).every((w) => w === 0);
-  if (allZeroExceptLast && g[7] === 0) return "reserved";
-  if (allZeroExceptLast && g[7] === 1) return "loopback";
-  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff) {
-    const v4 = `${g[6] >> 8}.${g[6] & 0xff}.${g[7] >> 8}.${g[7] & 0xff}`;
-    return classifyIpv4(v4);
-  }
-  if ((g[0] & 0xfe00) === 0xfc00) return "private";
-  if ((g[0] & 0xffc0) === 0xfe80) return "link-local";
-  if ((g[0] & 0xff00) === 0xff00 || (g[0] === 0x2001 && g[1] === 0x0db8)) return "reserved";
-  return "public";
-}
-
-/** Classifies an IP address into a coarse network scope without returning the address. */
-export function classifyIpScope(ip: string | undefined): IpScope {
-  if (typeof ip !== "string") return "invalid";
-  const trimmed = ip.trim();
-  if (!trimmed) return "invalid";
-  const zoneIdx = trimmed.indexOf("%");
-  const cleaned = zoneIdx === -1 ? trimmed : trimmed.slice(0, zoneIdx);
-  const version = isIP(cleaned);
-  if (version === 4) return classifyIpv4(cleaned);
-  if (version === 6) {
-    const groups = expandIpv6(cleaned);
-    return groups ? classifyIpv6Groups(groups) : "invalid";
-  }
-  return "invalid";
-}
-
-const DIAGNOSTIC_PROXY_HEADERS = [
-  "x-forwarded-for",
-  "x-real-ip",
-  "forwarded",
-  "cf-connecting-ip",
-  "true-client-ip",
-  "x-railway-edge",
-] as const;
-
-/** Formats a non-PII diagnostic line comparing Express `req.ip` and raw WS extraction. */
-export function formatProxyDiagnostic(
-  route: "/api/health" | "/ws",
-  req: IncomingMessage & { ip?: string },
-  trustProxyHops = TRUST_PROXY_HOPS
-): string {
-  const xff = parseForwardedFor(req.headers?.["x-forwarded-for"]);
-  const xffScopes = xff.length === 0 ? "none" : xff.slice(-5).map(classifyIpScope).join(",");
-  const remoteScope = classifyIpScope(req.socket?.remoteAddress);
-  const wsIp = clientIpFromIncoming(req, trustProxyHops);
-  const wsScope = classifyIpScope(wsIp);
-  const hasExpressIp = typeof req.ip === "string" && req.ip.length > 0;
-  const expressScope = hasExpressIp ? classifyIpScope(req.ip) : "n/a";
-  const match = hasExpressIp ? String(req.ip === wsIp) : "n/a";
-  const headersPresent =
-    DIAGNOSTIC_PROXY_HEADERS.filter((name) => Boolean(req.headers?.[name])).join(",") || "none";
-
-  return `[proxy-diag] route=${route} hops=${trustProxyHops} xffCount=${xff.length} xffScopes=${xffScopes} remoteScope=${remoteScope} expressScope=${expressScope} wsScope=${wsScope} match=${match} headers=${headersPresent}`;
 }

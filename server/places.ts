@@ -4,9 +4,10 @@ import { chainMenusEnabled, fetchChainDishes, type ChainDish } from "./chain-men
 import { CUISINE_DISHES } from "./cuisine-dishes";
 import { curatedChainDishes } from "./curated-chains";
 import { examplePhotoFor, type DishPhoto } from "./dish-photos";
-import { tryAcquirePlacesSlot } from "./limits";
+import { acquirePlacesSlot } from "./limits";
 import { dealDeck, openAt, pickRandom, type OpeningPeriod } from "./matching";
 import { fetchPopularDishes, menuGroundingEnabled, type GroundedMenu } from "./menu-grounding";
+import { safeGoogleMapsUrl, safeHttpsUrl, safeWebUrl } from "./safe-url";
 
 const GOOGLE_API_KEY = process.env.GOOGLE_PLACES_API_KEY || "";
 const PLACES_API_BASE = "https://places.googleapis.com/v1";
@@ -157,6 +158,47 @@ function pickPhotoIndex(photos: { widthPx?: number; heightPx?: number }[]): numb
   return best;
 }
 
+/**
+ * Sanitizes Google Places photo author links while preserving display names
+ * required for photo attribution.
+ */
+export function sanitizePhotoAuthors(
+  authors: { displayName?: unknown; uri?: unknown; photoUri?: unknown }[] | undefined
+): PlacePhotoAuthor[] {
+  const sanitized: PlacePhotoAuthor[] = [];
+  for (const author of authors ?? []) {
+    const displayName = typeof author?.displayName === "string" ? author.displayName.trim() : "";
+    if (!displayName) continue;
+    const uri = safeGoogleMapsUrl(author.uri, { allowProtocolRelative: true });
+    const photoUri = safeHttpsUrl(author.photoUri, { allowProtocolRelative: true });
+    sanitized.push({
+      displayName,
+      ...(uri ? { uri } : {}),
+      ...(photoUri ? { photoUri } : {}),
+    });
+  }
+  return sanitized;
+}
+
+/**
+ * Sanitizes third-party place attributions while preserving provider text.
+ */
+export function sanitizePlaceAttributions(
+  attributions: { provider?: unknown; providerUri?: unknown }[] | undefined
+): { provider: string; providerUri?: string }[] | undefined {
+  const sanitized: { provider: string; providerUri?: string }[] = [];
+  for (const attr of attributions ?? []) {
+    const provider = typeof attr?.provider === "string" ? attr.provider.trim() : "";
+    if (!provider) continue;
+    const providerUri = safeWebUrl(attr.providerUri);
+    sanitized.push({
+      provider,
+      ...(providerUri ? { providerUri } : {}),
+    });
+  }
+  return sanitized.length > 0 ? sanitized : undefined;
+}
+
 async function resolvePhotoUrl(photoName: string): Promise<string> {
   const url = `${PLACES_API_BASE}/${photoName}/media?maxHeightPx=${CARD_PHOTO_HEIGHT_PX}&maxWidthPx=${CARD_PHOTO_WIDTH_PX}&key=${GOOGLE_API_KEY}`;
   try {
@@ -167,7 +209,7 @@ async function resolvePhotoUrl(photoName: string): Promise<string> {
     // Only the redirect target (a googleusercontent URL) is safe to hand to
     // clients. The request URL carries our API key, so never fall back to it;
     // an unresolved photo is skipped instead.
-    const location = res.headers.get("location");
+    const location = safeHttpsUrl(res.headers.get("location"));
     if (location && !location.includes(GOOGLE_API_KEY)) return location;
     return "";
   } catch {
@@ -202,7 +244,7 @@ export async function fetchNearbyRestaurants(
     return { dishes: shuffleDishes(meal), sample: "lookup-failed" };
   }
 
-  const release = tryAcquirePlacesSlot(clientKey);
+  const release = await acquirePlacesSlot(clientKey);
   if (!release) {
     console.warn("Dine Out lookup budget exhausted, using fallback dishes");
     return { dishes: shuffleDishes(meal), sample: "lookup-failed" };
@@ -278,7 +320,7 @@ export async function fetchNearbyRestaurants(
           pi: number
         ) => {
           if (!place.photos?.length) return;
-          const eligible = place.photos.filter((p) => p.googleMapsUri);
+          const eligible = place.photos.filter((p) => Boolean(safeGoogleMapsUrl(p.googleMapsUri)));
           if (!eligible.length) {
             placePhotos.set(pi, { image: "" });
             return;
@@ -286,13 +328,12 @@ export async function fetchNearbyRestaurants(
           const photo = eligible[pickPhotoIndex(eligible)];
           const url = await resolvePhotoUrl(photo.name);
           if (!url) return;
-          const authors = (photo.authorAttributions ?? [])
-            .filter((author) => !!author.displayName)
-            .map(({ displayName, uri, photoUri }) => ({ displayName, uri, photoUri }));
+          const safePhotoMapsUri = safeGoogleMapsUrl(photo.googleMapsUri);
+          const authors = sanitizePhotoAuthors(photo.authorAttributions);
           placePhotos.set(pi, {
             image: url,
             photoAuthors: authors.map((author) => author.displayName),
-            placePhotoCredit: { googleMapsUri: photo.googleMapsUri, authors },
+            placePhotoCredit: { googleMapsUri: safePhotoMapsUri, authors },
           });
         }
       )
@@ -398,10 +439,10 @@ export async function fetchNearbyRestaurants(
         ratingCount: place.userRatingCount || 0,
         address,
         placeId: place.id,
-        placeAttributions: place.attributions?.length ? place.attributions : undefined,
-        mapsUrl: place.googleMapsUri || undefined,
+        placeAttributions: sanitizePlaceAttributions(place.attributions),
+        mapsUrl: safeGoogleMapsUrl(place.googleMapsUri),
         phone: place.nationalPhoneNumber || undefined,
-        website: place.websiteUri || undefined,
+        website: safeWebUrl(place.websiteUri),
       };
 
       const menu = grounded.get(pi);

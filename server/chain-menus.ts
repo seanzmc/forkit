@@ -193,7 +193,7 @@ function imageSize(b: Uint8Array): { width: number; height: number } | null {
 // so "636x393" is a 90x90 thumbnail stretched to 393x393, or a wide photo
 // shrunk to 636x265, both soft on a card 1500 px tall.
 async function workingImage(id: number, ext: string | null): Promise<string | null> {
-  if (!ext) return null;
+  if (!ext || !/^[a-z0-9]{1,8}$/i.test(ext)) return null;
   const url = `https://img.spoonacular.com/menu-items/${id}.${ext}`;
   try {
     const res = await fetch(url, {

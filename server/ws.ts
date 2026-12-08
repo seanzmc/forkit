@@ -2,7 +2,7 @@ import type { Server } from "node:http";
 import { WebSocketServer } from "ws";
 import {
   clientIpFromIncoming,
-  formatProxyDiagnostic,
+  failedLookupLimiter,
   MAX_MEMBERS_PER_SESSION,
   MAX_WS_CONNECTIONS,
   MAX_WS_CONNECTIONS_PER_IP,
@@ -12,6 +12,7 @@ import {
   WS_WINDOW_MS,
 } from "./limits";
 import { checkForMatch, dealDeck, replayedSwipes, roundFinished } from "./matching";
+import { isAllowedWebSocketOrigin, resolveAllowedOrigins, resolvePublicOrigin } from "./origin";
 import { dealNextRound } from "./places";
 import { matchPushTarget } from "./push";
 import {
@@ -22,28 +23,35 @@ import {
   broadcastToSession,
   getSessionState,
   isValidReconnectToken,
+  leaveSession,
   passHostIfAway,
   reconnectTokensMatch,
+  rememberMemberToken,
   rememberPlaces,
   removeMember,
   rerollMemberAlias,
   sessions,
 } from "./sessions";
 
-function wantsProxyDiag(url: string | undefined): boolean {
-  if (!url) return false;
-  try {
-    return new URL(url, "http://localhost").searchParams.get("proxy_diag") === "1";
-  } catch {
-    return false;
-  }
-}
+export function attachWebSocket(
+  httpServer: Server,
+  options?: { allowedOrigins?: ReadonlySet<string>; env?: Record<string, string | undefined> }
+): WebSocketServer {
+  const env = options?.env ?? process.env;
+  const allowedOrigins =
+    options?.allowedOrigins ?? resolveAllowedOrigins(env, resolvePublicOrigin(env));
 
-export function attachWebSocket(httpServer: Server): WebSocketServer {
   const wss = new WebSocketServer({
     server: httpServer,
     path: "/ws",
     maxPayload: MAX_WS_PAYLOAD_BYTES,
+    verifyClient: (info, done) => {
+      if (!isAllowedWebSocketOrigin(info.origin, allowedOrigins, env)) {
+        done(false, 403, "Forbidden origin");
+        return;
+      }
+      done(true);
+    },
   });
 
   wss.on("error", (err) => {
@@ -68,8 +76,6 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
     }
     activeConnections += 1;
     connectionsByIp.set(clientIp, ipCount + 1);
-    // Temporary N2 diagnostic (removed in PR B2): opt-in via /ws?proxy_diag=1.
-    if (wantsProxyDiag(req.url)) console.log(formatProxyDiagnostic("/ws", req));
 
     let connectionReleased = false;
     const releaseConnection = () => {
@@ -96,8 +102,38 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
         if (current) current.lastActive = Date.now();
 
         if (msg.type === "join") {
-          const session = sessions.get(msg.code?.toUpperCase());
+          const requestedCode = typeof msg.code === "string" ? msg.code.trim().toUpperCase() : "";
+          const activeSession = sessionCode ? sessions.get(sessionCode) : undefined;
+          const holdsSeat = Boolean(
+            activeSession && memberId && activeSession.members.get(memberId)?.ws === ws
+          );
+          if (holdsSeat && (requestedCode !== sessionCode || msg.userId !== memberId)) {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                message: "Already joined another seat on this connection",
+              })
+            );
+            return;
+          }
+          if (!holdsSeat) {
+            memberId = "";
+            sessionCode = "";
+          }
+
+          if (!failedLookupLimiter.canAllow(clientIp)) {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                message: "Too many failed attempts. Please wait a moment and try again.",
+              })
+            );
+            return;
+          }
+
+          const session = requestedCode ? sessions.get(requestedCode) : undefined;
           if (!session) {
+            failedLookupLimiter.record(clientIp);
             ws.send(JSON.stringify({ type: "error", message: "Session not found" }));
             return;
           }
@@ -125,7 +161,25 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
           }
 
           const existing = session.members.get(msg.userId);
-          if (existing?.reconnectToken && !reconnectTokensMatch(existing.reconnectToken, msg.reconnectToken)) {
+          const storedToken = existing?.reconnectToken ?? session.memberTokens.get(msg.userId);
+          if (existing) {
+            const allowed =
+              existing.ws === ws
+                ? !existing.reconnectToken ||
+                  reconnectTokensMatch(existing.reconnectToken, msg.reconnectToken)
+                : Boolean(
+                    existing.reconnectToken &&
+                      reconnectTokensMatch(existing.reconnectToken, msg.reconnectToken)
+                  );
+            if (!allowed) {
+              failedLookupLimiter.record(clientIp);
+              ws.send(
+                JSON.stringify({ type: "error", message: "Unable to rejoin as this member" })
+              );
+              return;
+            }
+          } else if (storedToken && !reconnectTokensMatch(storedToken, msg.reconnectToken)) {
+            failedLookupLimiter.record(clientIp);
             ws.send(JSON.stringify({ type: "error", message: "Unable to rejoin as this member" }));
             return;
           }
@@ -159,14 +213,16 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
             msg.swipes === undefined || (msg.round ?? 1) !== session.round
               ? (existing?.swipes ?? {})
               : replayed;
-          // Preserve a protected member's credential on reconnect; legacy
-          // members without a token stay unprotected so older clients can still
-          // reconnect without being locked out.
-          const reconnectToken = existing
-            ? existing.reconnectToken
-            : isValidReconnectToken(msg.reconnectToken)
-              ? msg.reconnectToken
-              : undefined;
+          // Preserve a protected member's credential on reconnect (even across
+          // away expiry via memberTokens); legacy members without a token stay
+          // tokenless only on the same socket and cannot be replaced elsewhere.
+          const reconnectToken =
+            existing?.reconnectToken ??
+            storedToken ??
+            (isValidReconnectToken(msg.reconnectToken) ? msg.reconnectToken : undefined);
+          if (reconnectToken) {
+            rememberMemberToken(session, memberId, reconnectToken);
+          }
           const name = assignMemberAlias(session, existing);
           session.members.set(memberId, {
             id: memberId,
@@ -207,11 +263,11 @@ export function attachWebSocket(httpServer: Server): WebSocketServer {
           // Left the room on purpose: don't hold their place or send them a
           // match notification if the rest of the group matches.
           const session = sessions.get(sessionCode);
-          if (session && session.members.get(memberId)?.ws === ws) {
-            session.pushTokens.delete(memberId);
-            removeMember(session, memberId);
+          if (session && memberId && session.members.get(memberId)?.ws === ws) {
+            leaveSession(session, memberId);
           }
           memberId = "";
+          sessionCode = "";
         } else if (msg.type === "start") {
           const session = sessions.get(sessionCode);
           if (

@@ -4,7 +4,7 @@ import type { Deck, Dish, Meal, SampleReason, SessionMode } from "../lib/food-da
 import { DECKS, MEALS, shuffleDishes, shuffleRecipes } from "../lib/food-data";
 import {
   clientIpFromIncoming,
-  formatProxyDiagnostic,
+  failedLookupLimiter,
   isValidCoords,
   MAX_ACTIVE_SESSIONS,
   sessionCreateLimiter,
@@ -14,24 +14,29 @@ import { fetchNearbyRestaurants, logIntegrations, MAX_RADIUS_METERS } from "./pl
 import {
   cleanupStaleSessions,
   generateCode,
+  getPublicSessionSummary,
   getSessionState,
+  isValidReconnectToken,
+  leaveSession,
+  reconnectTokensMatch,
   rememberPlaces,
   sessions,
   type Session,
 } from "./sessions";
 import { attachWebSocket } from "./ws";
 
-export async function registerRoutes(app: Express): Promise<Server> {
+export async function registerRoutes(
+  app: Express,
+  options?: { allowedOrigins?: ReadonlySet<string>; env?: Record<string, string | undefined> }
+): Promise<Server> {
   logIntegrations();
 
   const httpServer = createServer(app);
-  attachWebSocket(httpServer);
+  attachWebSocket(httpServer, options);
 
   setInterval(cleanupStaleSessions, 300000).unref();
 
-  app.get("/api/health", (req, res) => {
-    // Temporary N2 diagnostic (removed in PR B2): log non-PII proxy hop shape.
-    console.log(formatProxyDiagnostic("/api/health", req));
+  app.get("/api/health", (_req, res) => {
     res.json({
       status: "ok",
       sessions: sessions.size,
@@ -158,6 +163,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       createdAt: Date.now(),
       lastActive: Date.now(),
       pushTokens: new Map(),
+      memberTokens: new Map(),
       round: 1,
       search,
       seenPlaces: new Set(),
@@ -173,11 +179,56 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   app.get("/api/sessions/:code", (req, res) => {
-    const session = sessions.get(req.params.code.toUpperCase());
+    const clientIp = clientIpFromIncoming(req);
+    if (!failedLookupLimiter.canAllow(clientIp)) {
+      return res
+        .status(429)
+        .json({ error: "Too many failed room lookups. Please wait a moment and try again." });
+    }
+    const code = String(req.params.code || "").trim().toUpperCase();
+    const session = code ? sessions.get(code) : undefined;
     if (!session) {
+      failedLookupLimiter.record(clientIp);
       return res.status(404).json({ error: "Session not found" });
     }
-    res.json(getSessionState(session));
+    res.json(getPublicSessionSummary(session));
+  });
+
+  app.post("/api/sessions/:code/leave", (req, res) => {
+    const clientIp = clientIpFromIncoming(req);
+    if (!failedLookupLimiter.canAllow(clientIp)) {
+      return res
+        .status(429)
+        .json({ error: "Too many failed room lookups. Please wait a moment and try again." });
+    }
+
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const { userId, reconnectToken } = body as { userId?: unknown; reconnectToken?: unknown };
+    if (
+      typeof userId !== "string" ||
+      userId.length === 0 ||
+      userId.length > 64 ||
+      !isValidReconnectToken(reconnectToken)
+    ) {
+      return res.status(400).json({ error: "Invalid leave credentials" });
+    }
+
+    const code = String(req.params.code || "").trim().toUpperCase();
+    const session = code ? sessions.get(code) : undefined;
+    if (!session) {
+      failedLookupLimiter.record(clientIp);
+      return res.status(404).json({ error: "Session not found" });
+    }
+
+    const expected =
+      session.members.get(userId)?.reconnectToken ?? session.memberTokens.get(userId);
+    if (!expected || !reconnectTokensMatch(expected, reconnectToken)) {
+      failedLookupLimiter.record(clientIp);
+      return res.status(403).json({ error: "Unable to verify member" });
+    }
+
+    leaveSession(session, userId);
+    return res.json({ ok: true });
   });
 
   return httpServer;
