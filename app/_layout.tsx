@@ -1,19 +1,18 @@
-import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack, router } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, { useEffect, useState } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { LaunchSplash } from "@/components/LaunchSplash";
-import { queryClient } from "@/lib/query-client";
 import { useFonts } from "@expo-google-fonts/poppins/useFonts";
 import { Poppins_400Regular } from "@expo-google-fonts/poppins/400Regular";
 import { Poppins_500Medium } from "@expo-google-fonts/poppins/500Medium";
 import { Poppins_600SemiBold } from "@expo-google-fonts/poppins/600SemiBold";
 import { Poppins_700Bold } from "@expo-google-fonts/poppins/700Bold";
 import { StatusBar } from "expo-status-bar";
+import { flushPendingLeaves, hydratePendingLeaves } from "@/lib/pending-leaves";
 import { onMatchTapped } from "@/lib/push";
 import { warmSounds } from "@/lib/sounds";
 import Colors from "@/constants/colors";
@@ -26,6 +25,13 @@ const WebSafeArea = Platform.OS === "web" ? SafeAreaProvider : React.Fragment;
 
 function RootLayoutNav() {
   useEffect(warmSounds, []);
+  useEffect(() => {
+    void hydratePendingLeaves();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void flushPendingLeaves();
+    });
+    return () => sub.remove();
+  }, []);
   // A match notification tapped while the app is open or backgrounded. The
   // one that cold-starts the app is picked up by the start screen instead.
   useEffect(
@@ -66,15 +72,13 @@ export default function RootLayout() {
 
   return (
     <ErrorBoundary onError={SplashScreen.hide}>
-      <QueryClientProvider client={queryClient}>
-        <GestureHandlerRootView style={{ flex: 1, backgroundColor: Colors.background }}>
-          <WebSafeArea>
-            <StatusBar style="light" />
-            <RootLayoutNav />
-            {!splashDone && <LaunchSplash onDone={() => setSplashDone(true)} />}
-          </WebSafeArea>
-        </GestureHandlerRootView>
-      </QueryClientProvider>
+      <GestureHandlerRootView style={{ flex: 1, backgroundColor: Colors.background }}>
+        <WebSafeArea>
+          <StatusBar style="light" />
+          <RootLayoutNav />
+          {!splashDone && <LaunchSplash onDone={() => setSplashDone(true)} />}
+        </WebSafeArea>
+      </GestureHandlerRootView>
     </ErrorBoundary>
   );
 }

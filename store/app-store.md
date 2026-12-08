@@ -30,7 +30,7 @@ Commons images under CC licenses, credited on each card.
 
 **Age rating:** see [review-and-privacy.md](review-and-privacy.md#age-rating).
 
-## Version 1.0.7
+## Version 1.0.8
 
 **Promotional text** [131 / 170] — editable any time without a new build.
 
@@ -93,12 +93,10 @@ https://forkit.seanzmc.com/privacy
 2026 <legal name of the Apple developer account holder>
 ```
 
-**What's New** [368 / 4000]
+**What's New** [268 / 4000]
 
 ```
-ForkIt has a new icon. On iOS 26 and later, the crossed forks appear in Liquid Glass and follow your Home Screen’s dark, clear, or tinted look.
-
-This update also brings privacy and reliability improvements: each room now uses its own member ID with a private reconnect token, and choosing Leave group while you’re online also turns off that room’s match notifications.
+Version 1.0.8 replaces typed display names with fun preset food aliases you can reroll anytime in Friends, moves room reconnect credentials into device-only Keychain storage, and automatically retries Leave group when you return online so match notifications stay off.
 ```
 
 ## TestFlight (external testing)
@@ -106,17 +104,16 @@ This update also brings privacy and reliability improvements: each room now uses
 **Beta App Description**
 
 ```
-Try ForkIt’s new Liquid Glass icon on your Home Screen, then invite a friend to swipe on recipes or nearby restaurants until you agree on dinner. Version 1.0.7 also strengthens room privacy and reconnect security.
+Swipe on recipes or nearby restaurants with friends. Version 1.0.8 adds preset food aliases with New alias reroll, device-only Keychain credential protection, automatic offline Leave group syncing, and link/startup reliability fixes.
 ```
 
 **What to Test**
 
 ```
-• On iOS 26 or later, switch between the default, dark, clear, and tinted Home Screen styles. Check that both crossed forks are clearly visible in each style (especially dark mode), then tap the icon to open ForkIt.
-• Start a room, swipe a few cards, background or force-close ForkIt, then reopen it and confirm your swipes and place in the room are restored.
-• Open Friends and tap Leave group in a shared room. When the remaining members match, confirm the device that left does not receive a match notification, while a member who only backgrounded the app still does.
 • Join a shared room across two devices and confirm each member receives a distinct preset food alias in Friends (never "Guest"), and tap New alias to reroll it without collisions.
-• Browse Cook In alone, open a recipe, adjust servings, and share the shopping list.
+• Go offline (airplane mode), open Friends, and tap Leave group in a shared room. Confirm the pending-leave notice appears, then go back online and confirm it clears automatically and no match notification arrives when the rest of the group matches.
+• Start a room, swipe a few cards immediately after opening, background or force-close ForkIt, then reopen it and confirm your swipes and place in the room are restored.
+• Browse Cook In alone (including Teriyaki Salmon Bowl), open a recipe, adjust servings, and share the shopping list.
 • Try a Dine Out deck by place and by dish at 1, 3, and 5 miles. Check directions, delivery, maps, call, and website actions where offered.
 • Finish a deck with no agreement, start a new round, and return to a room from an invite link or match notification.
 ```

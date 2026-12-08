@@ -38,29 +38,8 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Check Android tester onboarding
-        run: node --test scripts/android-testers/tests/workflow.cjs
-
-      - name: Check server matching logic
-        run: npx tsx --test scripts/test-matching.ts
-
-      - name: Check swipe deck reducer
-        run: npx tsx --test scripts/test-swipe-reducer.ts
-
-      - name: Check client hardening
-        run: npx tsx --test scripts/test-client-hardening.ts
-
-      - name: Check server security guardrails
-        run: npx tsx --test scripts/test-server-guardrails.ts
-
-      - name: Check sync-status logic
-        run: node --test scripts/test-sync-status.mjs
-
-      - name: Check release and version tools
-        run: node --test scripts/test-release-tools.mjs
-
-      - name: Check branch cleanup rules
-        run: node --test scripts/test-cleanup-branches.mjs
+      - name: Run unit tests
+        run: npm run test:unit
 
       - name: Lint
         run: npx expo lint

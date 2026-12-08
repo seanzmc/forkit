@@ -6,9 +6,7 @@
 
 - [ ] `npm run typecheck`
 - [ ] `npm run lint`
-- [ ] `npx tsx --test scripts/test-matching.ts && npx tsx --test scripts/test-server-guardrails.ts`
-- [ ] `node --test scripts/test-sync-status.mjs && node --test scripts/test-release-tools.mjs`
-- [ ] `node --test scripts/android-testers/tests/workflow.cjs` (if `scripts/android-testers/` changed)
+- [ ] `npm run test:unit`
 - [ ] Ran the app (server + client) for anything user-facing
 
 ## Release impact

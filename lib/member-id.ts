@@ -1,14 +1,19 @@
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
+import * as SecureStore from "expo-secure-store";
 
 export interface RoomIdentity {
   memberId: string;
   reconnectToken: string;
 }
 
-const ROOM_IDENTITY_KEY = "lastRoomIdentity";
+const SECURE_IDENTITY_KEY = "forkit_last_room_identity";
+const LEGACY_ROOM_IDENTITY_KEY = "lastRoomIdentity";
 const LEGACY_KEY = "memberId";
+const SECURE_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+};
 const identities = new Map<string, RoomIdentity>();
 let pendingWrite = Promise.resolve();
 
@@ -28,12 +33,32 @@ function randomReconnectToken(): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function parseStoredIdentity(raw: string | null, code: string): RoomIdentity | null {
+  if (!raw) return null;
+  try {
+    const stored = JSON.parse(raw);
+    if (
+      stored?.code === code &&
+      typeof stored.memberId === "string" &&
+      stored.memberId.length > 0 &&
+      typeof stored.reconnectToken === "string" &&
+      stored.reconnectToken.length >= 16
+    ) {
+      return { memberId: stored.memberId, reconnectToken: stored.reconnectToken };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function persistLatestIdentity(code: string, identity: RoomIdentity): Promise<void> {
   if (Platform.OS === "web") return Promise.resolve();
+  const payload = JSON.stringify({ code, ...identity });
   pendingWrite = pendingWrite
-    .then(() => AsyncStorage.setItem(ROOM_IDENTITY_KEY, JSON.stringify({ code, ...identity })))
-    // Remove the legacy cross-room ID once a device upgrades to room-scoped IDs.
-    .then(() => AsyncStorage.removeItem(LEGACY_KEY))
+    .then(() => SecureStore.setItemAsync(SECURE_IDENTITY_KEY, payload, SECURE_STORE_OPTIONS))
+    // Remove legacy plain-AsyncStorage credentials once persisted in Keychain/Keystore.
+    .then(() => AsyncStorage.multiRemove([LEGACY_ROOM_IDENTITY_KEY, LEGACY_KEY]))
     .catch(() => {});
   return pendingWrite;
 }
@@ -41,9 +66,10 @@ function persistLatestIdentity(code: string, identity: RoomIdentity): Promise<vo
 // Each room gets its own public memberId and a separate private reconnectToken
 // that the server never broadcasts to other members. Keeping identities
 // room-scoped prevents linking participation across rooms; native persists
-// only the most recent room's credential so the device can reclaim its slot
-// after the OS kills the app in the background. On the web, credentials live
-// in memory per page load so two tabs remain distinct people.
+// only the most recent room's credential in device-only Keychain/Keystore so
+// an app the OS kills in the background can reclaim its slot in that room
+// while other members cannot hijack it. On the web, credentials live in memory
+// per page load so two tabs remain distinct people.
 export async function getRoomIdentity(rawCode: string): Promise<RoomIdentity> {
   const code = rawCode.toUpperCase();
   const cached = identities.get(code);
@@ -57,18 +83,26 @@ export async function getRoomIdentity(rawCode: string): Promise<RoomIdentity> {
   if (Platform.OS !== "web") {
     try {
       await pendingWrite;
-      const stored = JSON.parse((await AsyncStorage.getItem(ROOM_IDENTITY_KEY)) ?? "null");
-      if (
-        stored?.code === code &&
-        typeof stored.memberId === "string" &&
-        stored.memberId.length > 0 &&
-        typeof stored.reconnectToken === "string" &&
-        stored.reconnectToken.length >= 16
-      ) {
-        const identity = { memberId: stored.memberId, reconnectToken: stored.reconnectToken };
-        identities.set(code, identity);
-        return identity;
+      const secureIdentity = parseStoredIdentity(
+        await SecureStore.getItemAsync(SECURE_IDENTITY_KEY, SECURE_STORE_OPTIONS),
+        code
+      );
+      if (secureIdentity) {
+        identities.set(code, secureIdentity);
+        void AsyncStorage.multiRemove([LEGACY_ROOM_IDENTITY_KEY, LEGACY_KEY]).catch(() => {});
+        return secureIdentity;
       }
+
+      const legacyIdentity = parseStoredIdentity(
+        await AsyncStorage.getItem(LEGACY_ROOM_IDENTITY_KEY),
+        code
+      );
+      if (legacyIdentity) {
+        identities.set(code, legacyIdentity);
+        await persistLatestIdentity(code, legacyIdentity);
+        return legacyIdentity;
+      }
+      void AsyncStorage.multiRemove([LEGACY_ROOM_IDENTITY_KEY, LEGACY_KEY]).catch(() => {});
     } catch {
       /* Generate a fresh room credential if storage cannot be read. */
     }
@@ -89,10 +123,21 @@ export function clearRoomIdentity(rawCode?: string) {
   identities.delete(code);
   if (Platform.OS !== "web") {
     pendingWrite = pendingWrite
-      .then(() => AsyncStorage.getItem(ROOM_IDENTITY_KEY))
-      .then((raw) => {
-        const stored = JSON.parse(raw ?? "null");
-        if (stored?.code === code) return AsyncStorage.removeItem(ROOM_IDENTITY_KEY);
+      .then(async () => {
+        const secureStored = parseStoredIdentity(
+          await SecureStore.getItemAsync(SECURE_IDENTITY_KEY, SECURE_STORE_OPTIONS),
+          code
+        );
+        if (secureStored) {
+          await SecureStore.deleteItemAsync(SECURE_IDENTITY_KEY, SECURE_STORE_OPTIONS);
+        }
+        const legacyStored = parseStoredIdentity(
+          await AsyncStorage.getItem(LEGACY_ROOM_IDENTITY_KEY),
+          code
+        );
+        if (legacyStored) {
+          await AsyncStorage.removeItem(LEGACY_ROOM_IDENTITY_KEY);
+        }
       })
       .catch(() => {});
   }

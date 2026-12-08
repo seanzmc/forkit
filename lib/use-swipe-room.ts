@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { AppState } from "react-native";
 import { getWsUrl, type WsMessage } from "./websocket";
 import { clearRoomIdentity } from "./member-id";
+import { flushPendingLeaves, queuePendingLeave } from "./pending-leaves";
 import { ownVotesFor, type OwnVotes } from "./swipe-review";
 
 type Status = "connecting" | "connected" | "reconnecting" | "offline";
@@ -64,6 +65,7 @@ export function useSwipeRoom(
       let sent: OwnVotes | undefined;
       ws.onopen = () => {
         if (closed || socket.current !== ws) return;
+        void flushPendingLeaves();
         const join = handlers.current.getJoin();
         sent = join.votes ?? saved;
         ws.send(
@@ -158,9 +160,12 @@ export function useSwipeRoom(
     return true;
   }, []);
   const leave = useCallback(() => {
-    send({ type: "leave" });
+    const sent = send({ type: "leave" });
+    if (!sent && code && userId && reconnectToken) {
+      void queuePendingLeave({ code, memberId: userId, reconnectToken });
+    }
     clearRoomIdentity(code);
     stop.current();
-  }, [code, send]);
+  }, [code, reconnectToken, send, userId]);
   return { status, send, leave, retry: () => retry.current() };
 }

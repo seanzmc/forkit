@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { createRequire } from "node:module";
 import esbuild from "esbuild";
 import React from "react";
+import {
+  enqueuePendingLeave,
+  flushPendingLeaveQueue,
+  isTerminalLeaveStatus,
+  MAX_PENDING_LEAVES,
+  parsePendingLeaves,
+  PENDING_LEAVE_TTL_MS,
+} from "../lib/pending-leaves-logic";
 import { sampleRoomNoticeText } from "../lib/sample-notice";
 import type { SampleReason } from "../lib/food-data";
 import { safeGoogleMapsUrl, safeHttpsUrl, safeTelUrl, safeWebUrl } from "../shared/safe-url";
@@ -145,6 +154,7 @@ describe("cold-start rejected font handling (#1)", () => {
       },
       "react-native": {
         Platform: { OS: "ios" },
+        AppState: { addEventListener: () => ({ remove: () => {} }) },
       },
       "react-native-safe-area-context": {
         SafeAreaProvider: ({ children }: { children?: React.ReactNode }) =>
@@ -156,10 +166,6 @@ describe("cold-start rejected font handling (#1)", () => {
       },
       "expo-status-bar": {
         StatusBar: () => React.createElement("div", { "data-testid": "status-bar" }),
-      },
-      "@tanstack/react-query": {
-        QueryClientProvider: ({ children }: { children?: React.ReactNode }) =>
-          React.createElement(React.Fragment, null, children),
       },
       "@expo-google-fonts/poppins/useFonts": {
         useFonts: () => fontResult,
@@ -179,7 +185,10 @@ describe("cold-start rejected font handling (#1)", () => {
           return React.createElement("div", { "data-testid": "launch-splash" });
         },
       },
-      "@/lib/query-client": { queryClient: {} },
+      "@/lib/pending-leaves": {
+        hydratePendingLeaves: () => Promise.resolve(),
+        flushPendingLeaves: () => Promise.resolve(),
+      },
       "@/lib/push": { onMatchTapped: () => () => {} },
       "@/lib/sounds": { warmSounds: () => {} },
       "@/constants/colors": { default: { background: "#0F0F0F" } },
@@ -241,5 +250,142 @@ describe("cold-start rejected font handling (#1)", () => {
     } finally {
       delete globalWithStubs.__layoutTestStubs;
     }
+  });
+});
+
+describe("offline leave queue logic (#22 client)", () => {
+  it("parses, normalizes, dedupes, caps, and expires queued leaves", () => {
+    const now = 1_000_000_000;
+    assert.deepEqual(parsePendingLeaves(null, now), []);
+    assert.deepEqual(parsePendingLeaves("not-json", now), []);
+    assert.deepEqual(parsePendingLeaves(JSON.stringify({}), now), []);
+
+    const raw = JSON.stringify([
+      { code: "expired", memberId: "u0", reconnectToken: "tok0", queuedAt: now - PENDING_LEAVE_TTL_MS },
+      { code: "", memberId: "u1", reconnectToken: "tok1", queuedAt: now - 1000 },
+      { code: "abc123", memberId: "u1", reconnectToken: "tok-old", queuedAt: now - 5000 },
+      { code: "ABC123", memberId: "u1", reconnectToken: "tok-new", queuedAt: now - 1000 },
+    ]);
+    assert.deepEqual(parsePendingLeaves(raw, now), [
+      { code: "ABC123", memberId: "u1", reconnectToken: "tok-new", queuedAt: now - 1000 },
+    ]);
+
+    let queue = parsePendingLeaves(null, now);
+    for (let i = 0; i < MAX_PENDING_LEAVES + 3; i++) {
+      queue = enqueuePendingLeave(
+        queue,
+        { code: `RM${i}`, memberId: `u${i}`, reconnectToken: `token-${i}` },
+        now + i
+      );
+    }
+    assert.equal(queue.length, MAX_PENDING_LEAVES);
+    assert.equal(queue[0].code, "RM3");
+    assert.equal(queue[queue.length - 1].code, `RM${MAX_PENDING_LEAVES + 2}`);
+  });
+
+  it("drops terminal HTTP statuses on flush and retains transient/network failures", async () => {
+    const now = 2_000_000;
+    const queue = [
+      { code: "OK200", memberId: "u1", reconnectToken: "t1", queuedAt: now - 100 },
+      { code: "GONE404", memberId: "u2", reconnectToken: "t2", queuedAt: now - 100 },
+      { code: "FORB403", memberId: "u3", reconnectToken: "t3", queuedAt: now - 100 },
+      { code: "BAD400", memberId: "u4", reconnectToken: "t4", queuedAt: now - 100 },
+      { code: "RATE429", memberId: "u5", reconnectToken: "t5", queuedAt: now - 100 },
+      { code: "ERR500", memberId: "u6", reconnectToken: "t6", queuedAt: now - 100 },
+      { code: "NETERR", memberId: "u7", reconnectToken: "t7", queuedAt: now - 100 },
+      { code: "EXPIRED", memberId: "u8", reconnectToken: "t8", queuedAt: now - PENDING_LEAVE_TTL_MS - 1 },
+    ];
+
+    assert.equal(isTerminalLeaveStatus(200), true);
+    assert.equal(isTerminalLeaveStatus(404), true);
+    assert.equal(isTerminalLeaveStatus(403), true);
+    assert.equal(isTerminalLeaveStatus(400), true);
+    assert.equal(isTerminalLeaveStatus(429), false);
+    assert.equal(isTerminalLeaveStatus(500), false);
+
+    const attempted: string[] = [];
+    const remaining = await flushPendingLeaveQueue(queue, now, async (entry) => {
+      attempted.push(entry.code);
+      if (entry.code === "OK200") return 200;
+      if (entry.code === "GONE404") return 404;
+      if (entry.code === "FORB403") return 403;
+      if (entry.code === "BAD400") return 400;
+      if (entry.code === "RATE429") return 429;
+      if (entry.code === "ERR500") return 500;
+      throw new Error("offline");
+    });
+
+    assert.equal(attempted.includes("EXPIRED"), false);
+    assert.deepEqual(
+      remaining.map((e) => e.code),
+      ["RATE429", "ERR500", "NETERR"]
+    );
+  });
+});
+
+describe("1.0.8 app config, dependencies, and CORS hardening (#4 #5 #9 #11 #16 #20 #24 #25)", () => {
+  it("keeps app.json release hardening and privacy manifest configured", () => {
+    const appJson = JSON.parse(fs.readFileSync(path.resolve("app.json"), "utf8"));
+    const { expo } = appJson;
+    assert.equal(expo.version, "1.0.8");
+    assert.equal(expo.ios.version, "1.0.8");
+    assert.equal(expo.android.allowBackup, false);
+    assert.deepEqual(expo.android.blockedPermissions, [
+      "android.permission.ACCESS_FINE_LOCATION",
+      "android.permission.READ_EXTERNAL_STORAGE",
+      "android.permission.WRITE_EXTERNAL_STORAGE",
+    ]);
+
+    const locPlugin = expo.plugins.find(
+      (p: unknown) => Array.isArray(p) && p[0] === "expo-location"
+    ) as [string, Record<string, unknown>];
+    assert.equal(locPlugin[1].locationAlwaysPermission, false);
+    assert.equal(locPlugin[1].locationAlwaysAndWhenInUsePermission, false);
+    assert.equal(locPlugin[1].motionUsagePermission, false);
+    assert.equal(locPlugin[1].locationFullAccuracyPermission, false);
+
+    const securePlugin = expo.plugins.find(
+      (p: unknown) => Array.isArray(p) && p[0] === "expo-secure-store"
+    ) as [string, Record<string, unknown>];
+    assert.equal(securePlugin[1].configureAndroidBackup, false);
+    assert.equal(securePlugin[1].faceIDPermission, false);
+    assert.ok(expo.plugins.includes("./plugins/withAndroidHardening"));
+
+    const manifest = expo.ios.privacyManifests;
+    assert.equal(manifest.NSPrivacyTracking, false);
+    assert.deepEqual(manifest.NSPrivacyTrackingDomains, []);
+    assert.deepEqual(manifest.NSPrivacyAccessedAPITypes, []);
+    const dataTypes = manifest.NSPrivacyCollectedDataTypes.map(
+      (d: { NSPrivacyCollectedDataType: string }) => d.NSPrivacyCollectedDataType
+    );
+    assert.deepEqual(dataTypes, [
+      "NSPrivacyCollectedDataTypePreciseLocation",
+      "NSPrivacyCollectedDataTypeProductInteraction",
+      "NSPrivacyCollectedDataTypeUserID",
+      "NSPrivacyCollectedDataTypeDeviceID",
+    ]);
+  });
+
+  it("removes unused dependencies, aligns Node engines, wires test:unit, and drops CORS credentials", () => {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve("package.json"), "utf8"));
+    assert.equal(pkg.engines.node, "^22.13.0 || ^24.3.0 || ^26.0.0 || >=27.0.0");
+    assert.equal(pkg.dependencies.ws, "^8.23.1");
+    assert.ok(pkg.dependencies["expo-secure-store"]);
+    assert.ok(typeof pkg.scripts["test:unit"] === "string" && pkg.scripts["test:unit"].length > 0);
+    for (const removed of [
+      "@tanstack/react-query",
+      "http-proxy-middleware",
+      "react-native-keyboard-controller",
+      "zod",
+    ]) {
+      assert.equal(pkg.dependencies[removed], undefined, `Expected ${removed} removed`);
+    }
+
+    const queryClientSrc = fs.readFileSync(path.resolve("lib/query-client.ts"), "utf8");
+    assert.equal(queryClientSrc.includes('credentials: "include"'), false);
+    assert.equal(queryClientSrc.includes("@tanstack/react-query"), false);
+
+    const serverIndexSrc = fs.readFileSync(path.resolve("server/index.ts"), "utf8");
+    assert.equal(serverIndexSrc.includes("Access-Control-Allow-Credentials"), false);
   });
 });

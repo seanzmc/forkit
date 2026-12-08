@@ -87,5 +87,5 @@ An optional tour points out the controls on your swipe screen. Try a swipe and w
 - **Release notes** for the testing track (500 chars each language):
 
   ```
-  Version 1.0.7 improves room privacy (room-specific member IDs with private reconnect tokens) and switches Android Dine Out to approximate location only. Please test Dine Out at 1, 3, and 5 miles, backgrounding and rejoining a room, and matching with a friend.
+  Version 1.0.8 replaces typed display names with random preset food aliases (rerollable in Friends), moves room reconnect credentials into Keystore with backups disabled, retries offline Leave group requests automatically when back online, and improves Teriyaki Salmon Bowl photos and link safety.
   ```

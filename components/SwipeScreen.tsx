@@ -20,6 +20,7 @@ import { dineRequest, preferredDineSettings, rememberDineSettings, type DineSett
 import { mealForTime, shuffleDishes, shuffleRecipes, type Dish, type SessionMode } from "@/lib/food-data";
 import { getRoomIdentity, type RoomIdentity } from "@/lib/member-id";
 import { getMatchPushRegistration } from "@/lib/push";
+import { flushPendingLeaves, usePendingLeaveCount } from "@/lib/pending-leaves";
 import { playCue, ringForMatch, setSoundsMuted, useSoundsMuted } from "@/lib/sounds";
 import { apiRequest } from "@/lib/query-client";
 import { shareSessionCode } from "@/lib/share-session";
@@ -111,6 +112,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const userId = roomIdentity?.memberId ?? "";
   const reconnectToken = roomIdentity?.reconnectToken ?? "";
   const [showHint, setShowHint] = useState(true);
+  const pendingLeaves = usePendingLeaveCount();
   const muted = useSoundsMuted();
   const [soundToast, setSoundToast] = useState<{ id: number; muted: boolean } | null>(null);
   const [touched, setTouched] = useState(0);
@@ -676,6 +678,20 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
             <Text style={s.hint}>{room.status === "offline" ? "Room offline" : "Reconnecting…"}</Text>
             <Pressable accessibilityRole="button" style={s.quiet} onPress={room.retry}>
               <Text style={s.link}>Retry connection</Text>
+            </Pressable>
+          </View>
+        )}
+        {!tour && !panel && pendingLeaves > 0 && (
+          <View style={s.context}>
+            <Text style={s.hint}>Finishing leaving your last group when back online…</Text>
+            <Pressable
+              accessibilityRole="button"
+              style={s.quiet}
+              onPress={() => {
+                void flushPendingLeaves();
+              }}
+            >
+              <Text style={s.link}>Retry</Text>
             </Pressable>
           </View>
         )}
