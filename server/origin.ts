@@ -35,19 +35,13 @@ export function resolvePublicOrigin(
     return parseStrictOrigin(DEFAULT_PRODUCTION_ORIGIN)!;
   }
 
-  const replitDomain = (env.REPLIT_DEV_DOMAIN || "").trim();
-  if (replitDomain) {
-    const parsed = parseStrictOrigin(`https://${replitDomain}`);
-    if (parsed) return parsed;
-  }
-
   const safePort = Number.isInteger(port) && port > 0 && port <= 65535 ? port : 5000;
   return { origin: `http://localhost:${safePort}`, host: `localhost:${safePort}` };
 }
 
 /**
  * Resolves the allowlist of browser origins permitted for CORS and WebSocket
- * connections from `publicOrigin`, `ALLOWED_ORIGINS`, and `REPLIT_*` env vars.
+ * connections from `publicOrigin` and `ALLOWED_ORIGINS`.
  */
 export function resolveAllowedOrigins(
   env: Record<string, string | undefined> = process.env,
@@ -65,21 +59,6 @@ export function resolveAllowedOrigins(
       if (!trimmed) continue;
       const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
       const parsed = parseStrictOrigin(candidate);
-      if (parsed) origins.add(parsed.origin);
-    }
-  }
-
-  const replitDev = (env.REPLIT_DEV_DOMAIN || "").trim();
-  if (replitDev) {
-    const parsed = parseStrictOrigin(`https://${replitDev}`);
-    if (parsed) origins.add(parsed.origin);
-  }
-
-  if (env.REPLIT_DOMAINS) {
-    for (const domain of env.REPLIT_DOMAINS.split(",")) {
-      const trimmed = domain.trim();
-      if (!trimmed) continue;
-      const parsed = parseStrictOrigin(`https://${trimmed}`);
       if (parsed) origins.add(parsed.origin);
     }
   }

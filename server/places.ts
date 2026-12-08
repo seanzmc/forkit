@@ -277,8 +277,10 @@ export async function fetchNearbyRestaurants(
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error("Google Places API error:", response.status, errorText);
+      // Never log the body: Google's error messages can quote the request,
+      // coordinates included, and the privacy policy says those are never logged.
+      void response.body?.cancel().catch(() => {});
+      console.error(`Google Places API error: HTTP ${response.status}`);
       return { dishes: shuffleDishes(meal), sample: "lookup-failed" };
     }
 
@@ -498,7 +500,11 @@ export async function fetchNearbyRestaurants(
     // Each place's dishes together; the room deals them in its deck's order.
     return { dishes };
   } catch (error) {
-    console.error("Error fetching restaurants:", error);
+    // Type only: a JSON parse error's message quotes the response body.
+    console.error(
+      "Error fetching restaurants:",
+      error instanceof Error ? error.name : typeof error
+    );
     return { dishes: shuffleDishes(meal), sample: "lookup-failed" };
   } finally {
     release();

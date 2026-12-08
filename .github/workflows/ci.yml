@@ -42,7 +42,8 @@ jobs:
         run: npm run test:unit
 
       - name: Lint
-        run: npx expo lint
+        # Whole repo (expo lint only covers app/ and components/).
+        run: npx eslint --max-warnings=0 .
 
       - name: Check store listing
         env:

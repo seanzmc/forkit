@@ -13,6 +13,21 @@ module.exports = ({ config }) => {
     process.env.GOOGLE_SERVICES_JSON ||
     (fs.existsSync(local) ? "./google-services.json" : undefined);
 
+  // A production Android build without the Firebase file still succeeds, but
+  // the app can't get FCM push tokens, so match pushes silently stop. Fail the
+  // EAS build instead. Local `expo config` (CI included), iOS and preview builds
+  // are unaffected.
+  if (
+    !googleServicesFile &&
+    process.env.EAS_BUILD === "true" &&
+    process.env.EAS_BUILD_PROFILE === "production" &&
+    process.env.EAS_BUILD_PLATFORM === "android"
+  ) {
+    throw new Error(
+      "Production Android build has no google-services.json: set the GOOGLE_SERVICES_JSON file env var for the production environment in EAS."
+    );
+  }
+
   if (process.env.EAS_BUILD_PROFILE !== "preview") {
     return {
       ...config,
@@ -55,8 +70,22 @@ module.exports = ({ config }) => {
     });
   }
 
+  // Expo Router's origin is the base URL for links the app builds; on preview
+  // it must be staging too, or those links would point at production.
+  const stagingOrigin = `https://${STAGING_HOST}`;
+  const plugins = (config.plugins ?? []).map((plugin) =>
+    Array.isArray(plugin) && plugin[0] === "expo-router"
+      ? [plugin[0], { ...plugin[1], origin: stagingOrigin }]
+      : plugin
+  );
+
   return {
     ...config,
+    plugins,
+    extra: {
+      ...config.extra,
+      router: { ...config.extra?.router, origin: stagingOrigin },
+    },
     ios: {
       ...config.ios,
       associatedDomains,

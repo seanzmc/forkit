@@ -1,7 +1,6 @@
 const MAX_URL_LENGTH = 2048;
 const MAX_PHONE_LENGTH = 40;
 // Reject ASCII control characters (including CR/LF/tabs) before URL parsing.
-// eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 function parseUrl(
