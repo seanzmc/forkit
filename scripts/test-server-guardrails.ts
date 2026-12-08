@@ -34,7 +34,7 @@ import {
   resolvePublicOrigin,
 } from "../server/origin";
 import { sanitizePhotoAuthors, sanitizePlaceAttributions } from "../server/places";
-import { safeGoogleMapsUrl, safeHttpsUrl, safeWebUrl } from "../server/safe-url";
+import { safeGoogleMapsUrl, safeHttpsUrl, safeTelUrl, safeWebUrl } from "../shared/safe-url";
 import {
   assignMemberAlias,
   generateCode,
@@ -530,6 +530,8 @@ describe("third-party URL sanitization (#18)", () => {
     }
     assert.equal(safeWebUrl("javascript:alert(1)"), undefined);
     assert.equal(safeWebUrl("tel:+15551234567"), undefined);
+    assert.equal(safeTelUrl("(555) 123-4567"), "tel:5551234567");
+    assert.equal(safeTelUrl("+1 555-123-4567;123"), undefined);
   });
 
   it("sanitizes photo author URIs while preserving displayName", () => {

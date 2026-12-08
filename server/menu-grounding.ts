@@ -74,7 +74,7 @@ function parseDishes(text: string): GroundedDish[] {
 
 import type { Meal } from "../lib/food-data";
 import { isBreakfastDish } from "./chain-menus";
-import { safeGoogleMapsUrl } from "./safe-url";
+import { safeGoogleMapsUrl } from "../shared/safe-url";
 
 // Places API ids come back as "ChIJ..."; grounding chunks may prefix "places/".
 const samePlace = (a?: string, b?: string) =>

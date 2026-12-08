@@ -7,7 +7,7 @@ import { examplePhotoFor, type DishPhoto } from "./dish-photos";
 import { acquirePlacesSlot } from "./limits";
 import { dealDeck, openAt, pickRandom, type OpeningPeriod } from "./matching";
 import { fetchPopularDishes, menuGroundingEnabled, type GroundedMenu } from "./menu-grounding";
-import { safeGoogleMapsUrl, safeHttpsUrl, safeWebUrl } from "./safe-url";
+import { safeGoogleMapsUrl, safeHttpsUrl, safeWebUrl } from "../shared/safe-url";
 
 const GOOGLE_API_KEY = process.env.GOOGLE_PLACES_API_KEY || "";
 const PLACES_API_BASE = "https://places.googleapis.com/v1";

@@ -47,6 +47,9 @@ jobs:
       - name: Check swipe deck reducer
         run: npx tsx --test scripts/test-swipe-reducer.ts
 
+      - name: Check client hardening
+        run: npx tsx --test scripts/test-client-hardening.ts
+
       - name: Check server security guardrails
         run: npx tsx --test scripts/test-server-guardrails.ts
 
