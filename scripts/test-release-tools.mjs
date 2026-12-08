@@ -488,3 +488,23 @@ describe("staging backend and preview config isolation", () => {
     assert.doesNotThrow(() => resolve({ ...easProdAndroid, EAS_BUILD_PROFILE: "preview" }));
   });
 });
+
+describe(".easignore", () => {
+  const repoRoot = path.resolve(import.meta.dirname, "..");
+  const rules = (file) =>
+    fs
+      .readFileSync(path.join(repoRoot, file), "utf8")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith("#"));
+
+  it("keeps every .gitignore rule, because EAS uses it instead of .gitignore", () => {
+    const easignore = new Set(rules(".easignore"));
+    const missing = rules(".gitignore").filter((rule) => !easignore.has(rule));
+    assert.deepEqual(missing, [], "add these .gitignore rules to .easignore");
+  });
+
+  it("leaves agent worktrees out of the EAS upload", () => {
+    assert.ok(rules(".easignore").includes(".claude/"));
+  });
+});
