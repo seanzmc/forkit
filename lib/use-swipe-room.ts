@@ -140,6 +140,10 @@ export function useSwipeRoom(
     }
     stop.current = disconnect;
     retry.current = reconnect;
+    // Reset here, not during render: it must run after the previous room's
+    // cleanup has closed its socket, so a late "joined" from that socket can't
+    // overwrite the new room's status.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setStatus("connecting");
     void connect();
     const sub = AppState.addEventListener("change", (state) => {

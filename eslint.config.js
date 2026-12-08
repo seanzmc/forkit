@@ -15,8 +15,8 @@ module.exports = defineConfig([
     ],
   },
   {
-    // CommonJS scripts run under Node.
-    files: ["**/*.cjs"],
+    // CommonJS files run under Node.
+    files: ["**/*.cjs", "app.config.js"],
     languageOptions: {
       globals: { __dirname: "readonly", __filename: "readonly" },
     },

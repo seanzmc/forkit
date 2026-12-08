@@ -14,7 +14,9 @@
 // key once an appropriate agreement is recorded. Any failure returns null and
 // the caller falls back to cuisine-based "suggested" dishes.
 
-import type { GroundedSource } from "../lib/food-data";
+import type { GroundedSource, Meal } from "../lib/food-data";
+import { safeGoogleMapsUrl } from "../shared/safe-url";
+import { isBreakfastDish } from "./chain-menus";
 
 const GEMINI_API_KEY =
   process.env.ENABLE_GEMINI_MENU_GROUNDING === "true"
@@ -71,10 +73,6 @@ function parseDishes(text: string): GroundedDish[] {
   }
   return dishes;
 }
-
-import type { Meal } from "../lib/food-data";
-import { isBreakfastDish } from "./chain-menus";
-import { safeGoogleMapsUrl } from "../shared/safe-url";
 
 // Places API ids come back as "ChIJ..."; grounding chunks may prefix "places/".
 const samePlace = (a?: string, b?: string) =>

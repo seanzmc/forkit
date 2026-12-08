@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import type { IncomingMessage } from "node:http";
 import { describe, it } from "node:test";
 import {
@@ -696,5 +697,58 @@ describe("queued concurrency gate and async Places slot (N3)", () => {
 
     placesIpLimiter.reset();
     placesGlobalLimiter.reset();
+  });
+});
+
+describe("Places failure logging", () => {
+  it("never logs an upstream response body", () => {
+    // Run in a child process: places.ts reads GOOGLE_PLACES_API_KEY at import.
+    // Google's error bodies can quote the request (coordinates included), and a
+    // JSON parse error's message quotes the body, so neither may reach the log.
+    const script = `
+      const SENTINEL = "SENTINEL_BODY_51.50741_-0.12784";
+      const logs = [];
+      for (const level of ["log", "info", "warn", "error"]) {
+        console[level] = (...args) => logs.push(args.map((a) => String(a?.stack ?? a)).join(" "));
+      }
+      const responses = [
+        [400, JSON.stringify({ error: { message: "Invalid value: " + SENTINEL } })],
+        [200, SENTINEL + " is not JSON"],
+      ];
+      let call = 0;
+      globalThis.fetch = async () => {
+        const [status, body] = responses[call++];
+        return new Response(body, { status });
+      };
+      const { fetchNearbyRestaurants } = await import("./server/places.ts");
+      const samples = [];
+      for (let i = 0; i < responses.length; i++) {
+        samples.push((await fetchNearbyRestaurants(51.5, -0.12, 1000, "dinner", null)).sample);
+      }
+      process.stdout.write(JSON.stringify({ logs, samples, calls: call }));
+    `;
+    const out = execFileSync(
+      process.execPath,
+      ["--import", "tsx", "--input-type=module", "-e", script],
+      {
+        cwd: process.cwd(),
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GOOGLE_PLACES_API_KEY: "test-key",
+          ENABLE_GEMINI_MENU_GROUNDING: "false",
+          ENABLE_SPOONACULAR_MENUS: "false",
+        },
+      }
+    );
+    const { logs, samples, calls } = JSON.parse(out) as {
+      logs: string[];
+      samples: string[];
+      calls: number;
+    };
+    assert.equal(calls, 2, "both Places requests were made");
+    assert.deepEqual(samples, ["lookup-failed", "lookup-failed"]);
+    assert.ok(logs.some((line) => line.includes("HTTP 400")), "status is logged");
+    for (const line of logs) assert.ok(!line.includes("SENTINEL"), `leaked: ${line}`);
   });
 });

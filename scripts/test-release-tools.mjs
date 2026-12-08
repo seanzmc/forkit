@@ -419,4 +419,72 @@ describe("staging backend and preview config isolation", () => {
       else process.env.EAS_BUILD_PROFILE = previousProfile;
     }
   });
+
+  const ENV_KEYS = ["EAS_BUILD", "EAS_BUILD_PROFILE", "EAS_BUILD_PLATFORM", "GOOGLE_SERVICES_JSON"];
+  function withEnv(env, fn) {
+    const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
+    try {
+      for (const k of ENV_KEYS) {
+        if (env[k] === undefined) delete process.env[k];
+        else process.env[k] = env[k];
+      }
+      return fn();
+    } finally {
+      for (const k of ENV_KEYS) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    }
+  }
+  const PRODUCTION_ORIGIN = "https://forkit-server-production.up.railway.app";
+  const STAGING_ORIGIN = "https://forkit-server-staging.up.railway.app";
+  const routerOrigins = (resolved) => [
+    resolved.extra?.router?.origin,
+    resolved.plugins?.find((p) => Array.isArray(p) && p[0] === "expo-router")?.[1]?.origin,
+  ];
+
+  it("moves Router origins to staging only for preview; other profiles match the unset config", () => {
+    const appJson = JSON.parse(fs.readFileSync(path.join(repoRoot, "app.json"), "utf8"));
+    const resolveConfig = require(path.join(repoRoot, "app.config.js"));
+    const resolve = (profile) =>
+      withEnv({ EAS_BUILD_PROFILE: profile }, () => resolveConfig({ config: appJson.expo }));
+
+    const unset = resolve(undefined);
+    assert.deepEqual(routerOrigins(unset), [PRODUCTION_ORIGIN, PRODUCTION_ORIGIN]);
+    // Development clients run against local/LAN servers: no staging links.
+    for (const profile of ["production", "development", "development-simulator"]) {
+      assert.deepEqual(resolve(profile), unset, `${profile} differs from the unset config`);
+    }
+    assert.deepEqual(routerOrigins(resolve("preview")), [STAGING_ORIGIN, STAGING_ORIGIN]);
+    // Base config is not mutated.
+    assert.deepEqual(routerOrigins(appJson.expo), [PRODUCTION_ORIGIN, PRODUCTION_ORIGIN]);
+  });
+
+  it("fails only an EAS production Android build that has no Firebase file", (t) => {
+    if (fs.existsSync(path.join(repoRoot, "google-services.json"))) {
+      t.skip("a local google-services.json is present");
+      return;
+    }
+    const appJson = JSON.parse(fs.readFileSync(path.join(repoRoot, "app.json"), "utf8"));
+    const resolveConfig = require(path.join(repoRoot, "app.config.js"));
+    const resolve = (env) => withEnv(env, () => resolveConfig({ config: appJson.expo }));
+    const easProdAndroid = {
+      EAS_BUILD: "true",
+      EAS_BUILD_PROFILE: "production",
+      EAS_BUILD_PLATFORM: "android",
+    };
+
+    assert.throws(() => resolve(easProdAndroid), /google-services\.json/);
+    // With the EAS file env var the build resolves and uses it.
+    assert.equal(
+      resolve({ ...easProdAndroid, GOOGLE_SERVICES_JSON: "/tmp/google-services.json" }).android
+        ?.googleServicesFile,
+      "/tmp/google-services.json"
+    );
+    // Local/CI `expo config`, iOS production and Android preview never throw.
+    assert.doesNotThrow(() => resolve({}));
+    assert.doesNotThrow(() => resolve({ EAS_BUILD_PROFILE: "production" }));
+    assert.doesNotThrow(() => resolve({ ...easProdAndroid, EAS_BUILD_PLATFORM: "ios" }));
+    assert.doesNotThrow(() => resolve({ ...easProdAndroid, EAS_BUILD_PROFILE: "preview" }));
+  });
 });

@@ -25,7 +25,7 @@ const log = console.log;
 // Bump this when the privacy policy text changes.
 const PRIVACY_LAST_UPDATED = "8 December 2026";
 const PRIVACY_CONTACT_EMAIL =
-  process.env.PRIVACY_CONTACT_EMAIL || "seanzmc9613@gmail.com";
+  process.env.PRIVACY_CONTACT_EMAIL || "support.forkit@seanzmc.com";
 const APP_STORE_URL = process.env.APP_STORE_URL ||
   "https://apps.apple.com/us/app/forkit-swipe-to-decide/id6819387031";
 const PLAY_STORE_URL = process.env.PLAY_STORE_URL;
@@ -246,7 +246,7 @@ function configureExpoAndLanding(app: express.Application, publicOrigin: PublicO
 
   // Tester guides, which used to be Claude artifacts: /iphone installs from
   // the App Store, /android walks people through the Play closed test.
-  const guidePages: Array<[string[], string]> = [
+  const guidePages: [string[], string][] = [
     [["/iphone", "/testers"], "testers-guide.html"],
     [["/android", "/android-testers"], "android-testers-guide.html"],
   ];
