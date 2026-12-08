@@ -1,0 +1,66 @@
+# What EAS Build leaves out of the project archive it uploads.
+# When this file exists EAS uses it INSTEAD of .gitignore, so it must keep
+# every .gitignore rule (secrets included). scripts/test-release-tools.mjs
+# fails if a .gitignore rule is missing here: add new rules to both files.
+
+# Agent worktrees and settings. Git skips nested worktrees, EAS does not:
+# without this each build uploaded ~660 MB of duplicate checkouts.
+.claude/
+
+# ---- Everything below mirrors .gitignore ----
+
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+static-build/
+
+# server build output
+server_dist/
+
+# Native
+ios/
+android/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files (keep sanitized .env.example trackable if added)
+.env
+.env.*
+!.env.example
+
+# typescript
+*.tsbuildinfo
+.vercel
+
+# Claude Code local skills cache
+.local/
+expo-config.json
+
+# Firebase config for Android push (repo is public; EAS gets it from the GOOGLE_SERVICES_JSON env var)
+google-services.json
+
+# Play service-account key for eas submit (see docs/release.md)
+play-service-account.json
