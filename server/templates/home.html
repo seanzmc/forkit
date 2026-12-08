@@ -4,15 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>APP_NAME_PLACEHOLDER | Swipe right on dinner</title>
-  <meta name="description" content="Try ForkIt’s swipe deck. Pick recipes to cook or places to eat, invite your friends, and find a dinner you agree on.">
-  <meta name="theme-color" content="#171412">
+  <meta name="description" content="ForkIt settles where to eat and what to cook. Everyone swipes on their own phone, and when your group agrees, dinner is decided. Free on iPhone.">
+  <meta name="theme-color" content="#0F0F0F">
   <meta property="og:title" content="APP_NAME_PLACEHOLDER | Swipe right on dinner">
-  <meta property="og:description" content="A recipe or a restaurant? Try a swipe and find your dinner match.">
+  <meta property="og:description" content="Stop asking “where do you want to eat?” Swipe with your group and let the match decide.">
   <meta property="og:image" content="BASE_URL_PLACEHOLDER/home-media/r7.webp">
   <meta name="apple-itunes-app" content="app-id=6819387031">
   <link rel="icon" href="/assets/images/favicon.png">
-  <link rel="stylesheet" href="/home-media/home.css?v=3">
-  <script defer src="/home-media/home.js?v=3"></script>
+  <link rel="preload" href="/home-media/poppins-extrabold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="/home-media/home.css?v=5">
+  <script defer src="/home-media/home.js?v=5"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -20,29 +21,34 @@
     <symbol id="i-pass" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="m9 3-5 5 5 5M4 8h9a7 7 0 1 1-6.3 10"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 4 13 8-13 8z"/></symbol>
-    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
     <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></symbol>
     <symbol id="i-muted" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm14 1 5 5m0-5-5 5"/></symbol>
   </svg>
   <a class="skip" href="#main">Skip to content</a>
-  <header>
+  <header class="top">
     <div class="wrap nav">
-      <a class="brand" aria-label="ForkIt home" href="#main"><img src="/assets/images/icon.png" width="38" height="38" alt="">Fork<span>It</span></a>
-      <nav aria-label="Main navigation"><a href="#swipe-demo">Swipe demo</a><a href="#how-it-works">Inside the app</a></nav>
-      <a class="nav-cta" href="#get-forkit">Get ForkIt <span aria-hidden="true">↗</span></a>
+      <a class="brand" aria-label="ForkIt home" href="/"><img src="/assets/images/icon.png" width="36" height="36" alt="">Fork<span>It</span></a>
+      <nav aria-label="Main navigation"><a href="#how-it-works">How it works</a><a href="#modes">Cook or dine</a></nav>
+      <a class="nav-cta" href="#get-forkit">Get the app</a>
     </div>
   </header>
   <main id="main">
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap hero-grid">
         <div class="intro">
-          <a class="preview-link" data-preview href="/home-media/app-preview-1.0.5.mp4"><span class="play-disc"><svg class="icon"><use href="#i-play"/></svg></span> Watch the app <span class="duration">16s</span></a>
-          <h1 id="hero-title">Swipe right <br>on <em>dinner.</em></h1>
-          <p class="lead">Find a recipe to cook or a spot to eat. Everyone swipes on their own phone. When your tastes line up, dinner is decided.</p>
+          <ol class="standoff" aria-label="The usual conversation">
+            <li style="--i:0">“Where do you want to eat?”</li>
+            <li style="--i:1">“I don’t mind. You pick.”</li>
+            <li style="--i:2">“Anything’s fine.”</li>
+            <li style="--i:3">“Not that, though.”</li>
+          </ol>
+          <h1 id="hero-title"><span>Swipe right</span> <span>on dinner.</span></h1>
+          <p class="lead">Everyone swipes on their own phone, through recipes to cook or places nearby. When your group likes the same thing, dinner is decided.</p>
           <div class="stores">STORE_BUTTONS_PLACEHOLDER</div>
+          <a class="preview-link" data-preview href="/home-media/app-preview-1.0.5.mp4"><span class="play-disc"><svg class="icon"><use href="#i-play"/></svg></span>Watch a 16-second round</a>
         </div>
         <div class="demo" id="swipe-demo" aria-label="Interactive two-person swipe demo">
-          <div class="orbit orbit-one" aria-hidden="true"></div><div class="orbit orbit-two" aria-hidden="true"></div>
+          <div class="plate" aria-hidden="true"></div>
           <div class="demo-inner">
             <div class="demo-tools requires-js">
               <div class="switcher" role="group" aria-label="Demo deck"><button type="button" data-mode="cook-in" aria-pressed="true">Cook In</button><button type="button" data-mode="dine-out" aria-pressed="false">Dine Out</button></div>
@@ -54,11 +60,11 @@
               <article class="dish-card" id="dish" aria-label="Dish card">
                 <img class="dish-photo" src="/home-media/r7.webp" width="760" height="510" alt="" fetchpriority="high" draggable="false">
                 <div class="shade"></div>
-                <div class="card-header"><span class="card-tag">Cook In</span><button class="card-recipe requires-js" type="button">View recipe ↗</button><span class="counter">01 / 03</span></div>
+                <div class="card-header"><span class="card-tag">Cook In</span><button class="card-recipe requires-js" type="button">View recipe</button><span class="counter">01 / 03</span></div>
                 <span class="stamp" aria-hidden="true"></span>
-                <div class="card-info"><span class="dish-meta">Italian · 30 min</span><h2 class="dish-name">Homemade Margherita Pizza</h2><p class="dish-detail">Hand-stretched dough, San Marzano sauce, fresh mozzarella, basil, olive oil</p></div>
+                <div class="card-info"><span class="dish-meta">Italian, 30 min</span><h2 class="dish-name">Homemade Margherita Pizza</h2><p class="dish-detail">Hand-stretched dough, San Marzano sauce, fresh mozzarella, basil, olive oil</p></div>
               </article>
-              <div class="result" hidden><div class="result-art"></div><div class="result-copy"><span class="result-label"></span><h2></h2><p></p><button class="matched-recipe" type="button" hidden>See the recipe ↗</button><button class="restart" type="button">Try another round <svg class="icon"><use href="#i-undo"/></svg></button></div></div>
+              <div class="result" hidden><div class="result-art"></div><div class="result-copy"><span class="result-label"></span><h2></h2><p></p><button class="matched-recipe" type="button" hidden>See the recipe</button><button class="restart" type="button">Try another round <svg class="icon"><use href="#i-undo"/></svg></button></div></div>
               <div class="confetti" aria-hidden="true"></div>
             </div>
             <div class="vote-row requires-js" role="group" aria-label="Vote on this dish">
@@ -66,36 +72,131 @@
               <button type="button" class="undo icon-button" title="Undo last vote" aria-label="Undo last vote" disabled><svg class="icon"><use href="#i-undo"/></svg></button>
               <button type="button" class="vote like" data-vote="like"><svg class="icon"><use href="#i-heart"/></svg>Like</button>
             </div>
+            <p class="demo-note">You’re swiping with Alex, who has already voted. Drag the card, or use the arrow keys.</p>
           </div>
-          <div class="demo-note">Two-person demo <span>·</span> Alex has already voted</div>
-          <span class="drag-hint requires-js" aria-hidden="true">Try a swipe! <span>⤵</span></span>
+          <span class="drag-hint requires-js" aria-hidden="true">Go on, swipe it</span>
           <p class="sr-only" id="vote-status" role="status"></p>
         </div>
       </div>
     </section>
-    <section class="tour" id="how-it-works" aria-labelledby="tour-title">
-      <div class="wrap">
-        <div class="tour-heading"><h2 id="tour-title">Inside <em>ForkIt.</em></h2><p>From your first swipe to your group’s pick.</p></div>
-        <div class="tour-grid">
-          <div class="chapters">
-            <details open data-images="cook,practice"><summary>Cook In <span aria-hidden="true"></span></summary><div><p>Open straight into a deck of 20 recipes. Swipe right for something you’d eat, left to pass, or tap Undo to bring a card back. View recipe shows what goes into dinner before you vote.</p><a href="/home-media/app-1.0.5-cook.webp">View Cook In screen ↗</a></div></details>
-            <details data-images="places,outcome"><summary>Dine Out <span aria-hidden="true"></span></summary><div><p>Pick a meal and search radius, then browse by place or by dish. Tap the side of a restaurant card to flip through its dishes. Likes on different dishes at the same place can still make a match.</p><a href="/home-media/app-1.0.5-places.webp">View Dine Out screen ↗</a></div></details>
-            <details data-images="group,cook"><summary>Invite friends <span aria-hidden="true"></span></summary><div><p>Open Friends to share an invite link or a six-character room code. The votes you’ve already made count. Everyone sees their own likes and passes.</p><a href="/home-media/app-1.0.5-group.webp">View Friends screen ↗</a></div></details>
-            <details data-images="match,outcome"><summary>Meet your match <span aria-hidden="true"></span></summary><div><p>When at least two people and more than half the room agree, the dinner bell rings and confetti flies. Cook In lets you adjust servings and share a shopping list. Dine Out opens directions, delivery, and restaurant details. No match? Deal another round.</p><a href="/home-media/app-1.0.5-match.webp">View match screen ↗</a></div></details>
-          </div>
-          <div class="screen-stage">
-            <a class="phone-shot rear" href="/home-media/app-1.0.5-practice.webp"><img src="/home-media/app-1.0.5-practice.webp" width="620" height="1347" loading="lazy" alt="Enlarge the practice swipe tutorial"></a>
-            <a class="phone-shot front" href="/home-media/app-1.0.5-cook.webp"><img src="/home-media/app-1.0.5-cook.webp" width="620" height="1347" loading="lazy" alt="Enlarge a Homemade Ramen card being swiped right"></a>
+
+    <section class="round" id="how-it-works" aria-labelledby="round-title">
+      <div class="wrap round-grid">
+        <div class="round-copy">
+          <h2 id="round-title">How a round goes</h2>
+          <p class="round-intro">From “what do you want?” to a table for four, in about as long as it takes to agree on nothing.</p>
+          <ol class="beats">
+            <li class="beat" data-shot="swipe-on-recipes">
+              <h3>Open a deck</h3>
+              <p>ForkIt opens straight into 20 recipes. Tap Dine Out for restaurants near you instead. Swipe right on anything you’d eat, left to pass, and Undo if your thumb was too quick.</p>
+              <img class="beat-shot" src="/home-media/app-1.0.7-swipe-on-recipes.webp" width="620" height="1347" loading="lazy" alt="A Homemade Ramen recipe card being liked">
+            </li>
+            <li class="beat" data-shot="invite-your-friends">
+              <h3>Bring in your table</h3>
+              <p>Open Friends to share an invite link or a six-character room code. They get the same deck, and the votes you’ve already made still count.</p>
+              <img class="beat-shot" src="/home-media/app-1.0.7-invite-your-friends.webp" width="620" height="1347" loading="lazy" alt="The Your group sheet with a room code and Share invite button">
+            </li>
+            <li class="beat" data-shot="browse-restaurants">
+              <h3>Swipe on your own</h3>
+              <p>Everyone swipes on their own phone. You can see how far each person has got, but nobody sees anyone else’s likes. No more agreeing just to be polite.</p>
+              <img class="beat-shot" src="/home-media/app-1.0.7-browse-restaurants.webp" width="620" height="1347" loading="lazy" alt="A sample Prawn Laksa dish card in Dine Out">
+            </li>
+            <li class="beat" data-shot="find-a-match">
+              <h3>Hear the bell</h3>
+              <p>When the group agrees, a dinner bell rings and confetti flies. No match this time? Deal another round.</p>
+              <img class="beat-shot" src="/home-media/app-1.0.7-find-a-match.webp" width="620" height="1347" loading="lazy" alt="A Chicken Parmesan match screen with confetti, titled Tonight’s recipe">
+            </li>
+            <li class="beat" data-shot="head-out-or-order-in">
+              <h3>Go eat</h3>
+              <p>A restaurant match opens directions, a delivery search, its Google Maps page, phone and website. A recipe match opens the recipe and your shopping list.</p>
+              <img class="beat-shot" src="/home-media/app-1.0.7-head-out-or-order-in.webp" width="620" height="1347" loading="lazy" alt="Directions, Order delivery, Google Maps, Call and Website buttons for a restaurant match">
+            </li>
+          </ol>
+        </div>
+        <div class="round-phone" aria-hidden="true">
+          <div class="phone">
+            <img class="on" data-shot="swipe-on-recipes" src="/home-media/app-1.0.7-swipe-on-recipes.webp" width="620" height="1347" loading="lazy" alt="">
+            <img data-shot="invite-your-friends" src="/home-media/app-1.0.7-invite-your-friends.webp" width="620" height="1347" loading="lazy" alt="">
+            <img data-shot="browse-restaurants" src="/home-media/app-1.0.7-browse-restaurants.webp" width="620" height="1347" loading="lazy" alt="">
+            <img data-shot="find-a-match" src="/home-media/app-1.0.7-find-a-match.webp" width="620" height="1347" loading="lazy" alt="">
+            <img data-shot="head-out-or-order-in" src="/home-media/app-1.0.7-head-out-or-order-in.webp" width="620" height="1347" loading="lazy" alt="">
           </div>
         </div>
       </div>
     </section>
-    <section class="get" id="get-forkit" aria-labelledby="get-title"><div class="wrap get-grid">
-      <div class="launch"><img width="260" height="260" src="/assets/images/splash-crossed-forks.webp" alt="ForkIt’s crossed forks"><button class="replay requires-js" type="button"><svg class="icon"><use href="#i-undo"/></svg> Replay launch</button></div>
-      <div><h2 id="get-title">What’s for <em>dinner?</em></h2><p>Invite your table and find out. ForkIt is free on iPhone.</p><div class="stores">STORE_BUTTONS_PLACEHOLDER</div></div>
-    </div></section>
+
+    <section class="rule" aria-labelledby="rule-title">
+      <div class="wrap rule-grid">
+        <h2 id="rule-title">Two yeses and a majority.</h2>
+        <div class="rule-copy">
+          <p>A match needs at least two people, and more than half the room, to like the same thing. In Dine Out that means the same restaurant, so your pad thai and their green curry still count.</p>
+          <figure class="seats">
+            <ul aria-hidden="true">
+              <li class="yes"><svg class="icon"><use href="#i-heart"/></svg></li>
+              <li class="yes"><svg class="icon"><use href="#i-heart"/></svg></li>
+              <li class="yes"><svg class="icon"><use href="#i-heart"/></svg></li>
+              <li><svg class="icon"><use href="#i-pass"/></svg></li>
+              <li><svg class="icon"><use href="#i-pass"/></svg></li>
+            </ul>
+            <figcaption>Three of five liked Bella Napoli. That’s dinner.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="modes" id="modes" aria-labelledby="modes-title">
+      <h2 class="sr-only" id="modes-title">Two ways to decide</h2>
+      <article class="mode">
+        <img src="/home-media/r3.webp" width="760" height="510" loading="lazy" alt="">
+        <div class="mode-copy">
+          <h3>Cook In</h3>
+          <p>Decide what to make tonight.</p>
+          <ul>
+            <li>Read the recipe before you vote</li>
+            <li>Adjust servings and tick off what you already have</li>
+            <li>Share the shopping list with whoever is going to the store</li>
+            <li>No location needed</li>
+          </ul>
+        </div>
+      </article>
+      <article class="mode">
+        <img src="/home-media/d3.webp" width="760" height="510" loading="lazy" alt="">
+        <div class="mode-copy">
+          <h3>Dine Out</h3>
+          <p>Decide where to go, by the dish.</p>
+          <ul>
+            <li>Breakfast, lunch or dinner within the distance you set</li>
+            <li>Browse by place, or by dish across places</li>
+            <li>Opening hours checked when they’re available</li>
+            <li>Directions, delivery search and the menu once you match</li>
+          </ul>
+        </div>
+      </article>
+    </section>
+
+    <section class="get" id="get-forkit" aria-labelledby="get-title">
+      <div class="wrap get-grid">
+        <div class="launch"><img width="260" height="260" src="/assets/images/splash-crossed-forks.webp" alt="ForkIt’s crossed forks"><button class="replay requires-js" type="button"><svg class="icon"><use href="#i-undo"/></svg> Replay</button></div>
+        <div class="get-copy">
+          <h2 id="get-title">Settle dinner tonight.</h2>
+          <p>ForkIt is free on iPhone. Android is in testing, and you can join today.</p>
+          <div class="stores">STORE_BUTTONS_PLACEHOLDER</div>
+        </div>
+      </div>
+    </section>
   </main>
-  <footer><div class="wrap foot"><span>© YEAR_PLACEHOLDER APP_NAME_PLACEHOLDER</span><div><a href="mailto:CONTACT_EMAIL_PLACEHOLDER">Contact support</a><a href="/privacy">Privacy policy</a><a href="/terms">Terms of use</a></div></div></footer>
+  <footer>
+    <div class="wrap foot">
+      <span>© YEAR_PLACEHOLDER APP_NAME_PLACEHOLDER</span>
+      <div class="foot-links">
+        <a href="/iphone">iPhone guide</a>
+        <a href="/android">Android tester guide</a>
+        <a href="mailto:CONTACT_EMAIL_PLACEHOLDER">Contact support</a>
+        <a href="/privacy">Privacy policy</a>
+        <a href="/terms">Terms of use</a>
+      </div>
+    </div>
+  </footer>
   <dialog id="preview" aria-label="ForkIt app preview"><div class="modal-bar"><b>ForkIt in action</b><button type="button" class="icon-button" aria-label="Close preview"><svg class="icon"><use href="#i-pass"/></svg></button></div><video controls playsinline preload="none" aria-label="16-second recording of ForkIt launching, swiping in Dine Out and Cook In, and matching on Homemade Ramen"></video><p>The forks form a heart, the group swipes through restaurants and recipes, and everyone lands on Homemade Ramen.</p></dialog>
   <dialog id="recipe-dialog" aria-labelledby="recipe-title"><div class="modal-bar"><b>Cook In recipe</b><button type="button" class="icon-button" aria-label="Close recipe"><svg class="icon"><use href="#i-pass"/></svg></button></div>
     <div class="recipe-body"><h2 id="recipe-title"></h2><p class="recipe-meta"></p><h3>Ingredients</h3><div class="ingredients"></div><h3>Method</h3><ol class="steps"></ol></div>

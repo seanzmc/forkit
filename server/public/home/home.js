@@ -234,26 +234,22 @@
   deck.addEventListener("lostpointercapture", event => { if (drag?.id === event.pointerId) resetPosition(); });
   deck.addEventListener("pointercancel", event => { if (drag?.id === event.pointerId) resetPosition(); });
 
-  const chapters = all(".chapters details");
-  const descriptions = {
-    cook: "a Homemade Ramen card being swiped right",
-    places: "a sample Prawn Laksa restaurant card",
-    practice: "the practice swipe tutorial",
-    outcome: "the directions and delivery actions for a restaurant match",
-    group: "the Friends room and invite controls",
-    match: "a Chicken Parmesan group match with confetti",
-  };
-  chapters.forEach(chapter => chapter.addEventListener("toggle", () => {
-    if (!chapter.open) return;
-    chapters.forEach(other => { if (other !== chapter) other.open = false; });
-    chapter.dataset.images.split(",").forEach((key, index) => {
-      const anchor = $(index ? ".phone-shot.rear" : ".phone-shot.front");
-      const url = "/home-media/app-1.0.5-" + key + ".webp";
-      anchor.href = url;
-      $("img", anchor).src = url;
-      $("img", anchor).alt = "Enlarge " + descriptions[key];
-    });
-  }));
+  // How a round goes: the step nearest the middle of the screen lights up and
+  // the sticky phone shows its screen.
+  const beats = all(".beat");
+  const screens = all(".phone img");
+  function showBeat(beat) {
+    beats.forEach(other => other.classList.toggle("on", other === beat));
+    screens.forEach(screen => screen.classList.toggle("on", screen.dataset.shot === beat.dataset.shot));
+  }
+  if (beats.length) showBeat(beats[0]);
+  if ("IntersectionObserver" in window) {
+    const beatObserver = new IntersectionObserver(entries => {
+      const visible = entries.filter(entry => entry.isIntersecting);
+      if (visible.length) showBeat(visible[0].target);
+    }, { rootMargin: "-45% 0px -45% 0px" });
+    beats.forEach(beat => beatObserver.observe(beat));
+  }
 
   const dialog = $("#preview");
   const video = $("video", dialog);

@@ -1,5 +1,5 @@
-// Builds the tester guides (docs/testers-guide.html for TestFlight,
-// docs/android-testers-guide.html for the Play closed test) into single
+// Builds the tester guides (server/templates/testers-guide.html for the App Store,
+// server/templates/android-testers-guide.html for the Play closed test) into single
 // self-contained pages. Artifact hosting blocks external images, so the app icon
 // SVG is inlined as a data URI in place of __ICON__.
 const fs = require("fs");
@@ -17,7 +17,7 @@ function dataUri(file) {
 for (const name of guides) {
   const out = path.join(root, "dist", name);
   const html = fs
-    .readFileSync(path.join(root, "docs", name), "utf8")
+    .readFileSync(path.join(root, "server", "templates", name), "utf8")
     .replaceAll("__ICON__", dataUri("icon.svg"));
 
   fs.mkdirSync(path.dirname(out), { recursive: true });

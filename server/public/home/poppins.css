@@ -1,0 +1,4 @@
+@font-face { font-family: Poppins; src: url("./poppins-regular.ttf") format("truetype"); font-weight: 400 500; font-display: swap }
+@font-face { font-family: Poppins; src: url("./poppins-semibold.ttf") format("truetype"); font-weight: 600; font-display: swap }
+@font-face { font-family: Poppins; src: url("./poppins-bold.ttf") format("truetype"); font-weight: 700; font-display: swap }
+@font-face { font-family: Poppins; src: url("./poppins-extrabold.ttf") format("truetype"); font-weight: 800; font-display: swap }
