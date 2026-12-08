@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-48 16 1120 1120">
   <defs>
     <linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1024">
       <stop offset="0.000000" stop-color="#141E25" stop-opacity="0" />
@@ -13,5 +13,5 @@
       <stop offset="1.000000" stop-color="#141E25" stop-opacity="1" />
     </linearGradient>
   </defs>
-  <rect x="0" y="760" width="1024" height="264" fill="url(#fade)" />
+  <rect x="-48" y="760" width="1120" height="376" fill="url(#fade)" />
 </svg>
