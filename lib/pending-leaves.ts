@@ -7,6 +7,7 @@ import {
   flushPendingLeaveQueue,
   nextPendingLeaveRetryDelayMs,
   parsePendingLeaves,
+  PENDING_LEAVE_REQUEST_TIMEOUT_MS,
   type PendingLeave,
 } from "./pending-leaves-logic";
 import { getApiUrl } from "./query-client";
@@ -111,6 +112,8 @@ async function ensureHydrated(): Promise<void> {
 }
 
 async function deliverLeave(entry: PendingLeave): Promise<number | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), PENDING_LEAVE_REQUEST_TIMEOUT_MS);
   try {
     const url = new URL(
       `/api/sessions/${encodeURIComponent(entry.code)}/leave`,
@@ -120,10 +123,13 @@ async function deliverLeave(entry: PendingLeave): Promise<number | null> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ userId: entry.memberId, reconnectToken: entry.reconnectToken }),
+      signal: controller.signal,
     });
     return res.status;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 

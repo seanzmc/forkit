@@ -1,6 +1,9 @@
 export const PENDING_LEAVE_TTL_MS = 65 * 60 * 1000;
 export const MAX_PENDING_LEAVES = 8;
 export const PENDING_LEAVE_RETRY_DELAYS_MS = [5_000, 10_000, 20_000, 30_000, 60_000] as const;
+// Aborts a leave POST that stalls on a bad network, so the flush finishes and
+// the retry backoff takes over instead of waiting on the OS request timeout.
+export const PENDING_LEAVE_REQUEST_TIMEOUT_MS = 10_000;
 const MIN_RETRY_DELAY_MS = 1_000;
 
 export interface PendingLeave {
