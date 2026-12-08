@@ -7,9 +7,8 @@ ForkIt: a group food-decision app. Members join a room by 6-char code, swipe on 
 ```bash
 npm run server:dev    # Express + WebSocket on :5000 (tsx, no watch)
 npm start             # plain `expo start` for local dev
-npm run expo:dev      # Metro / Expo on :8081 (needs REPLIT_DEV_DOMAIN)
 npm run typecheck     # tsc --noEmit
-npm run lint          # expo lint; lint:fix to fix
+npm run lint          # eslint on the whole repo, no warnings allowed; lint:fix to fix
 npm run test:unit     # all offline unit test suites (matching, reducer, hardening, guardrails, release/sync/cleanup, tester workflow)
 npm run sync:status   # are local main, its node_modules, the server and both apps on origin/main?
 node scripts/cleanup-branches.mjs   # report merged/stale branches and idle worktrees; --apply removes them (backs up first)
