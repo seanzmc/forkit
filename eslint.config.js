@@ -4,6 +4,21 @@ const expoConfig = require('eslint-config-expo/flat');
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ["dist/*"],
-  }
+    // Generated output and agent worktrees/skills, never source.
+    ignores: [
+      "dist/**",
+      "server_dist/**",
+      "static-build/**",
+      ".expo/**",
+      ".claude/**",
+      ".local/**",
+    ],
+  },
+  {
+    // CommonJS scripts run under Node.
+    files: ["**/*.cjs"],
+    languageOptions: {
+      globals: { __dirname: "readonly", __filename: "readonly" },
+    },
+  },
 ]);

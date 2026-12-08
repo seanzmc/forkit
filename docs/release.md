@@ -15,7 +15,7 @@ Four copies of the code have to follow `main`; each is kept current automaticall
 
 ## Building and submitting by hand
 
-Production build: `npm run expo:static:build && npm run server:build`, then `npm run server:prod`. Replit's "Project" workflow (`.replit`) starts the server and Metro in parallel.
+Production build: `npm run expo:static:build && npm run server:build`, then `npm run server:prod`.
 
 Push a `v*` tag to build and submit both apps, or trigger `.eas/workflows/production-updates.yml` manually for an OTA update (see "Keeping every part current"); the commands below are for doing builds by hand. iOS builds run on EAS: `npx eas-cli@latest build --profile <development|development-simulator|preview|production> --platform ios`. TestFlight: `npx eas-cli@latest build --profile production --platform ios --auto-submit` builds and uploads to App Store Connect app 6819387031 ("ForkIt: Swipe to Decide", set in `submit.production` in eas.json). eas-cli is deliberately not a dependency; `cli.version` in [eas.json](../eas.json) sets the minimum (24.4.2 fixed Apple sign-in failing with "iTunes service key is empty").
 

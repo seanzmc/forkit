@@ -2,6 +2,18 @@
 
 `main` is protected: every change lands through a pull request. Do not push to `main` directly.
 
+## Outside contributions
+
+ForkIt is not open source. The code is public for reference only, and
+[LICENSE](LICENSE) reserves all rights to Seanzmc LLC. The flow below is how
+the owner and the coding agents working for the owner ship changes; it is not
+an invitation to contribute code.
+
+If you are not the owner and want to suggest something, open an issue. A pull
+request from outside is read as a suggestion only. It is not merged unless the
+owner first agrees in writing that the contributor grants Seanzmc LLC the
+rights to use the change, and the owner may instead re-implement the idea.
+
 ## Flow
 
 1. Never branch or edit in the main checkout (`~/Projects/Fork-it`): it must stay on a clean `main`

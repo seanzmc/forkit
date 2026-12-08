@@ -6,7 +6,7 @@ Please **do not** open a public GitHub issue for security or privacy vulnerabili
 
 Instead, report issues privately using either:
 - **GitHub Private Vulnerability Reporting:** use the *Report a vulnerability* button under the **Security** tab of `seanzmc/forkit` (when enabled), or
-- **Email:** [seanzmc9613@gmail.com](mailto:seanzmc9613@gmail.com) with the subject prefix `[ForkIt Security]`.
+- **Email:** [support.forkit@seanzmc.com](mailto:support.forkit@seanzmc.com) with the subject prefix `[ForkIt Security]`.
 
 Please include steps to reproduce, the affected route/screen or file, and the potential impact. Reports are acknowledged within 7 days.
 
