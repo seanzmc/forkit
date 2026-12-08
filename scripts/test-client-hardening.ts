@@ -12,6 +12,7 @@ import {
   MAX_PENDING_LEAVES,
   nextPendingLeaveRetryDelayMs,
   parsePendingLeaves,
+  PENDING_LEAVE_REQUEST_TIMEOUT_MS,
   PENDING_LEAVE_RETRY_DELAYS_MS,
   PENDING_LEAVE_TTL_MS,
 } from "../lib/pending-leaves-logic";
@@ -367,7 +368,7 @@ describe("offline leave queue logic (#22 client)", () => {
   it("schedules bounded foreground retries, pauses in background, and cleans up once delivered", async () => {
     const store = new Map<string, string>();
     const fetchCalls: string[] = [];
-    let fetchMode: "reject" | "503" | "200" = "reject";
+    let fetchMode: "reject" | "503" | "hang" | "200" = "reject";
     const appState = { currentState: "active" };
 
     let nextTimerId = 1;
@@ -389,9 +390,16 @@ describe("offline leave queue logic (#22 client)", () => {
         AppState: appState,
       },
       "expo/fetch": {
-        fetch: async (url: string) => {
+        fetch: async (url: string, init?: { signal?: AbortSignal }) => {
           fetchCalls.push(url);
+          assert.ok(init?.signal, "leave request must carry an abort signal");
           if (fetchMode === "reject") throw new Error("network down");
+          if (fetchMode === "hang") {
+            // Stalled network: only settles when the request timeout aborts it.
+            return new Promise<never>((_, reject) => {
+              init.signal!.addEventListener("abort", () => reject(new Error("aborted")));
+            });
+          }
           return { status: fetchMode === "503" ? 503 : 200 };
         },
       },
@@ -515,13 +523,29 @@ describe("offline leave queue logic (#22 client)", () => {
       const [resumedId, resumedTimer] = [...scheduled.entries()][0];
       assert.equal(resumedTimer.delay, PENDING_LEAVE_RETRY_DELAYS_MS[0]);
 
-      // 6. Connectivity recovery succeeds (200), clears SecureStore entry, and cancels timers
-      fetchMode = "200";
+      // 6. A stalled request is aborted by its timeout, then the next backoff retry is scheduled
+      fetchMode = "hang";
       scheduled.delete(resumedId);
       resumedTimer.fn();
       await drainMicrotasks();
       assert.equal(fetchCalls.length, 6);
-      assert.equal(fetchCalls[5], "https://api.example.test/api/sessions/ABC123/leave");
+      assert.equal(scheduled.size, 1);
+      const [abortId, abortTimer] = [...scheduled.entries()][0];
+      assert.equal(abortTimer.delay, PENDING_LEAVE_REQUEST_TIMEOUT_MS);
+      scheduled.delete(abortId);
+      abortTimer.fn();
+      await drainMicrotasks();
+      assert.equal(scheduled.size, 1);
+      const [hungRetryId, hungRetryTimer] = [...scheduled.entries()][0];
+      assert.equal(hungRetryTimer.delay, PENDING_LEAVE_RETRY_DELAYS_MS[1]);
+
+      // 7. Connectivity recovery succeeds (200), clears SecureStore entry, and cancels timers
+      fetchMode = "200";
+      scheduled.delete(hungRetryId);
+      hungRetryTimer.fn();
+      await drainMicrotasks();
+      assert.equal(fetchCalls.length, 7);
+      assert.equal(fetchCalls[6], "https://api.example.test/api/sessions/ABC123/leave");
       assert.equal(store.has("forkit_pending_leaves"), false);
       assert.equal(scheduled.size, 0);
     } finally {
