@@ -44,6 +44,9 @@ jobs:
       - name: Check server matching logic
         run: npx tsx --test scripts/test-matching.ts
 
+      - name: Check swipe deck reducer
+        run: npx tsx --test scripts/test-swipe-reducer.ts
+
       - name: Check server security guardrails
         run: npx tsx --test scripts/test-server-guardrails.ts
 

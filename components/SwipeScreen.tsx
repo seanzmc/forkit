@@ -23,21 +23,27 @@ import { getMatchPushRegistration } from "@/lib/push";
 import { playCue, ringForMatch, setSoundsMuted, useSoundsMuted } from "@/lib/sounds";
 import { apiRequest } from "@/lib/query-client";
 import { shareSessionCode } from "@/lib/share-session";
-import { rememberSwipes, type OwnVotes, type ReviewedSwipe, type SwipeVote } from "@/lib/swipe-review";
+import { rememberSwipes, type OwnVotes, type SwipeVote } from "@/lib/swipe-review";
+import {
+  applyUndo,
+  applyVote,
+  choices,
+  createPracticeDeck,
+  createSwipeRoomState,
+  groupCards,
+  guestDeck,
+  matchVoteSave,
+  reduceSwipeRoom,
+  remainingCards,
+  takePendingVoteSave,
+  type DeckState,
+  type SwipeRoomAction,
+  type SwipeRoomState,
+  type SwipeRoomTransition,
+} from "@/lib/swipe-deck-reducer";
 import { useSwipeRoom } from "@/lib/use-swipe-room";
 import type { SessionState, WsMessage } from "@/lib/websocket";
 
-type DeckState = {
-  mode: SessionMode;
-  dishes: Dish[];
-  history: ReviewedSwipe[];
-  dishIndex: number;
-  code?: string;
-  shared: boolean;
-  round: number;
-  session?: SessionState;
-  settings?: DineSettings;
-};
 type Panel = "friends" | "settings" | "round" | "likes" | "history" | "detail" | "sample" | null;
 type Tour = { step: TourStep; deck: DeckState };
 const TOUR_KEY = "seenOnScreenSwipeTourV2";
@@ -65,24 +71,9 @@ const INITIAL_SETTINGS: DineSettings = { meal: "dinner", deck: "places", radius:
 function cookDeck(): DeckState {
   return { mode: "cook-in", dishes: shuffleRecipes(), history: [], dishIndex: 0, shared: false, round: 1 };
 }
-function guestDeck(code: string): DeckState {
-  return { mode: "cook-in", dishes: [], history: [], dishIndex: 0, shared: true, code, round: 1 };
-}
-function cardKey(dish: Dish, byDish: boolean) {
-  return byDish || dish.mode === "cook-in" ? dish.id : (dish.placeId ?? dish.restaurant);
-}
-function groupCards(dishes: Dish[], byDish: boolean) {
-  const groups = new Map<string, Dish[]>();
-  for (const dish of dishes) {
-    const key = cardKey(dish, byDish);
-    const group = groups.get(key);
-    if (group) group.push(dish);
-    else groups.set(key, [dish]);
-  }
-  return [...groups.values()];
-}
-function choices(state: DeckState): OwnVotes {
-  return { round: state.round, swipes: Object.fromEntries(state.history.map((s) => [s.dish.id, s.vote])) };
+function resolveUserId(identity: (RoomIdentity & { code: string }) | null, code?: string): string {
+  const normalized = code?.toUpperCase();
+  return normalized && identity?.code === normalized ? identity.memberId : "";
 }
 async function createDeck(body: object): Promise<{ code: string; dishes: Dish[]; session: SessionState }> {
   const res = await apiRequest("POST", "/api/sessions", { ...body, swipeFirst: true });
@@ -94,7 +85,11 @@ async function createDeck(body: object): Promise<{ code: string; dishes: Dish[];
 
 export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const focused = useIsFocused();
-  const [liveDeck, setDeck] = useState<DeckState>(() => (initialCode ? guestDeck(initialCode) : cookDeck()));
+  const [roomState, setRoomState] = useState<SwipeRoomState>(() =>
+    createSwipeRoomState(initialCode ? guestDeck(initialCode) : cookDeck())
+  );
+  const roomStateRef = useRef(roomState);
+  const { deck: liveDeck, lost, loadingRound, notice } = roomState;
   const [tour, setTour] = useState<Tour | null>(null);
   const tourHistory = useRef<Tour[]>([]);
   const target = useRef<React.ComponentRef<typeof View>>(null);
@@ -102,23 +97,20 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const card = useRef<DishCardHandle>(null);
   const reveal = useSharedValue(0);
   const [outgoing, setOutgoing] = useState<{ dishes: Dish[]; index: number; key: string } | null>(null);
-  const latest = useRef(liveDeck);
   const personal = useRef<Partial<Record<SessionMode, DeckState>>>({});
   const mounted = useRef(true);
   const locked = useRef(false);
   const sharePending = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [lost, setLost] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const [detail, setDetail] = useState<Dish | null>(null);
+  const identityRef = useRef<(RoomIdentity & { code: string }) | null>(null);
   const [roomIdentityState, setRoomIdentityState] = useState<(RoomIdentity & { code: string }) | null>(null);
   const activeRoomCode = liveDeck.code?.toUpperCase();
   const roomIdentity = activeRoomCode && roomIdentityState?.code === activeRoomCode ? roomIdentityState : null;
   const userId = roomIdentity?.memberId ?? "";
   const reconnectToken = roomIdentity?.reconnectToken ?? "";
   const [showHint, setShowHint] = useState(true);
-  const [loadingRound, setLoadingRound] = useState(false);
   const muted = useSoundsMuted();
   const [soundToast, setSoundToast] = useState<{ id: number; muted: boolean } | null>(null);
   const [touched, setTouched] = useState(0);
@@ -127,6 +119,21 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const insets = useSafeAreaInsets();
   const { height, width } = useSafeAreaFrame();
   const compact = height - insets.top - insets.bottom < 620;
+  const dispatchRoom = useCallback((action: SwipeRoomAction): SwipeRoomTransition => {
+    const result = reduceSwipeRoom(roomStateRef.current, action);
+    const { state: nextState, save } = takePendingVoteSave(
+      result.state,
+      resolveUserId(identityRef.current, result.state.deck.code)
+    );
+    if (save) rememberSwipes(save.code, save.userId, save.round, save.history);
+    if (nextState !== roomStateRef.current) {
+      roomStateRef.current = nextState;
+      setRoomState(nextState);
+    }
+    if (result.effects.clearOutgoing) setOutgoing(null);
+    if (result.effects.clearSharePending) sharePending.current = false;
+    return { ...result, state: nextState };
+  }, []);
   useEffect(() => {
     mounted.current = true;
     void AsyncStorage.removeItem("userName").catch(() => {});
@@ -138,27 +145,35 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     if (!activeRoomCode) return;
     let active = true;
     void getRoomIdentity(activeRoomCode).then((id) => {
-      if (active) setRoomIdentityState({ code: activeRoomCode, ...id });
+      if (!active) return;
+      const resolved = { code: activeRoomCode, ...id };
+      identityRef.current = resolved;
+      const current = roomStateRef.current;
+      if (current.deck.code?.toUpperCase() === activeRoomCode) {
+        const { state: nextState, save } = takePendingVoteSave(current, resolved.memberId);
+        if (save) rememberSwipes(save.code, save.userId, save.round, save.history);
+        if (nextState !== current) {
+          roomStateRef.current = nextState;
+          setRoomState(nextState);
+        }
+      }
+      setRoomIdentityState(resolved);
     });
     return () => {
       active = false;
     };
   }, [activeRoomCode]);
   const startTour = useCallback(() => {
-    const current = latest.current;
     // Keep the current card and group visible. A completed deck needs a card
     // to practice on. Room updates continue to go to the live deck throughout.
-    const byDish = (current.session?.deck ?? current.settings?.deck) === "dishes";
-    const votes = new Set(current.history.map(({ dish }) => cardKey(dish, byDish)));
-    const available = current.dishes.some(dish => !votes.has(cardKey(dish, byDish)));
-    const practice = !current.dishes.length ? cookDeck() : available ? current : { ...current, history: [], dishIndex: 0 };
+    const practice = createPracticeDeck(roomStateRef.current.deck, cookDeck);
     setOutgoing(null);
-    setNotice("");
+    dispatchRoom({ type: "set_notice", notice: "" });
     setPanel(null);
     sharePending.current = false;
     tourHistory.current = [];
     setTour({ step: "swipe", deck: practice });
-  }, []);
+  }, [dispatchRoom]);
   const waitingForDeck = !!liveDeck.code && (!liveDeck.dishes.length || liveDeck.session?.status === "lobby");
   useEffect(() => {
     if (!focused || tour || panel || busy || waitingForDeck) return;
@@ -199,102 +214,30 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => { closeTutorial(); return true; });
     return () => sub.remove();
   }, [touring, focused, panel, closeTutorial]);
-  function update(next: DeckState) {
-    latest.current = next;
-    setDeck(next);
-  }
-  function saveVotes(next: DeckState) {
-    update(next);
-    if (next.code && userId) rememberSwipes(next.code, userId, next.round, next.history);
-  }
   function open(which: Panel) {
     if (which !== "friends") sharePending.current = false;
-    setNotice("");
+    dispatchRoom({ type: "set_notice", notice: "" });
     setPanel(which);
   }
   function receive(msg: WsMessage, sent?: OwnVotes) {
-    const previous = latest.current;
-    if ("session" in msg && msg.session.code !== previous.code) return;
-    if (msg.type === "joined" || msg.type === "game_started" || msg.type === "new_round") {
-      const session = msg.session,
-        round = session.round ?? 1;
-      const restored = !previous.dishes.length && sent?.round === round ? sent.swipes : {};
-      if (round !== previous.round) setOutgoing(null);
-      const known = new Map(msg.dishes.map((dish) => [dish.id, dish]));
-      const history =
-        previous.dishes.length && round === previous.round
-          ? previous.history.flatMap((s) =>
-              known.has(s.dish.id) ? [{ dish: known.get(s.dish.id)!, vote: s.vote }] : []
-            )
-          : Object.entries(restored).flatMap(([id, vote]) =>
-              known.has(id) ? [{ dish: known.get(id)!, vote }] : []
-            );
-      const next = {
-        ...previous,
-        mode: session.mode,
-        session,
-        history,
-        round,
-        dishes: msg.dishes,
-        dishIndex: round === previous.round ? previous.dishIndex : 0,
-        shared: previous.shared || session.members.length > 1,
-      };
-      saveVotes(next);
-      setLost(false);
-      setLoadingRound(false);
-      return;
-    }
-    if (msg.type === "member_joined" || msg.type === "member_left") {
-      update({ ...previous, session: msg.session, shared: previous.shared || msg.session.members.length > 1 });
-    } else if (msg.type === "swipe_update" && previous.session) {
-      const members = previous.session.members.map((m) =>
-        m.id !== msg.memberId
-          ? m
-          : {
-              ...m,
-              swiped:
-                "swiped" in msg ? msg.swiped : Math.max(0, (m.swiped ?? 0) + (msg.vote === "undo" ? -1 : 1)),
-            }
-      );
-      update({ ...previous, session: { ...previous.session, members } });
-    } else if (msg.type === "round_loading") {
-      setLoadingRound(true);
-    } else if (msg.type === "match") {
-      sharePending.current = false;
+    const { state, effects } = dispatchRoom({ type: "ws_message", message: msg, sent });
+    if (effects.match) {
+      const matchMsg = effects.match;
       setTour(null);
       setPanel(null);
-      if (previous.dishes.length && previous.code)
-        rememberSwipes(previous.code, userId, previous.round, previous.history);
-      if (!msg.replayed) ringForMatch(msg.session.code);
+      const save = matchVoteSave(state.deck, resolveUserId(identityRef.current, state.deck.code));
+      if (save) rememberSwipes(save.code, save.userId, save.round, save.history);
+      if (!matchMsg.replayed) ringForMatch(matchMsg.session.code);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.replace({
         pathname: "/match",
         params: {
-          dish: JSON.stringify(msg.dish),
-          code: msg.session.code,
-          meal: msg.session.meal,
-          sample: msg.session.sample,
+          dish: JSON.stringify(matchMsg.dish),
+          code: matchMsg.session.code,
+          meal: matchMsg.session.meal,
+          sample: matchMsg.session.sample,
         },
       });
-    } else if (msg.type === "error") {
-      sharePending.current = false;
-      if (msg.message === "Session not found" && previous.dishes.length) {
-        update({
-          ...previous,
-          code: undefined,
-          shared: false,
-          session: previous.mode === "cook-in" ? undefined : previous.session,
-        });
-        setLost(previous.mode === "dine-out");
-        setNotice(
-          previous.mode === "cook-in"
-            ? "This room has ended. Your swipes are here, and you can invite again."
-            : "This room has ended. Your swipes are here. Refresh nearby places to invite again."
-        );
-      } else {
-        setLost(true);
-        setNotice(msg.message === "Session not found" ? "This room has ended." : msg.message);
-      }
     }
   }
   const room = useSwipeRoom(
@@ -302,7 +245,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     userId,
     reconnectToken,
     () => {
-      const current = latest.current;
+      const current = roomStateRef.current.deck;
       return {
         votes: current.dishes.length ? choices(current) : undefined,
       };
@@ -337,9 +280,11 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     sharePending.current = false;
     const code = liveDeck.code;
     void shareSessionCode(code).then((hint) => {
-      if (mounted.current && latest.current.code === code) setNotice(hint);
+      if (mounted.current && roomStateRef.current.deck.code === code) {
+        dispatchRoom({ type: "set_notice", notice: hint });
+      }
     });
-  }, [connected, liveDeck.code, liveDeck.shared, panel, touring]);
+  }, [connected, dispatchRoom, liveDeck.code, liveDeck.shared, panel, touring]);
   const hasVotes = liveDeck.history.length > 0;
   useEffect(() => {
     if (touring || !liveDeck.shared || !connected || !hasVotes || panel) return;
@@ -353,25 +298,27 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }, [connected, liveDeck.code, liveDeck.shared, hasVotes, panel, send, touring]);
   useEffect(() => {
     if (!loadingRound) return;
-    const timer = setTimeout(() => setLoadingRound(false), 40000);
+    const timer = setTimeout(() => dispatchRoom({ type: "set_loading_round", loading: false }), 40000);
     return () => clearTimeout(timer);
-  }, [loadingRound]);
+  }, [dispatchRoom, loadingRound]);
 
   async function run(action: () => Promise<void>) {
     if (locked.current) return;
     locked.current = true;
     setBusy(true);
-    setNotice("");
+    dispatchRoom({ type: "set_notice", notice: "" });
     try {
       await action();
     } catch (e) {
       sharePending.current = false;
       if (mounted.current)
-        setNotice(
-          e instanceof Error && !/^\d{3}:/.test(e.message)
-            ? e.message
-            : "Couldn’t open the room. Check the code or try again."
-        );
+        dispatchRoom({
+          type: "set_notice",
+          notice:
+            e instanceof Error && !/^\d{3}:/.test(e.message)
+              ? e.message
+              : "Couldn’t open the room. Check the code or try again.",
+        });
     } finally {
       locked.current = false;
       if (mounted.current) setBusy(false);
@@ -379,21 +326,20 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }
   function switchDeck(next: DeckState) {
     if (inviteTip === "visible") setInviteTip("dismissed");
-    setOutgoing(null);
-    sharePending.current = false;
-    setLost(false);
-    setLoadingRound(false);
     setShowHint(true);
-    setNotice("");
     setPanel(null);
-    update(next);
+    dispatchRoom({ type: "switch_deck", deck: next });
   }
   async function loadPlaces(settings: DineSettings) {
     const found = await createDeck(await dineRequest(settings));
     if (!mounted.current) return;
-    const previous = latest.current;
+    const previous = roomStateRef.current.deck;
     if (previous.mode === "cook-in") personal.current["cook-in"] = previous;
-    else room.leave();
+    else {
+      room.leave();
+      identityRef.current = null;
+      setRoomIdentityState(null);
+    }
     void rememberDineSettings(settings);
     switchDeck({
       mode: "dine-out",
@@ -429,7 +375,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     }
     const cached = personal.current[mode];
     if (cached || mode === "cook-in") {
-      personal.current[deck.mode] = latest.current;
+      personal.current[deck.mode] = roomStateRef.current.deck;
       switchDeck(cached ?? cookDeck());
     } else {
       void run(async () => loadPlaces(await preferredDineSettings()));
@@ -456,22 +402,22 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }
   async function invite() {
     if (deck.shared && connected && deck.code) {
-      setNotice(await shareSessionCode(deck.code));
+      dispatchRoom({ type: "set_notice", notice: await shareSessionCode(deck.code) });
       return;
     }
     await run(async () => {
       sharePending.current = true;
-      let current = latest.current;
+      const current = roomStateRef.current.deck;
+      let createdRoom: { code: string; dishes: Dish[]; session: SessionState } | undefined;
       if (!current.code && current.mode === "cook-in") {
         const found = await createDeck({ mode: "cook-in", recipeOrder: current.dishes.map((d) => d.id) });
         if (!mounted.current) return;
-        current = { ...latest.current, code: found.code, dishes: found.dishes, session: found.session };
-      } else if (lost || !current.code) {
+        createdRoom = { code: found.code, dishes: found.dishes, session: found.session };
+      } else if (roomStateRef.current.lost || !current.code) {
         throw new Error("This restaurant deck expired. Refresh nearby places to start another.");
       }
-      setLost(false);
-      saveVotes({ ...current, shared: true });
-      if (!connected && current.code === deck.code) room.retry();
+      const { state } = dispatchRoom({ type: "share_room", room: createdRoom });
+      if (!connected && state.deck.code === deck.code) room.retry();
     });
   }
   function join(input: string) {
@@ -479,25 +425,28 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     void run(async () => {
       await apiRequest("GET", "/api/sessions/" + encodeURIComponent(code));
       if (!mounted.current) return;
-      if (latest.current.code === code) {
-        update({ ...latest.current, shared: true });
+      const current = roomStateRef.current.deck;
+      if (current.code === code) {
+        dispatchRoom({ type: "mark_shared" });
         open(null);
         return;
       }
-      personal.current[latest.current.mode] = latest.current;
+      personal.current[current.mode] = current;
       router.push({ pathname: "/swipe/[code]", params: { code } });
       open(null);
     });
   }
   function leaveGroup() {
     room.leave();
+    identityRef.current = null;
+    setRoomIdentityState(null);
     sharePending.current = false;
     if (initialCode) {
       if (router.canGoBack()) router.back();
       else router.replace("/");
       return;
     }
-    const previous = latest.current;
+    const previous = roomStateRef.current.deck;
     if (previous.mode === "cook-in" && previous.dishes.length) {
       switchDeck({ ...previous, code: undefined, session: undefined, shared: false, round: 1 });
     } else {
@@ -510,8 +459,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }
   const byDish = settings.deck === "dishes";
   const cards = useMemo(() => groupCards(deck.dishes, byDish), [deck.dishes, byDish]);
-  const voted = new Set(deck.history.map((s) => cardKey(s.dish, byDish)));
-  const remaining = cards.filter((group) => !voted.has(cardKey(group[0], byDish)));
+  const remaining = remainingCards(deck, cards);
   const top = remaining[0];
   const dish = top?.[deck.dishIndex] ?? top?.[0];
   const likes = deck.history.filter((s) => s.vote === "like");
@@ -541,30 +489,33 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     return () => clearTimeout(timer);
   }, [soundToast]);
   function vote(direction: SwipeVote, item: Dish) {
-    const current = tour?.deck ?? latest.current;
-    if (
-      !canVote || outgoing || (tour && tour.step !== "swipe") ||
-      panel ||
-      !top || !top.includes(item) ||
-      current.code !== deck.code ||
-      current.round !== deck.round ||
-      current.history.some((s) => cardKey(s.dish, byDish) === cardKey(item, byDish))
-    )
-      return false;
-    // Count the vote immediately (including for an invite or reconnect) and
-    // keep its card in front until the slide has actually finished.
-    setOutgoing({ dishes: top, index: deck.dishIndex, key: cardKeyPrefix + top[0].id });
-    const next = { ...current, history: [...current.history, { dish: item, vote: direction }], dishIndex: 0 };
+    if (!canVote || outgoing || panel || !top || !top.includes(item)) return false;
     if (tour) {
+      if (tour.step !== "swipe") return false;
+      const next = applyVote(tour.deck, direction, item);
+      if (!next) return false;
+      // Count the vote immediately (including for an invite or reconnect) and
+      // keep its card in front until the slide has actually finished.
+      setOutgoing({ dishes: top, index: deck.dishIndex, key: cardKeyPrefix + top[0].id });
       advanceTour("undo", next);
     } else {
+      const current = roomStateRef.current.deck;
+      if (current.code !== deck.code || current.round !== deck.round) return false;
+      const { changed } = dispatchRoom({
+        type: "vote",
+        direction,
+        dish: item,
+        expectedCode: deck.code,
+        expectedRound: deck.round,
+      });
+      if (!changed) return false;
+      setOutgoing({ dishes: top, index: deck.dishIndex, key: cardKeyPrefix + top[0].id });
       if (inviteTip === "unseen" && canSuggestInvite) {
         soloSwipes.current += 1;
         if (soloSwipes.current === SOLO_INVITE_SWIPES) setInviteTip("visible");
       } else if (inviteTip === "visible") {
         setInviteTip("dismissed");
       }
-      saveVotes(next);
       if (current.code) room.send({ type: "swipe", dishId: item.id, vote: direction, round: current.round });
     }
     playCue(direction);
@@ -572,21 +523,18 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     return true;
   }
   function undo() {
-    const current = tour?.deck ?? latest.current,
-      last = current.history[current.history.length - 1];
-    if (!last || loadingRound || outgoing || (tour && tour.step !== "undo")) return;
-    const group = cards.find((c) => cardKey(c[0], byDish) === cardKey(last.dish, byDish));
-    const restored = {
-      ...current,
-      history: current.history.slice(0, -1),
-      dishIndex: Math.max(0, group?.findIndex((d) => d.id === last.dish.id) ?? 0),
-    };
+    if (loadingRound || outgoing) return;
     if (tour) {
-      advanceTour("mode", restored);
+      if (tour.step !== "undo") return;
+      const result = applyUndo(tour.deck);
+      if (!result) return;
+      advanceTour("mode", result.deck);
     } else {
+      const current = roomStateRef.current.deck;
+      const { changed, effects } = dispatchRoom({ type: "undo" });
+      if (!changed || !effects.undone) return;
       if (solo && inviteTip === "unseen") soloSwipes.current = Math.max(0, soloSwipes.current - 1);
-      saveVotes(restored);
-      if (current.code) room.send({ type: "undo", dishId: last.dish.id, round: current.round });
+      if (current.code) room.send({ type: "undo", dishId: effects.undone.dish.id, round: current.round });
     }
     void Haptics.selectionAsync();
   }
@@ -602,7 +550,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       switchDeck(cookDeck());
       return;
     }
-    if (room.send({ type: "new_round" })) setLoadingRound(true);
+    if (room.send({ type: "new_round" })) dispatchRoom({ type: "set_loading_round", loading: true });
     else room.retry();
   }
   function viewDetails(item: Dish) {
@@ -749,7 +697,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                 dishes={front}
                 index={outgoing?.index ?? deck.dishIndex}
                 onIndexChange={outgoing || tour ? undefined : (index) => {
-                  update({ ...latest.current, dishIndex: index });
+                  dispatchRoom({ type: "set_dish_index", dishIndex: index });
                   setShowHint(false);
                 }}
                 showHint={showHint}

@@ -19,6 +19,7 @@
    npm run typecheck
    npm run lint
    npx tsx --test scripts/test-matching.ts
+   npx tsx --test scripts/test-swipe-reducer.ts
    npx tsx --test scripts/test-server-guardrails.ts
    node --test scripts/test-sync-status.mjs
    node --test scripts/test-release-tools.mjs
