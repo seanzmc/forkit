@@ -3,6 +3,7 @@ import { Linking, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import Colors from "@/constants/colors";
 import type { Dish, PlacePhotoAuthor } from "@/lib/food-data";
+import { safeGoogleMapsUrl, safeHttpsUrl, safeWebUrl } from "@/shared/safe-url";
 
 function open(url: string) {
   return () => { Linking.openURL(url).catch(() => {}); };
@@ -13,16 +14,19 @@ export function PlaceDetailsAttribution({ dish }: { dish: Dish }) {
   return (
     <View style={styles.row}>
       <Text style={styles.provider}>Google Maps</Text>
-      {dish.placeAttributions?.map(({ provider, providerUri }) => (
-        <Text
-          key={providerUri ?? provider}
-          style={[styles.text, providerUri ? styles.link : null]}
-          accessibilityRole={providerUri ? "link" : undefined}
-          onPress={providerUri ? open(providerUri) : undefined}
-        >
-          {provider}
-        </Text>
-      ))}
+      {dish.placeAttributions?.map(({ provider, providerUri }) => {
+        const href = safeWebUrl(providerUri);
+        return (
+          <Text
+            key={href ?? provider}
+            style={[styles.text, href ? styles.link : null]}
+            accessibilityRole={href ? "link" : undefined}
+            onPress={href ? open(href) : undefined}
+          >
+            {provider}
+          </Text>
+        );
+      })}
     </View>
   );
 }
@@ -41,7 +45,10 @@ export function PlaceDetailsAttribution({ dish }: { dish: Dish }) {
 export function PlacesAttribution({ dish }: { dish: Dish }) {
   if (!dish.placeId && !dish.photoCredit && !dish.menuSource) return null;
   const example = dish.photoCredit;
+  const licenseUrl = safeWebUrl(example?.licenseUrl);
+  const pageUrl = safeWebUrl(example?.pageUrl);
   const googlePhoto = dish.placePhotoCredit;
+  const mapsPhotoUrl = safeGoogleMapsUrl(googlePhoto?.googleMapsUri, { allowProtocolRelative: true });
   const authors: PlacePhotoAuthor[] = googlePhoto?.authors ??
     (dish.photoAuthors ?? []).map((displayName) => ({ displayName }));
   return (
@@ -61,34 +68,43 @@ export function PlacesAttribution({ dish }: { dish: Dish }) {
         <Text style={[styles.text, styles.credit]}>
           {dish.placeId ? "· " : ""}Photo ({example.cropped ? "cropped and resized" : "resized"}): {example.author} ·{" "}
           <Text
-            style={example.licenseUrl ? styles.link : undefined}
-            onPress={example.licenseUrl ? open(example.licenseUrl) : undefined}
+            accessibilityRole={licenseUrl ? "link" : undefined}
+            style={licenseUrl ? styles.link : undefined}
+            onPress={licenseUrl ? open(licenseUrl) : undefined}
           >
             {example.license}
           </Text>{" "}
           ·{" "}
-          <Text style={styles.link} onPress={open(example.pageUrl)}>
+          <Text
+            accessibilityRole={pageUrl ? "link" : undefined}
+            style={pageUrl ? styles.link : undefined}
+            onPress={pageUrl ? open(pageUrl) : undefined}
+          >
             Wikimedia Commons
           </Text>
         </Text>
       ) : null}
-      {!!googlePhoto?.googleMapsUri && (
-        <Text accessibilityRole="link" style={[styles.text, styles.link]} onPress={open(googlePhoto.googleMapsUri)}>
+      {!!mapsPhotoUrl && (
+        <Text accessibilityRole="link" style={[styles.text, styles.link]} onPress={open(mapsPhotoUrl)}>
           View original photo
         </Text>
       )}
-      {authors.map((author, index) => (
-        <View key={author.uri ?? `${author.displayName}-${index}`} style={styles.author}>
-          {!!author.photoUri && <Image source={author.photoUri} cachePolicy="none" style={styles.avatar} />}
-          <Text
-            style={[styles.text, author.uri ? styles.link : null]}
-            accessibilityRole={author.uri ? "link" : undefined}
-            onPress={author.uri ? open(author.uri) : undefined}
-          >
-            Photo by {author.displayName}
-          </Text>
-        </View>
-      ))}
+      {authors.map((author, index) => {
+        const authorUrl = safeGoogleMapsUrl(author.uri, { allowProtocolRelative: true });
+        const avatarUrl = safeHttpsUrl(author.photoUri, { allowProtocolRelative: true });
+        return (
+          <View key={authorUrl ?? `${author.displayName}-${index}`} style={styles.author}>
+            {!!avatarUrl && <Image source={avatarUrl} cachePolicy="none" style={styles.avatar} />}
+            <Text
+              style={[styles.text, authorUrl ? styles.link : null]}
+              accessibilityRole={authorUrl ? "link" : undefined}
+              onPress={authorUrl ? open(authorUrl) : undefined}
+            >
+              Photo by {author.displayName}
+            </Text>
+          </View>
+        );
+      })}
     </View>
   );
 }

@@ -3,13 +3,17 @@ import { Linking, StyleSheet, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import Colors from "@/constants/colors";
 import type { Dish } from "@/lib/food-data";
+import { safeGoogleMapsUrl } from "@/shared/safe-url";
 
 // Dishes from Gemini Maps grounding must be followed immediately by their
 // Google Maps sources, each reachable in one tap, with "Google Maps" shown
 // unmodified. Render this directly after the dish description.
 export function GroundedSource({ dish }: { dish: Dish }) {
-  const sources = dish.groundedSources;
-  if (!sources?.length) return null;
+  const sources = (dish.groundedSources ?? []).flatMap((s) => {
+    const uri = safeGoogleMapsUrl(s.uri);
+    return uri ? [{ title: s.title, uri }] : [];
+  });
+  if (!sources.length) return null;
   return (
     <View style={styles.wrap}>
       <View style={styles.row}>
@@ -20,10 +24,16 @@ export function GroundedSource({ dish }: { dish: Dish }) {
           "Google Maps" goes first so it can never be cut off. */}
       <Text style={styles.sources}>
         <Text style={styles.provider}>Google Maps</Text>
-        {sources.map((s) => (
-          <Text key={s.uri}>
+        {sources.map((s, index) => (
+          <Text key={`${s.uri}-${index}`}>
             {" · "}
-            <Text style={styles.link} onPress={() => Linking.openURL(s.uri)}>
+            <Text
+              accessibilityRole="link"
+              style={styles.link}
+              onPress={() => {
+                void Linking.openURL(s.uri).catch(() => {});
+              }}
+            >
               {s.title}
             </Text>
           </Text>

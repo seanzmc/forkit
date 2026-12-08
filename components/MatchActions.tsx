@@ -13,6 +13,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
 import type { Dish } from "@/lib/food-data";
+import { safeGoogleMapsUrl, safeTelUrl, safeWebUrl } from "@/shared/safe-url";
 
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 
@@ -32,11 +33,13 @@ export function MatchActions({ dish }: { dish: Dish }) {
     "&destination_place_id=" +
     encodeURIComponent(dish.placeId);
   const mapsPage =
-    dish.mapsUrl ||
+    safeGoogleMapsUrl(dish.mapsUrl) ??
     "https://www.google.com/maps/search/?api=1&query=" +
       encodeURIComponent(destination) +
       "&query_place_id=" +
       encodeURIComponent(dish.placeId);
+  const telUrl = safeTelUrl(dish.phone);
+  const websiteUrl = safeWebUrl(dish.website);
   const doorDash =
     "https://www.doordash.com/search/store/" + encodeURIComponent(dish.restaurant) + "/";
   const uberEats = "https://www.ubereats.com/search?q=" + encodeURIComponent(dish.restaurant);
@@ -74,15 +77,15 @@ export function MatchActions({ dish }: { dish: Dish }) {
         <Action icon="navigate" label="Directions" onPress={() => open(googleDirections)} primary />
         {!dish.placeReference && <Action icon="bicycle-outline" label="Order delivery" onPress={delivery} />}
         <Action icon="map-outline" label="Google Maps" onPress={() => open(mapsPage)} />
-        {!!dish.phone && (
+        {!!telUrl && (
           <Action
             icon="call-outline"
             label="Call"
-            onPress={() => open(`tel:${dish.phone!.replace(/[^\d+]/g, "")}`)}
+            onPress={() => open(telUrl)}
           />
         )}
-        {!!dish.website && (
-          <Action icon="globe-outline" label="Website" onPress={() => open(dish.website!)} />
+        {!!websiteUrl && (
+          <Action icon="globe-outline" label="Website" onPress={() => open(websiteUrl)} />
         )}
       </View>
       {!dish.placeReference && (

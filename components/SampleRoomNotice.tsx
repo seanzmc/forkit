@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import Colors from "@/constants/colors";
 import type { SampleReason } from "@/lib/food-data";
+import { sampleRoomNoticeText } from "@/lib/sample-notice";
 
 // A dine-out room built from the made-up fallback restaurants looks just like
 // a real one, so say so before anyone swipes, and on the match screen where
@@ -14,35 +15,14 @@ export function SampleRoomNotice({
   reason?: SampleReason;
   isHost?: boolean;
 }) {
-  const why =
-    reason === "lookup-failed"
-      ? "We couldn't look up restaurants just now"
-      : reason === "no-restaurants"
-      ? isHost
-        ? "No open restaurants were found near you"
-        : "No open restaurants were found near the host"
-      : reason === "no-location"
-        ? isHost
-          ? "Your location was unavailable"
-          : "The host’s location was unavailable"
-        : // A notification from an older server, which sent no reason.
-          "This room couldn't find real restaurants nearby";
-  const fix =
-    reason === "lookup-failed"
-      ? "Try Dine Out again in a little while."
-      : reason === "no-restaurants"
-        ? "Try a larger distance in Dine Out for more places."
-        : "Allow location in Dine Out to see places nearby.";
+  const body = sampleRoomNoticeText(reason, isHost);
 
   return (
     <View style={styles.card}>
       <Ionicons name="information-circle" size={20} color={Colors.accentGold} />
       <View style={styles.textCol}>
         <Text style={styles.title}>Sample restaurants</Text>
-        <Text style={styles.body}>
-          {why}. These are example places to try the app. They have no
-          address, phone or directions. {fix}
-        </Text>
+        <Text style={styles.body}>{body}</Text>
       </View>
     </View>
   );

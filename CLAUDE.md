@@ -17,7 +17,7 @@ npx eas-cli@latest workflow:run .eas/workflows/production-updates.yml   # publis
 npx eas-cli@latest metadata:push --non-interactive    # send App Store listing text + screenshots (needs STORE_COPYRIGHT)
 ```
 
-The app needs both processes running. There is no `npm test`. Local checks are typecheck, lint, `npx tsx --test scripts/test-matching.ts`, `npx tsx --test scripts/test-swipe-reducer.ts`, `npx tsx --test scripts/test-server-guardrails.ts`, `node --test scripts/test-sync-status.mjs`, `node --test scripts/test-release-tools.mjs`, `node --test scripts/test-cleanup-branches.mjs`, and `node --test scripts/android-testers/tests/workflow.cjs`; CI's smoke-test step also boots the server and runs `scripts/test-swipe-progress.mjs` and `scripts/test-match-push.ts` against it. CI (`.github/workflows/ci.yml`) also builds the server, runs a boot/health/create-session smoke test, and asserts release-critical `app.json` values. In a fresh worktree, run `npm ci && npx expo customize tsconfig.json` before typecheck, lint or tests (`expo customize` generates the gitignored `expo-env.d.ts`, without which typecheck fails with implicit-any errors).
+The app needs both processes running. There is no `npm test`. Local checks are typecheck, lint, `npx tsx --test scripts/test-matching.ts`, `npx tsx --test scripts/test-swipe-reducer.ts`, `npx tsx --test scripts/test-client-hardening.ts`, `npx tsx --test scripts/test-server-guardrails.ts`, `node --test scripts/test-sync-status.mjs`, `node --test scripts/test-release-tools.mjs`, `node --test scripts/test-cleanup-branches.mjs`, and `node --test scripts/android-testers/tests/workflow.cjs`; CI's smoke-test step also boots the server and runs `scripts/test-swipe-progress.mjs` and `scripts/test-match-push.ts` against it. CI (`.github/workflows/ci.yml`) also builds the server, runs a boot/health/create-session smoke test, and asserts release-critical `app.json` values. In a fresh worktree, run `npm ci && npx expo customize tsconfig.json` before typecheck, lint or tests (`expo customize` generates the gitignored `expo-env.d.ts`, without which typecheck fails with implicit-any errors).
 
 ## Rules for every coding agent
 
@@ -44,7 +44,7 @@ The app needs both processes running. There is no `npm test`. Local checks are t
 - **Don't add `railway.json` or `railway.toml`.** Server settings live in `.railway/railway.ts`; apply changes with `railway config plan` then `railway config apply`.
 - `metro.config.js` blocks `.local/skills/.tmp-*`; temp agent-skill dirs crashed Metro. Don't remove it.
 - `reactCompiler` is on in `app.json`, so babel-plugin-react-compiler runs on all app code.
-- Path aliases: `@/*` → repo root, `@shared/*` → `shared/`. Theme is fixed dark (`#0F0F0F`, accent `#FF6B35`); Poppins loads in `app/_layout.tsx`, which renders `null` until fonts resolve; colors live in `constants/colors.ts`.
+- Path aliases: `@/*` → repo root, `@shared/*` → `shared/`. Theme is fixed dark (`#0F0F0F`, accent `#FF6B35`); Poppins loads in `app/_layout.tsx`, which renders once fonts load or error so `LaunchSplash` still releases the native splash; colors live in `constants/colors.ts`.
 
 ## Keeping every part current
 

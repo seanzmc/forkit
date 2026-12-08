@@ -18,7 +18,7 @@ import { onMatchTapped } from "@/lib/push";
 import { warmSounds } from "@/lib/sounds";
 import Colors from "@/constants/colors";
 
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 // Expo Router supplies zero insets and a zero frame on web. Measure Safari's
 // viewport so controls stay clear of the Duo's camera and system buttons.
@@ -50,7 +50,7 @@ function RootLayoutNav() {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Poppins_400Regular,
     Poppins_500Medium,
     Poppins_600SemiBold,
@@ -60,7 +60,9 @@ export default function RootLayout() {
   // LaunchSplash takes over the native background while the first route mounts.
   const [splashDone, setSplashDone] = useState(false);
 
-  if (!fontsLoaded) return null;
+  // Render on fontError with fallback typography so ErrorBoundary and
+  // LaunchSplash still mount and release the native splash screen.
+  if (!fontsLoaded && !fontError) return null;
 
   return (
     <ErrorBoundary onError={SplashScreen.hide}>
