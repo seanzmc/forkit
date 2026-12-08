@@ -83,7 +83,7 @@ An optional tour points out the controls on your swipe screen. Try a swipe and w
   ("Closed testing - Alpha", testers = the `forkit-testers@googlegroups.com`
   Google Group) was sent for review on 29 October 2026 with build 8, and
   `eas submit` sends new builds there (`track: "alpha"` in eas.json).
-  Testers join with [docs/android-testers-guide.html](../docs/android-testers-guide.html).
+  Testers join with the [Android tester guide](https://forkit.seanzmc.com/android) ([source](../server/templates/android-testers-guide.html)).
 - **Release notes** for the testing track (500 chars each language):
 
   ```
