@@ -23,10 +23,12 @@ Swipe right on dinner
 
 **Content rights:** "Does your app contain, show, or access third-party
 content?" → **Yes**, and "I have the necessary rights". The app shows
-restaurant data and photos from Google Places and Google Maps grounding, and
-menu items from spoonacular, under those APIs' terms and with their
-attribution shown in-app; the bundled example dish photos are Wikimedia
-Commons images under CC licenses, credited on each card.
+restaurant data and photos from Google Places, under its terms and with its
+attribution shown in-app; the example dish photos are Wikimedia Commons images
+under CC licenses, credited on each card; and the Cook In and sample
+restaurant stock photos are Unsplash images under the Unsplash License (see
+[content-rights.md](content-rights.md)). Gemini Maps grounding and spoonacular
+are off in production; if either is turned on, update this answer first.
 
 **Age rating:** see [review-and-privacy.md](review-and-privacy.md#age-rating).
 

@@ -7,7 +7,7 @@ Share the [Android signup form](https://docs.google.com/forms/d/e/1FAIpQLSdT20Tu
 Because this signup form is off-app and collects verified Google email addresses in a linked Google Sheet and Google Group, keep a short notice in the form description covering:
 - **Purpose:** Used to arrange access to the closed test, send installation instructions, and send one reminder if the signup is still pending after 24 hours.
 - **Retention:** Addresses are kept only for the duration of the closed test and removed from the sheet and group once ForkIt launches publicly on Google Play (or sooner on request).
-- **Withdrawal / deletion:** Testers can leave `forkit-testers@googlegroups.com` at any time or email `seanzmc9613@gmail.com` to have their signup row and group membership deleted.
+- **Withdrawal / deletion:** Testers can leave `forkit-testers@googlegroups.com` at any time or email `support.forkit@seanzmc.com` to have their signup row and group membership deleted.
 
 ## Add a tester
 

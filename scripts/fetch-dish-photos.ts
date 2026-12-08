@@ -143,8 +143,13 @@ function parseArgs() {
     const [flag, value] = [args[i], args[i + 1] ?? ""];
     const [slug, ...rest] = value.split("=");
     if (flag === "--only") value.split(",").forEach((s) => only.add(s.trim()));
-    else if (flag === "--pick") (pick[slug] = Number(rest[0])), only.add(slug);
-    else if (flag === "--source") (source[slug] = rest.join("=")), only.add(slug);
+    else if (flag === "--pick") {
+      pick[slug] = Number(rest[0]);
+      only.add(slug);
+    } else if (flag === "--source") {
+      source[slug] = rest.join("=");
+      only.add(slug);
+    }
   }
   return { only, pick, source };
 }

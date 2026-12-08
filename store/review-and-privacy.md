@@ -53,18 +53,24 @@ If everyone finishes with no match, a member can start another round. After voti
 **Tracking:** No data is used to track you. No App Tracking Transparency
 prompt is needed.
 
-| Apple data type | Collected | Linked to you | Tracking | Purpose |
-| --- | --- | --- | --- | --- |
-| Location → Precise Location | Yes | Yes | No | App Functionality |
-| Contact Info → Name | Yes *(transitional)* | Yes | No | App Functionality |
-| User Content → Product Interaction (swipes) | Yes | Yes | No | App Functionality |
-| Identifiers → User ID (room-scoped random member ID) | Yes | Yes | No | App Functionality |
-| Identifiers → Device ID (push token, `expo-updates` install ID) | Yes | Yes | No | App Functionality, Analytics |
-| Diagnostics → Crash Data (`expo-updates` failed-launch errors) | Yes | No | No | App Functionality |
+| Apple data type | Collected | Linked to you | Tracking | Purpose | Source |
+| --- | --- | --- | --- | --- | --- |
+| Location → Precise Location | Yes | Yes | No | App Functionality | App |
+| Contact Info → Name | Yes *(transitional)* | Yes | No | App Functionality | Older clients only (`≤ 1.0.7`) |
+| Usage Data → Product Interaction (swipes) | Yes | Yes | No | App Functionality | App |
+| Identifiers → User ID (room-scoped random member ID) | Yes | Yes | No | App Functionality | App |
+| Identifiers → Device ID (push token, `expo-updates` install ID) | Yes | Yes | No | App Functionality, Analytics | App (push token) + SDK (`expo-updates`) |
+| Diagnostics → Crash Data (`expo-updates` failed-launch errors) | Yes | No | No | App Functionality | SDK (`expo-updates`) |
+
+**Source** says where each row comes from: **App** is ForkIt's own code
+(declared in `ios.privacyManifests` in `app.json`), **SDK** is data a bundled
+SDK sends itself (declared in that SDK's own privacy manifest, which Xcode
+aggregates), and **older clients only** covers builds still in use that send
+data the current version no longer does.
 
 Notes on the choices:
 
-- **Live `1.0.5` label baseline vs. `1.0.7`/`1.0.8` reconciliation:** The live U.S. App Store label for `1.0.5` declared linked `User ID` and `Product Interaction` (alongside `Precise Location`, `Name`, `Device ID`, and `Crash Data`). The `1.0.7` worksheet accidentally dropped `User ID` and classified swipes under `Other User Content` instead of `Product Interaction`. `1.0.8` reconciles both the App Store Connect worksheet and `ios.privacyManifests` (`PrivacyInfo.xcprivacy`) back to `Identifiers → User ID` (room-scoped random member ID, linked to session state) and `Product Interaction` (like/pass swipe actions, linked to the member ID while the room is open). Check the Xcode Archive Privacy Report (app manifest + CocoaPods/SDK manifests) before submitting `1.0.8`.
+- **Live `1.0.5` label baseline vs. `1.0.7`/`1.0.8` reconciliation:** The live U.S. App Store label for `1.0.5` declared linked `User ID` and `Product Interaction` (alongside `Precise Location`, `Name`, `Device ID`, and `Crash Data`). The `1.0.7` worksheet accidentally dropped `User ID` and classified swipes under `Other User Content` instead of `Usage Data → Product Interaction`. `1.0.8` reconciles both the App Store Connect worksheet and `ios.privacyManifests` (`PrivacyInfo.xcprivacy`) back to `Identifiers → User ID` (room-scoped random member ID, linked to session state) and `Product Interaction` (like/pass swipe actions, linked to the member ID while the room is open). Check the Xcode Archive Privacy Report (app manifest + CocoaPods/SDK manifests) before submitting `1.0.8`.
 - **Precise, not coarse.** `Accuracy.Balanced` returns full coordinates, and
   Apple counts lat/lng with three or more decimals as precise. To claim
   Coarse Location instead, the app would have to round coordinates before

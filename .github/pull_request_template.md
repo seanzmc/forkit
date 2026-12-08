@@ -1,3 +1,5 @@
+<!-- Not the owner? ForkIt is all-rights-reserved. Read "Outside contributions" in CONTRIBUTING.md first: an outside PR is a suggestion and is not merged without a written rights grant. -->
+
 ## What & why
 
 <!-- One or two sentences: what changed and why. -->
