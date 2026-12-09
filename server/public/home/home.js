@@ -357,4 +357,19 @@
   all(".back-card", deck).forEach(view => view.remove());
   render();
   document.documentElement.classList.add("interactive");
+
+  // Scrolling crosses out the hero's conversation. The hero is pinned for the
+  // extra height of its track, and the last stretch holds the finished look.
+  const hero = $(".hero");
+  const track = $(".hero-track");
+  let heroFrame = 0;
+  function syncHero() {
+    heroFrame = 0;
+    const pinned = (track.offsetHeight - hero.offsetHeight) * .85;
+    hero.style.setProperty("--scroll", pinned > 0 ? Math.max(0, Math.min(1, window.scrollY / pinned)) : 1);
+  }
+  const queueHero = () => { heroFrame ||= requestAnimationFrame(syncHero); };
+  window.addEventListener("scroll", queueHero, { passive: true });
+  window.addEventListener("resize", queueHero);
+  syncHero();
 })();
