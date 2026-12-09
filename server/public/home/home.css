@@ -47,18 +47,22 @@ nav a:hover { color: var(--text) }
 .nav-cta { font-size: .88rem; font-weight: 600; text-decoration: none; background: var(--orange); color: var(--on-orange); border-radius: 2rem; padding: .55rem 1.15rem; transition: transform .2s var(--ease-out) }
 .nav-cta:hover { transform: translateY(-1px) }
 
-/* Hero */
-.hero { position: relative; overflow: hidden }
+/* Hero: it stays put for a short scroll while the conversation gets crossed out
+   and the headline takes over. home.js sets --scroll from 0 to 1. */
+.hero { --p: var(--scroll, 0); position: relative; overflow: hidden }
+@media (prefers-reduced-motion: no-preference) {
+  .interactive .hero-track::after { content: ""; display: block; height: 45vh; height: 45svh }
+  .interactive .hero { position: sticky; top: 4.25rem }
+}
 .hero-grid { min-height: min(52rem, calc(100svh - 4.25rem)); display: grid; grid-template-columns: 1.1fr .9fr; align-items: center; gap: clamp(2rem, 4vw, 4rem); padding-block: clamp(2.5rem, 5vw, 4.5rem) }
 .intro { position: relative; z-index: 1 }
-.standoff { display: grid; gap: .3rem; margin-bottom: clamp(1.2rem, 2.4vw, 2rem); font-size: clamp(1rem, 1.5vw, 1.25rem); font-weight: 600; color: #8C8C8C }
-.standoff li { position: relative; width: fit-content; opacity: 0; animation: say .45s var(--ease-out) forwards; animation-delay: calc(var(--i) * .42s + .15s) }
-.standoff li::after { content: ""; position: absolute; left: -.15em; right: -.15em; top: 52%; height: .14em; border-radius: 1em; background: var(--pass); transform: scaleX(0); transform-origin: left; animation: strike .32s ease-in forwards; animation-delay: calc(var(--i) * .42s + .5s) }
+.standoff { display: grid; gap: .3rem; margin-bottom: clamp(1.2rem, 2.4vw, 2rem); font-size: clamp(1rem, 1.5vw, 1.25rem); font-weight: 600; color: var(--soft) }
+.standoff li { --struck: clamp(0, (var(--p) - var(--i) * .2) * 5, 1); position: relative; width: fit-content; opacity: calc(1 - .3 * var(--struck)) }
+.standoff li::after { content: ""; position: absolute; left: -.15em; right: -.15em; top: 52%; height: .14em; border-radius: 1em; background: var(--pass); transform: scaleX(var(--struck)); transform-origin: left }
 h1, h2, h3 { font-family: var(--font); line-height: .98; letter-spacing: -.045em }
 h1 { font-size: clamp(3.6rem, 8.4vw, 8.6rem); font-weight: 800; margin-bottom: clamp(1.2rem, 2vw, 1.75rem) }
-h1 span { display: block; opacity: 0; transform: translateY(.35em); animation: land .7s var(--ease-out) forwards; animation-delay: 1.95s }
-h1 span + span { animation-delay: 2.08s }
-.lead, .hero .stores, .preview-link { opacity: 0; animation: say .6s var(--ease-out) forwards; animation-delay: 2.35s }
+h1 span { display: block }
+h1 span:first-child { color: color-mix(in srgb, var(--orange) clamp(0%, (var(--p) - .75) * 400%, 100%), var(--text)) }
 .lead { max-width: 33rem; color: var(--soft); font-size: clamp(1.05rem, 1.35vw, 1.2rem) }
 .stores { display: flex; flex-wrap: wrap; gap: .9rem 1.4rem; align-items: center; margin-top: 1.9rem }
 .store-badge img { height: 3rem; width: auto }
@@ -69,9 +73,6 @@ h1 span + span { animation-delay: 2.08s }
 .play-disc .icon { width: .72rem; height: .72rem; fill: currentColor; margin-left: 2px }
 .preview-link:hover { color: var(--text) }
 .preview-link:hover .play-disc { background: var(--orange); color: var(--on-orange); border-color: var(--orange) }
-@keyframes say { from { opacity: 0; transform: translateY(.5rem) } to { opacity: 1; transform: none } }
-@keyframes strike { to { transform: scaleX(1) } }
-@keyframes land { to { opacity: 1; transform: none } }
 
 /* The deck sits on a plate */
 .demo { position: relative; isolation: isolate; display: grid; justify-items: center; padding-block: 1rem }
@@ -240,7 +241,9 @@ dialog p { font-size: .82rem; color: var(--soft); padding: .65rem .3rem .1rem }
   .demo-inner { width: 90% }
   .vote { padding-inline: 1rem }
 }
+@media (scripting: none) { .hero { --p: 1 } }
 @media (prefers-reduced-motion: reduce) {
+  .hero { --p: 1 }
   html { scroll-behavior: auto }
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important }
 }
