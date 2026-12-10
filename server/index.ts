@@ -1,7 +1,6 @@
 import express from "express";
 import type { Request, Response, NextFunction } from "express";
-import { DISHES, RECIPES } from "../lib/food-data";
-import { ingredientText, RECIPE_DETAILS } from "../lib/recipes";
+import { getAppName, registerWebsite } from "../website/site";
 import { describeRequestError } from "./error-log";
 import { TRUST_PROXY_HOPS } from "./limits";
 import {
@@ -10,6 +9,8 @@ import {
   isAllowedBrowserOrigin,
   resolveAllowedOrigins,
   resolvePublicOrigin,
+  resolveWebsiteOrigin,
+  websiteRedirect,
   type PublicOrigin,
 } from "./origin";
 import { registerRoutes } from "./routes";
@@ -21,17 +22,6 @@ const app = express();
 // Express req.ip aligned with WebSocket clientIpFromIncoming() for rate limits.
 app.set("trust proxy", TRUST_PROXY_HOPS);
 const log = console.log;
-
-// Bump this when the privacy policy text changes.
-const PRIVACY_LAST_UPDATED = "8 December 2026";
-const PRIVACY_CONTACT_EMAIL =
-  process.env.PRIVACY_CONTACT_EMAIL || "support.forkit@seanzmc.com";
-const APP_STORE_URL = process.env.APP_STORE_URL ||
-  "https://apps.apple.com/us/app/forkit-swipe-to-decide/id6819387031";
-const PLAY_STORE_URL = process.env.PLAY_STORE_URL;
-// Until the Play listing is public, Android people request the closed test.
-const ANDROID_SIGNUP_URL =
-  "https://docs.google.com/forms/d/e/1FAIpQLSdT20TuugOF8F2Axs1h2ID_9IR5RMJs584phhH9FrKOma3EMA/viewform";
 
 function setupCors(app: express.Application, allowedOrigins: ReadonlySet<string>) {
   app.use((req, res, next) => {
@@ -92,17 +82,6 @@ function setupRequestLogging(app: express.Application) {
   });
 }
 
-function getAppName(): string {
-  try {
-    const appJsonPath = path.resolve(process.cwd(), "app.json");
-    const appJsonContent = fs.readFileSync(appJsonPath, "utf-8");
-    const appJson = JSON.parse(appJsonContent);
-    return appJson.expo?.name || "App Landing Page";
-  } catch {
-    return "App Landing Page";
-  }
-}
-
 function serveExpoManifest(platform: string, res: Response) {
   const manifestPath = path.resolve(
     process.cwd(),
@@ -148,15 +127,11 @@ function serveLandingPage({
   res.status(200).send(html);
 }
 
-function storeButtons(): string {
-  const apple = `<a class="store-badge" href="${escapeHtml(APP_STORE_URL)}"><img src="/home-media/app-store-badge.svg" width="144" height="48" alt="Download on the App Store"></a>`;
-  const android = PLAY_STORE_URL
-    ? `<a class="play-link" href="${escapeHtml(PLAY_STORE_URL)}">Get it on Google Play</a>`
-    : `<a class="play-link" href="${escapeHtml(ANDROID_SIGNUP_URL)}">Join the Android test</a>`;
-  return apple + android;
-}
-
-function configureExpoAndLanding(app: express.Application, publicOrigin: PublicOrigin) {
+function configureExpoAndLanding(
+  app: express.Application,
+  publicOrigin: PublicOrigin,
+  websiteOrigin: string | null,
+) {
   const templatePath = path.resolve(
     process.cwd(),
     "server",
@@ -166,99 +141,9 @@ function configureExpoAndLanding(app: express.Application, publicOrigin: PublicO
   const landingPageTemplate = fs.readFileSync(templatePath, "utf-8");
   const appName = getAppName();
 
-  // Public home page, shown at / to ordinary browsers. The Expo Go preview
-  // page (QR code) that used to live there is at /preview.
-  const homeTemplate = fs.readFileSync(
-    path.resolve(process.cwd(), "server", "templates", "home.html"),
-    "utf-8",
-  );
-  // The homepage ships smaller local copies of these six app photos.
-  const featuredIds = ["r7", "r2", "r3", "d2", "d3", "d8"];
-  const featuredDishes = [...RECIPES, ...DISHES]
-    .filter(({ id }) => featuredIds.includes(id))
-    .map(({ id, name, description, cuisine, restaurant, cookTime, servings, mode }) => {
-      const recipe = RECIPE_DETAILS[id];
-      return {
-        id, name, description, cuisine, restaurant, cookTime, servings, mode,
-        recipe: recipe && {
-          ingredients: recipe.ingredients.map(group => ({
-            title: group.title,
-            items: group.items.map(item => ingredientText(item)),
-          })),
-          steps: recipe.steps,
-        },
-      };
-    })
-    .sort((a, b) => featuredIds.indexOf(a.id) - featuredIds.indexOf(b.id));
-  const homeDeck = JSON.stringify(featuredDishes).replace(/</g, "\\u003c");
-  const serveHome = (_req: Request, res: Response) => {
-    const html = homeTemplate
-      .replace("HOME_DECK_PLACEHOLDER", () => homeDeck)
-      .replace(/STORE_BUTTONS_PLACEHOLDER/g, () => storeButtons())
-      .replace(/BASE_URL_PLACEHOLDER/g, () => escapeHtml(publicOrigin.origin))
-      .replace(/CONTACT_EMAIL_PLACEHOLDER/g, () => escapeHtml(PRIVACY_CONTACT_EMAIL))
-      .replace(/YEAR_PLACEHOLDER/g, String(new Date().getFullYear()))
-      .replace(/APP_NAME_PLACEHOLDER/g, () => escapeHtml(appName));
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.status(200).send(html);
-  };
-
-  // One link for social bios and ads: iPhones and iPads go to the App Store,
-  // Android phones to Google Play (or the closed-test signup until the Play
-  // listing is public), and everything else to the home page with both.
-  app.get(["/get", "/download"], (req: Request, res: Response) => {
-    const ua = req.header("user-agent") || "";
-    res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Vary", "User-Agent");
-    if (/iPhone|iPad|iPod/i.test(ua)) return res.redirect(302, APP_STORE_URL);
-    if (/Android/i.test(ua)) {
-      return res.redirect(302, PLAY_STORE_URL || ANDROID_SIGNUP_URL);
-    }
-    res.redirect(302, "/");
-  });
-
   app.get("/preview", (_req: Request, res: Response) => {
     serveLandingPage({ res, landingPageTemplate, appName, publicOrigin });
   });
-
-  // The App Store and Play Console both require a publicly reachable privacy
-  // policy URL, so it is served from the same host as the API.
-  const privacyPath = path.resolve(
-    process.cwd(),
-    "server",
-    "templates",
-    "privacy-policy.html",
-  );
-  const privacyTemplate = fs.readFileSync(privacyPath, "utf-8");
-  const privacyHtml = privacyTemplate
-    .replace(/APP_NAME_PLACEHOLDER/g, appName)
-    .replace(/LAST_UPDATED_PLACEHOLDER/g, PRIVACY_LAST_UPDATED)
-    .replace(/CONTACT_EMAIL_PLACEHOLDER/g, PRIVACY_CONTACT_EMAIL);
-
-  app.get("/privacy", (_req: Request, res: Response) => {
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.status(200).send(privacyHtml);
-  });
-
-  app.get("/terms", (_req: Request, res: Response) => {
-    res.sendFile(path.resolve(process.cwd(), "server", "templates", "terms.html"));
-  });
-
-  // Tester guides, which used to be Claude artifacts: /iphone installs from
-  // the App Store, /android walks people through the Play closed test.
-  const guidePages: [string[], string][] = [
-    [["/iphone", "/testers"], "testers-guide.html"],
-    [["/android", "/android-testers"], "android-testers-guide.html"],
-  ];
-  for (const [routes, file] of guidePages) {
-    const html = fs
-      .readFileSync(path.resolve(process.cwd(), "server", "templates", file), "utf-8")
-      .replaceAll("__ICON__", "/assets/images/icon.svg");
-    app.get(routes, (_req: Request, res: Response) => {
-      res.setHeader("Content-Type", "text/html; charset=utf-8");
-      res.status(200).send(html);
-    });
-  }
 
   // Invite links: https://<host>/join/<code>. With the app installed, iOS
   // opens it straight into the session (universal link, via the
@@ -335,18 +220,28 @@ function configureExpoAndLanding(app: express.Application, publicOrigin: PublicO
       return serveExpoManifest(platform, res);
     }
 
-    if (req.path === "/") {
-      return serveHome(req, res);
-    }
-
     next();
   });
+
+  // Once WEBSITE_ORIGIN is set, the separate website service (website/) has
+  // the public pages, and links to them on this host forward there. Until
+  // then, and in local development, this server shows them itself.
+  if (websiteOrigin) {
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      const target = websiteRedirect(websiteOrigin, req.url);
+      if (target && (req.method === "GET" || req.method === "HEAD")) {
+        return res.redirect(302, target);
+      }
+      next();
+    });
+  } else {
+    registerWebsite(app, publicOrigin);
+  }
 
   // Includes the example dish photos (assets/dishes). The app requests them
   // with a ?v=<content hash>, so a replaced photo gets a new URL and a week
   // of caching never pairs an old image with a new credit.
   app.use("/assets", express.static(path.resolve(process.cwd(), "assets"), { maxAge: "7d" }));
-  app.use("/home-media", express.static(path.resolve(process.cwd(), "server", "public", "home"), { maxAge: "1d" }));
   app.use(express.static(path.resolve(process.cwd(), "static-build")));
 
   log("Expo routing: Checking expo-platform header on / and /manifest");
@@ -380,7 +275,7 @@ function setupErrorHandler(app: express.Application) {
   setupBodyParsing(app);
   setupRequestLogging(app);
 
-  configureExpoAndLanding(app, publicOrigin);
+  configureExpoAndLanding(app, publicOrigin, resolveWebsiteOrigin(process.env));
 
   const server = await registerRoutes(app, { allowedOrigins });
 

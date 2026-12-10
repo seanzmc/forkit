@@ -33,6 +33,8 @@ import {
   isLocalDevOrigin,
   resolveAllowedOrigins,
   resolvePublicOrigin,
+  resolveWebsiteOrigin,
+  websiteRedirect,
 } from "../server/origin";
 import { sanitizePhotoAuthors, sanitizePlaceAttributions } from "../server/places";
 import { safeGoogleMapsUrl, safeHttpsUrl, safeTelUrl, safeWebUrl } from "../shared/safe-url";
@@ -93,6 +95,31 @@ describe("resolvePublicOrigin and template escaping", () => {
     const js = escapeJsString(`exps://evil.test"</script><script>alert(1)`);
     assert.equal(js.includes("</script>"), false);
     assert.equal(JSON.parse(js), `exps://evil.test"</script><script>alert(1)`);
+  });
+});
+
+describe("website redirects from the app server", () => {
+  const site = "https://forkit.example.com";
+
+  it("is off unless WEBSITE_ORIGIN is a plain http(s) origin", () => {
+    assert.equal(resolveWebsiteOrigin({}), null);
+    assert.equal(resolveWebsiteOrigin({ WEBSITE_ORIGIN: "https://forkit.example.com/path" }), null);
+    assert.equal(resolveWebsiteOrigin({ WEBSITE_ORIGIN: `${site}/` }), site);
+  });
+
+  it("forwards website pages with their query and nothing else", () => {
+    assert.equal(websiteRedirect(site, "/"), `${site}/`);
+    assert.equal(websiteRedirect(site, "/terms"), `${site}/terms`);
+    assert.equal(websiteRedirect(site, "/privacy/"), `${site}/privacy/`);
+    assert.equal(websiteRedirect(site, "/get?utm_source=ig"), `${site}/get?utm_source=ig`);
+    assert.equal(websiteRedirect(site, "/home-media/r7.webp"), `${site}/home-media/r7.webp`);
+    for (const url of [
+      "/api/health", "/api/sessions/ABC123", "/ws", "/join/ABC123", "/manifest", "/preview",
+      "/assets/dishes/pad-thai.jpg", "/.well-known/apple-app-site-association",
+      "http://evil.example/privacy",
+    ]) {
+      assert.equal(websiteRedirect(site, url), null, url);
+    }
   });
 });
 

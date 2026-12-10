@@ -1,4 +1,5 @@
-const DEFAULT_PRODUCTION_ORIGIN = "https://forkit-server-production.up.railway.app";
+// The app server: the API, rooms and invite links.
+export const DEFAULT_PRODUCTION_ORIGIN = "https://forkit-server-production.up.railway.app";
 
 export interface PublicOrigin {
   origin: string;
@@ -37,6 +38,27 @@ export function resolvePublicOrigin(
 
   const safePort = Number.isInteger(port) && port > 0 && port <= 65535 ? port : 5000;
   return { origin: `http://localhost:${safePort}`, host: `localhost:${safePort}` };
+}
+
+/** Where the separate website service lives, or null while the app server shows the pages itself. */
+export function resolveWebsiteOrigin(env: Record<string, string | undefined> = process.env): string | null {
+  const configured = (env.WEBSITE_ORIGIN || "").trim().replace(/\/+$/, "");
+  if (!configured) return null;
+  const parsed = parseStrictOrigin(configured);
+  if (!parsed) console.warn("Ignoring invalid WEBSITE_ORIGIN; serving the website from the app server");
+  return parsed?.origin ?? null;
+}
+
+const WEBSITE_PATHS = new Set([
+  "/", "/get", "/download", "/privacy", "/terms",
+  "/iphone", "/testers", "/android", "/android-testers",
+]);
+
+/** The website URL for a request to one of its pages (`url` is path plus query), or null for any other. */
+export function websiteRedirect(websiteOrigin: string, url: string): string | null {
+  const path = url.split("?", 1)[0].toLowerCase().replace(/(.)\/$/, "$1");
+  if (!WEBSITE_PATHS.has(path) && !path.startsWith("/home-media/")) return null;
+  return websiteOrigin + url;
 }
 
 /**

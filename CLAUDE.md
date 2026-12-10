@@ -5,7 +5,8 @@ ForkIt: a group food-decision app. Members join a room by 6-char code, swipe on 
 ## Commands
 
 ```bash
-npm run server:dev    # Express + WebSocket on :5000 (tsx, no watch)
+npm run server:dev    # Express + WebSocket on :5000 (tsx, no watch); also shows the website locally
+npx tsx website/index.ts   # the website alone, on :5001
 npm start             # plain `expo start` for local dev
 npm run typecheck     # tsc --noEmit
 npm run lint          # eslint on the whole repo, no warnings allowed; lint:fix to fix
@@ -26,12 +27,12 @@ The app needs both processes running. There is no `npm test`. Local checks are t
 - **Never work in the main checkout.** Don't switch branches or edit files in `~/Projects/Fork-it`; use a worktree or a clone. It must stay on a clean `main`, or the sync agent stops updating it and Metro and the server run from it serve stale code.
 - **Clean up after yourself.** A worktree costs about 1 GB (`node_modules`), and up to 5 GB more after a local native build. Delete the generated `ios/` and `android/` folders once that build is done. After the task's PR merges or closes, remove its worktree from the main checkout with `git worktree remove <path>`. `node scripts/cleanup-branches.mjs --apply` (run it only when the user asks) removes every idle worktree on a merged branch with nothing unsaved, plus merged local and GitHub branches, after bundling them into `~/Projects/Fork-it-archive/<date>/`. Never remove a worktree you didn't create or one with uncommitted work.
 - **Every change goes through a PR to `main`** ([CONTRIBUTING.md](CONTRIBUTING.md)). Never push to `main`, and push only to branches you created for this task.
-- **Merging to `main` deploys the server only**: Railway auto-deploys `main`. Mobile apps do **not** build or publish automatically on merge: store builds run when a version tag (`v*`, e.g. `v1.0.7`) is pushed (`.eas/workflows/production-builds.yml`), and production over-the-air updates are triggered manually (`.eas/workflows/production-updates.yml`, reserved for eligible bug fixes / small tweaks per Apple Guideline 2.5.2).
+- **Merging to `main` deploys the server and the website only**: Railway auto-deploys `main` to each service whose files changed (`.railway/railway.ts`), so a website-only change (`website/`) never restarts the app server. Mobile apps do **not** build or publish automatically on merge: store builds run when a version tag (`v*`, e.g. `v1.0.7`) is pushed (`.eas/workflows/production-builds.yml`), and production over-the-air updates are triggered manually (`.eas/workflows/production-updates.yml`, reserved for eligible bug fixes / small tweaks per Apple Guideline 2.5.2).
 - **A native change needs a version bump.** If a PR changes the native fingerprint (native dependency, SDK, `app.json`/`app.config.js` config, plugins, even `package.json` scripts), bump both `version` and `ios.version` in `app.json` (`ios.version` wins on iOS), or CI's `native-version` job fails. Use the `same-version-build` PR label only while that version is not yet approved by Apple.
-- **`[skip eas]`** is still recognized by `scripts/release-prep.mjs` to exclude non-app commits (`server/`, `docs/`, `store/`, `scripts/`) from release-note commit lists, and by `scripts/sync-status.mjs` to ignore `package-lock.json`-only diffs (so server/tooling lockfile patches don't falsely mark the apps behind); use it on PRs that touch no app code (`app/`, `components/`, `lib/`, `constants/`, `assets/`, `shared/`, `app.json`, `app.config.js`, `package.json`).
+- **`[skip eas]`** is still recognized by `scripts/release-prep.mjs` to exclude non-app commits (`server/`, `website/`, `docs/`, `store/`, `scripts/`) from release-note commit lists, and by `scripts/sync-status.mjs` to ignore `package-lock.json`-only diffs (so server/tooling lockfile patches don't falsely mark the apps behind); use it on PRs that touch no app code (`app/`, `components/`, `lib/`, `constants/`, `assets/`, `shared/`, `app.json`, `app.config.js`, `package.json`).
 - **Never run `eas update` without `--environment production`.** Prefer triggering `.eas/workflows/production-updates.yml` manually. Run EAS as `npx eas-cli@latest`; it is deliberately not a dependency.
-- **Privacy changes travel together.** If a change alters what data the app collects or where it goes, update `server/templates/privacy-policy.html` and `store/review-and-privacy.md` in the same PR.
-- **Tester guides quote on-screen labels.** A PR that renames a button or label they quote must update `server/templates/testers-guide.html` and `server/templates/android-testers-guide.html` (served at forkit.seanzmc.com/iphone and /android, live once the server deploys) ([docs/release.md](docs/release.md#tester-guides)).
+- **Privacy changes travel together.** If a change alters what data the app collects or where it goes, update `website/templates/privacy-policy.html` and `store/review-and-privacy.md` in the same PR.
+- **Tester guides quote on-screen labels.** A PR that renames a button or label they quote must update `website/templates/testers-guide.html` and `website/templates/android-testers-guide.html` (served at forkit.seanzmc.com/iphone and /android, live once the website deploys) ([docs/release.md](docs/release.md#tester-guides)).
 
 ## Invariants that break things if ignored
 
@@ -48,7 +49,7 @@ The app needs both processes running. There is no `npm test`. Local checks are t
 
 ## Keeping every part current
 
-The server, both apps, the local main checkout and the tester guides all follow `main`, mostly automatically; `npm run sync:status` checks them (exit 1 if anything is behind). How each one updates, and what is still manual, is in [docs/release.md](docs/release.md#keeping-every-part-current).
+The server, the website, both apps, the local main checkout and the tester guides all follow `main`, mostly automatically; `npm run sync:status` checks them (exit 1 if anything is behind). How each one updates, and what is still manual, is in [docs/release.md](docs/release.md#keeping-every-part-current).
 
 ## Social content
 

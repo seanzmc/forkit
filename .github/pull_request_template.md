@@ -21,5 +21,5 @@
 
 ## Privacy and outside services
 
-- [ ] Changes what data the app collects or where it goes: `server/templates/privacy-policy.html` and `store/review-and-privacy.md` updated in this PR
+- [ ] Changes what data the app collects or where it goes: `website/templates/privacy-policy.html` and `store/review-and-privacy.md` updated in this PR
 - [ ] Adds or changes an outside service, SDK, API, image or data source: its terms allow this use, and `store/content-rights.md` is updated for new media
