@@ -44,7 +44,7 @@ After five solo votes on the same deck, a small tooltip points to Friends. It ap
 
 ## Server as Expo host
 
-`server/index.ts` does more than serve `/api`. It inspects the `expo-platform` header on `/` and `/manifest` to serve native manifests out of `static-build/<platform>/manifest.json`, and otherwise renders `server/templates/home.html` (the Expo Go preview, `landing-page.html`, is at `/preview`). `scripts/build.js` produces `static-build/` by booting Metro, downloading the ios/android bundles and manifests from it, then killing it.
+`server/index.ts` does more than serve `/api`. It inspects the `expo-platform` header on `/` and `/manifest` to serve native manifests out of `static-build/<platform>/manifest.json`, and serves invite pages (`/join/<code>`) and their app-link files. The public website (`website/`) is a separate service; without `WEBSITE_ORIGIN` this server shows those pages too, from the same `website/site.ts` (the Expo Go preview, `landing-page.html`, is at `/preview`). `scripts/build.js` produces `static-build/` by booting Metro, downloading the ios/android bundles and manifests from it, then killing it.
 
 HTTP CORS and browser WebSocket `Origin` checks allow `PUBLIC_BASE_URL` and `ALLOWED_ORIGINS` origins, plus `localhost` / `127.0.0.1` only when `NODE_ENV !== "production"` (native mobile clients that omit `Origin` are always allowed on `/ws`).
 

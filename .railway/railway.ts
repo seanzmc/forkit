@@ -1,18 +1,33 @@
-// Railway Infrastructure as Code for the ForkIt server. Railway does not read
+// Railway Infrastructure as Code for the ForkIt server and website. Railway does not read
 // this file on deploy: changes take effect only through `railway config plan`
 // and `railway config apply`.
 import { defineRailway, github, project, service } from "railway/iac";
 
 // Runtime inputs that require a Railway redeploy. Docs, store listings, and
 // client-only changes are excluded so merging them does not restart the server
-// and drop live in-memory rooms. Keep in sync with
+// and drop live in-memory rooms. The website is its own service below, so its
+// files are excluded too. Keep in sync with
 // .github/workflows/verify-deploy.yml and SERVER_PATHS in scripts/sync-status.mjs.
 const SERVER_WATCH_PATTERNS = [
   "server/**",
   "lib/food-data.ts",
-  "lib/recipes.ts",
   "shared/**",
   "assets/dishes/**",
+  "assets/images/icon.svg",
+  "app.json",
+  "package.json",
+  "package-lock.json",
+  "tsconfig.json",
+];
+
+// What the website serves or is built from. Keep in sync with
+// .github/workflows/verify-website-deploy.yml and WEBSITE_PATHS in
+// scripts/sync-status.mjs.
+const WEBSITE_WATCH_PATTERNS = [
+  "website/**",
+  "server/origin.ts",
+  "lib/food-data.ts",
+  "lib/recipes.ts",
   "assets/sounds/**",
   "assets/images/icon.svg",
   "assets/images/icon.png",
@@ -54,11 +69,30 @@ export default defineRailway(() => {
     },
   });
 
+  // The public website (website/). It shares nothing with the app server, so
+  // it can deploy without touching live rooms. The build command is spelled
+  // out because a package.json script would change the native fingerprint.
+  const forkitWebsite = service("forkit-website", {
+    ...baseServiceConfig,
+    build: {
+      builder: "NIXPACKS" as const,
+      buildCommand:
+        "npx esbuild website/index.ts --platform=node --packages=external --bundle --format=esm --outfile=server_dist/website.mjs",
+      watchPatterns: WEBSITE_WATCH_PATTERNS,
+    },
+    start: "NODE_ENV=production node server_dist/website.mjs",
+    networking: {
+      serviceDomains: {
+        "forkit-website-production.up.railway.app": {},
+      },
+    },
+  });
+
   return project("forkit", {
     // Variables (API keys) stay in the Railway dashboard; this file never reads
     // or writes them. The repo is public, so they must never land here.
     // (The CLI reads this key; railway 3.16's types don't declare it yet.)
     variables: { managed: false },
-    resources: [forkitServer, forkitServerStaging],
+    resources: [forkitServer, forkitServerStaging, forkitWebsite],
   });
 });

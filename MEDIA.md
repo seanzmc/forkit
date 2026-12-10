@@ -5,7 +5,7 @@ On Sean’s Mac, open `../ForkIt Media/START HERE.md` for a map of the library, 
 | Work | Source |
 | --- | --- |
 | App icons, native splash and audio | [Expo artwork](assets/images/) and [sound cues](assets/sounds/) ship in the app. `app.json` configures the native assets and `components/LaunchSplash.tsx` selects the animated or reduced-motion image. |
-| Website and invite pages | [Express templates](server/templates/) load the [website images](server/public/home/) at `/home-media/` and the icon and favicon at `/assets/images/`. |
+| Website and invite pages | The [website pages](website/templates/) load the [website images](website/public/home/) at `/home-media/`; the [invite page](server/templates/join.html) is on the app server. Both load the icons at `/assets/images/`. |
 | Tester guides | [Guide sources](docs/) embed `icon.svg` via `npm run guide:build`. |
 | Apple and Google Play | [Listing sources and upload instructions](store/README.md), [device screenshots](store/screenshots/) and [Play feature graphic](store/graphics/feature-graphic.html) stay together for release review. |
 | Social accounts | On Sean’s Mac, open `../ForkIt Media/3 Social Posts/Social Accounts.md`. When an account is created or changes, update its row and append a dated entry there. |

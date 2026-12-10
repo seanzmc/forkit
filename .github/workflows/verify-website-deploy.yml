@@ -1,0 +1,57 @@
+name: Verify website deploy
+
+# The website's version of verify-deploy.yml: fails, and GitHub emails whoever
+# pushed, if the live website isn't running the pushed commit within 20 minutes.
+
+on:
+  push:
+    branches: [main]
+    # Keep in sync with WEBSITE_WATCH_PATTERNS in .railway/railway.ts and
+    # WEBSITE_PATHS in scripts/sync-status.mjs.
+    paths:
+      - "website/**"
+      - "server/origin.ts"
+      - "lib/food-data.ts"
+      - "lib/recipes.ts"
+      - "assets/sounds/**"
+      - "assets/images/icon.svg"
+      - "assets/images/icon.png"
+      - "assets/images/favicon.png"
+      - "assets/images/splash-crossed-forks.webp"
+      - "assets/images/splash-fork-flight.webp"
+      - "app.json"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+  workflow_dispatch:
+
+concurrency:
+  # A newer push supersedes this one; only the latest commit needs checking.
+  group: verify-website-deploy
+  cancel-in-progress: true
+
+jobs:
+  live-commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Wait for Railway to serve this commit
+        env:
+          HEALTH_URL: https://forkit-website-production.up.railway.app/api/health
+          EXPECTED: ${{ github.sha }}
+        run: |
+          deadline=$(( $(date +%s) + 20 * 60 ))
+          while :; do
+            live=$(curl -sf -m 10 "$HEALTH_URL" | jq -r '.commit // empty' || true)
+            if [ "$live" = "$EXPECTED" ]; then
+              echo "Live website is on $EXPECTED"
+              exit 0
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::Live website reports commit '${live:-none}', expected $EXPECTED. Check the forkit-website deployments on Railway."
+              exit 1
+            fi
+            echo "Live website on '${live:-none}', waiting for $EXPECTED"
+            sleep 30
+          done

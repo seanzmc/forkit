@@ -1,7 +1,7 @@
 # Review notes, privacy answers, age ratings
 
 These answers have to match what the app does and what `/privacy` says
-(`server/templates/privacy-policy.html`). If a change touches data
+(`website/templates/privacy-policy.html`). If a change touches data
 collection (a new API, a new permission, keeping anything longer), update the
 policy and these answers in the same PR.
 

@@ -52,8 +52,11 @@ jobs:
           node store/check-lengths.js
           node -e 'require("./store.config.js")'
 
-      - name: Build server
-        run: npm run server:build
+      - name: Build server and website
+        # The website command matches forkit-website in .railway/railway.ts.
+        run: |
+          npm run server:build
+          npx esbuild website/index.ts --platform=node --packages=external --bundle --format=esm --outfile=server_dist/website.mjs
 
       - name: Smoke test server
         env:
@@ -85,16 +88,34 @@ jobs:
             http://localhost:5055/api/sessions | grep -q '"code"'
           echo "Session creation OK"
 
+          # Without WEBSITE_ORIGIN the server still shows the website itself
+          curl -sf -m 5 http://localhost:5055/privacy > /dev/null
+          node scripts/test-swipe-progress.mjs
+          npx tsx scripts/test-match-push.ts
+
+      - name: Smoke test website
+        env:
+          PORT: 5056
+        run: |
+          NODE_ENV=production node server_dist/website.mjs &
+          SITE_PID=$!
+          trap 'kill $SITE_PID 2>/dev/null || true' EXIT
+          curl -sf -m 5 --retry 15 --retry-delay 1 --retry-connrefused http://localhost:5056/api/health
+          echo
+
+          for page in / /privacy /terms /iphone /android /home-media/home.css /home-media/home.js \
+            /assets/images/icon.svg /assets/images/icon.png /assets/images/favicon.png; do
+            curl -sf -m 5 -o /dev/null "http://localhost:5056$page" || { echo "$page failed"; exit 1; }
+          done
+
           # The social-bio link sends each device to its own store
           get_redirect() {
-            curl -s -o /dev/null -m 5 -w "%{redirect_url}" -A "$1" http://localhost:5055/get
+            curl -s -o /dev/null -m 5 -w "%{redirect_url}" -A "$1" http://localhost:5056/get
           }
           get_redirect "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Instagram" | grep -q "^https://apps.apple.com/"
           get_redirect "Mozilla/5.0 (Linux; Android 15; Pixel 9)" | grep -qE "^https://(play.google.com|docs.google.com/forms)/"
-          get_redirect "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" | grep -q "^http://localhost:5055/$"
-          echo "Store redirect OK"
-          node scripts/test-swipe-progress.mjs
-          npx tsx scripts/test-match-push.ts
+          get_redirect "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" | grep -q "^http://localhost:5056/$"
+          echo "Website OK"
 
   expo-config:
     runs-on: ubuntu-latest

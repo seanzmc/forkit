@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Reports whether every place ForkIt's code lives is on the latest main:
-// the local main checkout and its node_modules, the live server, and the
+// the local main checkout and its node_modules, the live server and website, and the
 // newest iOS/Android code (store build or over-the-air update).
 //
 //   npm run sync:status
@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HEALTH_URL = "https://forkit-server-production.up.railway.app/api/health";
+const WEBSITE_HEALTH_URL = "https://forkit-website-production.up.railway.app/api/health";
 
 // Everything that goes into the app binary or its JS bundle. A change outside
 // these (server/, store/, docs/) doesn't leave the apps behind.
@@ -31,8 +32,16 @@ export const CLIENT_LOCKFILE_PATH = "package-lock.json";
 // Everything that goes into the Railway server runtime. Keep in sync with
 // SERVER_WATCH_PATTERNS in .railway/railway.ts and .github/workflows/verify-deploy.yml.
 export const SERVER_PATHS = [
-  "server", "lib/food-data.ts", "lib/recipes.ts", "shared",
-  "assets/dishes", "assets/sounds", "assets/images/icon.svg",
+  "server", "lib/food-data.ts", "shared",
+  "assets/dishes", "assets/images/icon.svg",
+  "app.json", "package.json", "package-lock.json", "tsconfig.json",
+];
+
+// Everything that goes into the website. Keep in sync with
+// WEBSITE_WATCH_PATTERNS in .railway/railway.ts and .github/workflows/verify-website-deploy.yml.
+export const WEBSITE_PATHS = [
+  "website", "server/origin.ts", "lib/food-data.ts", "lib/recipes.ts",
+  "assets/sounds", "assets/images/icon.svg",
   "assets/images/icon.png", "assets/images/favicon.png",
   "assets/images/splash-crossed-forks.webp", "assets/images/splash-fork-flight.webp",
   "app.json", "package.json", "package-lock.json", "tsconfig.json",
@@ -177,7 +186,7 @@ async function main() {
   let behindAny = false;
   const line = (ok, label, detail) => {
     if (!ok) behindAny = true;
-    console.log(`${ok ? "✓" : "✗"} ${label.padEnd(16)} ${detail}`);
+    console.log(`${ok ? "✓" : "✗"} ${label.padEnd(17)} ${detail}`);
   };
 
   git(["fetch", "--quiet", "origin", "main"]);
@@ -214,21 +223,20 @@ async function main() {
         : "unknown (no stamp; scripts/sync-local.sh writes one when it installs)",
   );
 
-  let health = null;
-  try {
-    health = await (await fetch(HEALTH_URL, { signal: AbortSignal.timeout(15000) })).json();
-  } catch {}
-  if (health?.commit) {
-    const serverLag = evaluateLag({
-      sha: health.commit,
-      main: mainSha,
-      paths: SERVER_PATHS,
-      areaLabel: "server code",
-      git,
-    })?.text ?? null;
-    line(!serverLag, "server (Railway)", serverLag ? `${short(health.commit)}: ${serverLag}` : short(health.commit));
-  } else {
-    line(false, "server (Railway)", health ? "unknown (no commit in /api/health)" : "unreachable");
+  for (const [label, url, paths, areaLabel] of [
+    ["server (Railway)", HEALTH_URL, SERVER_PATHS, "server code"],
+    ["website (Railway)", WEBSITE_HEALTH_URL, WEBSITE_PATHS, "website code"],
+  ]) {
+    let health = null;
+    try {
+      health = await (await fetch(url, { signal: AbortSignal.timeout(15000) })).json();
+    } catch {}
+    if (health?.commit) {
+      const lag = evaluateLag({ sha: health.commit, main: mainSha, paths, areaLabel, git })?.text ?? null;
+      line(!lag, label, lag ? `${short(health.commit)}: ${lag}` : short(health.commit));
+    } else {
+      line(false, label, health ? "unknown (no commit in /api/health)" : "unreachable");
+    }
   }
 
   // Apps: distinguish built, submitted, and OTA-published states. Store review,
