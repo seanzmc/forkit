@@ -2,6 +2,8 @@
 
 A group food-decision app. Friends join a room with a 6-character code, swipe on dish cards, and get a match when most of the room likes the same thing. Expo Router app (iOS, Android, web) with an Express + WebSocket server.
 
+<a href="https://buymeacoffee.com/seanzmc"><img src=".github/buy-me-a-coffee.svg" alt="Buy me a coffee" height="48"></a>
+
 ## Run it locally
 
 Needs Node 22.13+ (or a current LTS release; see [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/)).
