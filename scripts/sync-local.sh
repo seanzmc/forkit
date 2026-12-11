@@ -1,17 +1,22 @@
 #!/bin/bash
 # Keeps a local checkout of main caught up with origin/main, including
 # node_modules. Run by the launchd agent from scripts/install-sync-agent.sh
-# every 15 minutes; safe to run by hand.
+# every 15 minutes; safe to run by hand. Once a day it also removes finished
+# worktrees (scripts/cleanup-branches.mjs --worktrees-only).
 #
 #   scripts/sync-local.sh [path-to-main-checkout]
 #
-# It never discards work: it only fast-forwards, and only when the checkout is
+# It never discards work: it only removes worktrees whose work is in main, with
+# nothing unsaved and no use for 3 days; it only fast-forwards, and only when the checkout is
 # on main with no uncommitted changes to tracked files. It reinstalls
 # node_modules (npm ci) whenever package-lock.json differs from the one last
 # installed, unless something is running from that node_modules (Metro, the
 # dev server), in which case it leaves a notification and retries next run.
 
 set -u
+
+# launchd's PATH may lack Homebrew, where gh (for the worktree cleanup) lives.
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
 REPO="${1:-$(cd "$(dirname "$0")/.." && pwd -P)}"
 STAMP="$REPO/node_modules/.forkit-lock-sha"
@@ -77,6 +82,25 @@ if [ "$installed_sha" != "$lock_sha" ]; then
     else
       notify "npm ci failed in $REPO; run it by hand"
     fi
+  fi
+fi
+
+# Once a day, remove worktrees whose work has reached main: each holds about
+# 1 GB of node_modules. Branches stay. A failure waits for tomorrow's run.
+CLEANUP_STAMP="$REPO/.git/forkit-cleanup-day"
+today=$(date '+%Y-%m-%d')
+if [ "$(cat "$CLEANUP_STAMP" 2>/dev/null)" != "$today" ]; then
+  echo "$today" > "$CLEANUP_STAMP"
+  if cleanup=$(node scripts/cleanup-branches.mjs --apply --worktrees-only 2>&1); then
+    echo "$cleanup" | grep -E '^(Removed|FAILED)' | while read -r line; do log "cleanup: $line"; done
+    removed=$(echo "$cleanup" | grep -c '^Removed worktree ')
+    failed=$(echo "$cleanup" | grep -c '^FAILED ')
+    log "cleanup: $removed worktree(s) removed, $failed failed"
+    [ "$removed" -gt 0 ] && notify "Removed $removed finished worktree(s)"
+    [ "$failed" -gt 0 ] && notify "Couldn't remove $failed worktree(s); see ~/Library/Logs/forkit-sync.log"
+  else
+    notify "Worktree cleanup failed; see ~/Library/Logs/forkit-sync.log"
+    log "cleanup: $cleanup"
   fi
 fi
 

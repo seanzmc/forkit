@@ -28,8 +28,9 @@ if [ ! -f "$SCRIPT" ]; then
   exit 1
 fi
 
-# launchd starts with a bare PATH; give it the one node, npm and git are on.
-AGENT_PATH="$(dirname "$(command -v node)"):$(dirname "$(command -v git)"):/usr/bin:/bin:/usr/sbin:/sbin"
+# launchd starts with a bare PATH; give it the one node, npm, git and gh are on.
+GH=$(command -v gh || true)
+AGENT_PATH="$(dirname "$(command -v node)"):$(dirname "$(command -v git)"):${GH:+$(dirname "$GH"):}/usr/bin:/bin:/usr/sbin:/sbin"
 
 mkdir -p "$(dirname "$PLIST")" "$(dirname "$LOG")"
 cat > "$PLIST" <<EOF
