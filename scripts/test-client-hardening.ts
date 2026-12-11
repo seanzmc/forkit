@@ -17,10 +17,79 @@ import {
   PENDING_LEAVE_TTL_MS,
 } from "../lib/pending-leaves-logic";
 import { sampleRoomNoticeText } from "../lib/sample-notice";
-import type { SampleReason } from "../lib/food-data";
+import type { Dish, SampleReason } from "../lib/food-data";
+import { dishImagePlan, dishPhoto } from "../lib/dish-images";
+import { artPath, ILLUSTRATIONS, menuArtwork, withMenuArtwork } from "../shared/menu-art";
 import { safeGoogleMapsUrl, safeHttpsUrl, safeTelUrl, safeWebUrl } from "../shared/safe-url";
 
 const nodeRequire = createRequire(import.meta.url);
+
+describe("Dine Out artwork (#140)", () => {
+  const bk: Dish = {
+    id: "brandon_0", placeId: "brandon", restaurant: "Burger King", name: "Whopper",
+    address: "918 E Bloomingdale Ave, Brandon, FL 33511, USA", menuSource: "curated",
+    price: "$", cuisine: "Fast food", description: "", image: "",
+  };
+
+  it("keeps a distinct, packaged illustration for every exact menu entry", () => {
+    const paths = new Set<string>();
+    for (const { chain, dish, key } of ILLUSTRATIONS) {
+      const card = withMenuArtwork({ ...bk, restaurant: chain, name: dish });
+      assert.equal(card.image, artPath(key));
+      assert.match(card.description, /AI illustration/);
+      assert.equal(dishPhoto(card), undefined, "bundled artwork must never be prefetched");
+      assert.equal(dishImagePlan(card).illustration?.key, key);
+      assert.ok(fs.existsSync(path.resolve("." + card.image)));
+      paths.add(card.image);
+    }
+    assert.equal(paths.size, ILLUSTRATIONS.length);
+    assert.notEqual(menuArtwork(bk).illustration, menuArtwork({
+      ...bk, restaurant: "McDonald’s", name: "Big Mac®",
+    }).illustration);
+  });
+
+  it("uses table art for another chain, variant, market or suggestion", () => {
+    const tables = new Set<string>();
+    for (const [i, change] of [
+      { restaurant: "Burger Kitchen" }, { name: "Whopper Jr." },
+      { address: "London, UK" }, { suggested: true },
+    ].entries()) {
+      const dish = { ...bk, ...change, id: "place_" + i };
+      const { table, illustration } = menuArtwork(dish);
+      assert.equal(illustration, undefined);
+      assert.equal(withMenuArtwork(dish).image, artPath(table));
+      assert.ok(fs.existsSync(path.resolve("." + artPath(table))));
+      tables.add(table);
+    }
+    assert.equal(tables.size, 4);
+  });
+
+  it("blocks legacy Places media, including uncredited URLs and empty author lists", () => {
+    const image = "https://lh3.googleusercontent.com/bitten";
+    for (const metadata of [{}, { photoAuthors: [] }, { placePhotoCredit: { authors: [] } }]) {
+      const card = { ...bk, ...metadata, image };
+      assert.equal(dishPhoto(card), undefined);
+      assert.equal(dishImagePlan(card).illustration?.key, "bk-whopper");
+    }
+  });
+
+  it("falls back on failure without substituting stock food or crediting an absent photo", () => {
+    const exact = { ...bk, image: "/assets/dishes/approved/test-v1.webp" };
+    assert.equal(dishPhoto(exact), exact.image);
+    const failed = dishImagePlan(exact, exact.image);
+    assert.equal(failed.photo, undefined);
+    assert.equal(failed.illustration?.key, "bk-whopper");
+    assert.match(failed.description, /AI illustration/);
+    const example = {
+      ...bk, menuSource: undefined, suggested: true, image: "/assets/dishes/pad-thai.jpg?v=1",
+      photoCredit: { author: "Example", license: "CC BY", pageUrl: "https://example.org" },
+    };
+    assert.equal(dishPhoto(example), example.image);
+    assert.equal(dishPhoto({ ...example, suggested: false }), undefined);
+    assert.equal(dishImagePlan(example, example.image).photo, undefined);
+    assert.equal(dishImagePlan(example, example.image).illustration, undefined);
+  });
+});
 const { renderToStaticMarkup } = nodeRequire("react-dom/server") as {
   renderToStaticMarkup: (element: React.ReactElement) => string;
 };

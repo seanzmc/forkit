@@ -36,7 +36,9 @@ import {
   resolveWebsiteOrigin,
   websiteRedirect,
 } from "../server/origin";
-import { sanitizePhotoAuthors, sanitizePlaceAttributions } from "../server/places";
+import { sanitizePlaceAttributions } from "../server/places";
+import type { Dish } from "../lib/food-data";
+import { cardCount, dealDeck } from "../server/matching";
 import { safeGoogleMapsUrl, safeHttpsUrl, safeTelUrl, safeWebUrl } from "../shared/safe-url";
 import {
   assignMemberAlias,
@@ -562,30 +564,6 @@ describe("third-party URL sanitization (#18)", () => {
     assert.equal(safeTelUrl("+1 555-123-4567;123"), undefined);
   });
 
-  it("sanitizes photo author URIs while preserving displayName", () => {
-    const authors = sanitizePhotoAuthors([
-      {
-        displayName: "Jane Photographer",
-        uri: "//maps.google.com/maps/contrib/101",
-        photoUri: "//lh3.googleusercontent.com/photo",
-      },
-      {
-        displayName: "Attacker",
-        uri: "javascript:alert(1)",
-        photoUri: "http://insecure.example/avatar.png",
-      },
-      { displayName: "   " },
-    ]);
-    assert.deepEqual(authors, [
-      {
-        displayName: "Jane Photographer",
-        uri: "https://maps.google.com/maps/contrib/101",
-        photoUri: "https://lh3.googleusercontent.com/photo",
-      },
-      { displayName: "Attacker" },
-    ]);
-  });
-
   it("sanitizes place attributions while preserving provider text", () => {
     assert.deepEqual(
       sanitizePlaceAttributions([
@@ -724,6 +702,81 @@ describe("queued concurrency gate and async Places slot (N3)", () => {
 
     placesIpLimiter.reset();
     placesGlobalLimiter.reset();
+  });
+});
+
+describe("Dine Out artwork (#140)", () => {
+  it("keeps Brandon Burger King without requesting customer photos, including when no photos exist", () => {
+    // Places reads its keys at import. Keep all providers offline and make
+    // the four-item draw include both regression dishes.
+    const script = `
+      const { fetchNearbyRestaurants } = await import("./server/places.ts");
+      Math.random = () => 0.5;
+      const bk = {
+        id: "brandon", displayName: { text: "Burger King" },
+        formattedAddress: "918 E Bloomingdale Ave, Brandon, FL 33511, USA",
+        attributions: [{ provider: "Example provider" }],
+      };
+      const photo = { name: "places/brandon/photos/bitten", googleMapsUri: "https://maps.google.com/?cid=42" };
+      const calls = [];
+      const rooms = [];
+      for (const photos of [[photo], undefined]) {
+        globalThis.fetch = async (url, options) => {
+          calls.push({ url, mask: options.headers?.["X-Goog-FieldMask"] });
+          return Response.json({ places: [
+            { ...bk, photos },
+            { ...bk, id: "second", photos: [photo] },
+            { id: "unknown", displayName: { text: "Local Counter" }, types: ["fast_food_restaurant"] },
+            { id: "italian", displayName: { text: "Trattoria" }, types: ["italian_restaurant"] },
+            { id: "seen", displayName: { text: "Already dealt" } },
+            { id: "closed", displayName: { text: "Lunch Spot" }, regularOpeningHours: {
+              periods: [{ open: { day: 5, hour: 11 }, close: { day: 5, hour: 14 } }],
+            } },
+          ] });
+        };
+        rooms.push(await fetchNearbyRestaurants(28, -82, 3000, "dinner", { day: 5, minutes: 1080 }, new Set(["seen"])));
+      }
+      process.stdout.write(JSON.stringify({ calls, rooms }));
+    `;
+    const out = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GOOGLE_PLACES_API_KEY: "test-key",
+        ENABLE_GEMINI_MENU_GROUNDING: "false",
+        ENABLE_SPOONACULAR_MENUS: "false",
+      },
+    });
+    const { calls, rooms } = JSON.parse(out) as {
+      calls: { url: string; mask: string }[];
+      rooms: { dishes: Dish[]; sample?: string }[];
+    };
+    assert.equal(calls.length, 2);
+    for (const call of calls) {
+      assert.equal(call.url, "https://places.googleapis.com/v1/places:searchNearby");
+      assert.doesNotMatch(call.mask, /photos/);
+    }
+    assert.deepEqual(rooms[0], rooms[1]);
+    const { dishes, sample } = rooms[0];
+    assert.equal(sample, undefined);
+    assert.deepEqual(new Set(dishes.map((d) => d.placeId)), new Set(["brandon", "unknown", "italian"]));
+    assert.ok(dishes.every((d) => d.image && !d.photoAuthors && !d.placePhotoCredit));
+    const whopper = dishes.find((d) => d.name === "Whopper");
+    assert.equal(whopper?.image, "/assets/dishes/menu/bk-whopper.webp");
+    assert.deepEqual(whopper?.placeAttributions, [{ provider: "Example provider" }]);
+    assert.equal(dishes.find((d) => d.name === "Original Chicken Sandwich")?.image,
+      "/assets/dishes/menu/bk-original-chicken.webp");
+    const counter = dishes.find((d) => d.placeId === "unknown");
+    assert.equal(counter?.name, "Explore the menu");
+    assert.match(counter.image, /^\/assets\/dishes\/menu\/table-/);
+    for (const d of dishes.filter((dish) => dish.placeId === "italian")) {
+      assert.ok(d.suggested && d.photoCredit && d.image.includes(".jpg?v="));
+    }
+    for (const deck of ["places", "dishes"] as const) {
+      const dealt = dealDeck(dishes, deck);
+      assert.equal(cardCount({ dishes: dealt, deck }), deck === "places" ? 3 : dishes.length);
+      assert.ok(dealt.some((d) => d.placeId === "brandon"));
+    }
   });
 });
 
