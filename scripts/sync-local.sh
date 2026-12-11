@@ -15,6 +15,9 @@
 
 set -u
 
+# launchd's PATH may lack Homebrew, where gh (for the worktree cleanup) lives.
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+
 REPO="${1:-$(cd "$(dirname "$0")/.." && pwd -P)}"
 STAMP="$REPO/node_modules/.forkit-lock-sha"
 
