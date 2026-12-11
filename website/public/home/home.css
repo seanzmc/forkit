@@ -186,8 +186,14 @@ h1 span:first-child { color: color-mix(in srgb, var(--orange) clamp(0%, (var(--p
 .replay:hover { color: var(--text) }
 
 footer { color: #8C8C8C; font-size: .84rem; border-top: 1px solid #ffffff14 }
-.foot { display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem; flex-wrap: wrap; padding-block: 1.75rem }
+.foot { padding-block: 1.75rem }
+.foot-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem; flex-wrap: wrap }
+.foot-row + .foot-row { margin-top: 1.25rem }
 .foot-links { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem }
+.social { display: flex; flex-wrap: wrap; margin-left: -.7rem }
+.social a { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: .75rem; color: var(--soft); transition: color .2s var(--ease-out) }
+.social a:hover { color: var(--orange) }
+.social .icon { width: 1.35rem; height: 1.35rem; fill: currentColor; stroke: none }
 footer a { text-decoration: none }
 .foot-links a:hover { color: var(--text) }
 .coffee { display: inline-flex; align-items: center; gap: .5rem; min-height: 3rem; padding: 0 1.25rem; border-radius: .75rem; background: var(--orange); color: var(--on-orange); font-size: .94rem; font-weight: 600; transition: transform .2s var(--ease-out) }
@@ -237,7 +243,7 @@ dialog p { font-size: .82rem; color: var(--soft); padding: .65rem .3rem .1rem }
   .launch { flex: none; width: 11rem }
   .get-copy p { margin-inline: auto }
   .get .stores { justify-content: center }
-  .foot { flex-direction: column; align-items: flex-start }
+  .foot-row { flex-direction: column; align-items: flex-start }
 }
 @media (max-width: 24rem) {
   .demo-inner { width: 90% }
