@@ -8,15 +8,20 @@
 //   node scripts/cleanup-branches.mjs                   report only (default)
 //   node scripts/cleanup-branches.mjs --apply           remove merged branches and idle merged worktrees
 //   node scripts/cleanup-branches.mjs --apply --stale   also remove stale unmerged branches
+//   node scripts/cleanup-branches.mjs --apply --worktrees-only
+//                                                       remove worktrees, keep every branch (the
+//                                                       sync agent runs this once a day)
 //
 // Options: --stale-days N (default 30), --idle-days N (default 3),
 //          --archive-dir PATH (default ~/Projects/Fork-it-archive/<today>)
 //
 // Never touched: main, branches with an open PR, the current worktree and its
 // branch, and any worktree with uncommitted, untracked, or ignored non-build
-// files, recent activity, or an unmerged branch. Before deleting anything it
-// writes every deleted branch to a git bundle plus a manifest in the archive
-// directory. Needs git 2.38+ and an authenticated gh CLI.
+// files, a program running in it, recent activity, or work that isn't in main.
+// A worktree with no branch (Codex makes these) counts as merged when its commit
+// is in main. Before deleting branches it writes them all to a git bundle plus a
+// manifest in the archive directory. Needs git 2.38+, lsof and an authenticated
+// gh CLI.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -63,17 +68,24 @@ export function classifyBranch(b, { staleDays }) {
   return "active";
 }
 
+/** Whether any of the given working directories is dir or inside it. */
+export function hasProcessIn(dir, cwds) {
+  return cwds.some((cwd) => cwd === dir || cwd.startsWith(`${dir}/`));
+}
+
 /**
  * Decides whether a worktree can be removed. Only worktrees with nothing
- * unsaved, no recent activity, and a branch that is itself being removed qualify.
- * @param {{ isMain: boolean, isCurrent: boolean, branchClass: string, unsaved: string[],
- *   idleDays: number }} w
+ * unsaved, no program running, no recent activity, and work already in main
+ * (or, with --stale, a stale branch) qualify.
+ * @param {{ isMain: boolean, isCurrent: boolean, inUse: boolean, branchClass: string,
+ *   unsaved: string[], idleDays: number }} w
  * @param {{ idleDays: number, removeStale: boolean }} opts
  * @returns {{ remove: boolean, reason: string }}
  */
 export function classifyWorktree(w, { idleDays, removeStale }) {
   if (w.isMain) return { remove: false, reason: "main checkout" };
   if (w.isCurrent) return { remove: false, reason: "current worktree" };
+  if (w.inUse) return { remove: false, reason: "a program is running in it" };
   if (w.unsaved.length > 0) {
     return { remove: false, reason: `${w.unsaved.length} unsaved file(s), e.g. ${w.unsaved[0]}` };
   }
@@ -89,6 +101,7 @@ function parseArgs(argv) {
   const opts = {
     apply: false,
     removeStale: false,
+    worktreesOnly: false,
     staleDays: DEFAULT_STALE_DAYS,
     idleDays: DEFAULT_IDLE_DAYS,
     archiveDir: null,
@@ -102,6 +115,7 @@ function parseArgs(argv) {
     };
     if (arg === "--apply") opts.apply = true;
     else if (arg === "--stale") opts.removeStale = true;
+    else if (arg === "--worktrees-only") opts.worktreesOnly = true;
     else if (arg === "--stale-days") opts.staleDays = num();
     else if (arg === "--idle-days") opts.idleDays = num();
     else if (arg === "--archive-dir") opts.archiveDir = argv[++i];
@@ -157,13 +171,27 @@ function main() {
   let entry = null;
   for (const line of git(["worktree", "list", "--porcelain"]).split("\n")) {
     if (line.startsWith("worktree ")) {
-      entry = { path: line.slice(9), branch: null };
+      entry = { path: line.slice(9), head: null, branch: null };
       worktrees.push(entry);
+    } else if (line.startsWith("HEAD ") && entry) {
+      entry.head = line.slice("HEAD ".length);
     } else if (line.startsWith("branch refs/heads/") && entry) {
       entry.branch = line.slice("branch refs/heads/".length);
     }
   }
   const mainPath = worktrees[0]?.path;
+
+  // Working directory of every running program, so a worktree that is open in
+  // an agent or a server isn't pulled out from under it. lsof often exits 1
+  // after listing everything it could read.
+  let lsof;
+  try {
+    lsof = execFileSync("lsof", ["-d", "cwd", "-Fn"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
+  } catch (err) {
+    lsof = err.stdout;
+    if (!lsof) throw new Error("lsof failed; can't tell which worktrees are in use.");
+  }
+  const cwds = lsof.split("\n").filter((l) => l.startsWith("n")).map((l) => l.slice(1));
 
   const currentBranch = tryGit(["symbolic-ref", "--quiet", "--short", "HEAD"]);
   const alwaysProtected = new Set(["main", currentBranch].filter(Boolean));
@@ -228,10 +256,12 @@ function main() {
       unsaved = [...changed, ...ignored];
     }
     const b = w.branch ? localByName.get(w.branch) : null;
+    const headInMain = !b && tryGit(["merge-base", "--is-ancestor", w.head, "origin/main"]) !== null;
     const branchClass = b
       ? classifyBranch({ ...b, protectedBranch: alwaysProtected.has(b.name) }, opts)
-      : "detached";
-    const decision = classifyWorktree({ isMain, isCurrent, branchClass, unsaved, idleDays }, opts);
+      : headInMain ? "merged" : "detached";
+    const inUse = hasProcessIn(w.path, cwds);
+    const decision = classifyWorktree({ isMain, isCurrent, inUse, branchClass, unsaved, idleDays }, opts);
     return { ...w, ...decision, branchClass };
   });
 
@@ -240,7 +270,7 @@ function main() {
   const classify = (b) =>
     classifyBranch({ ...b, protectedBranch: alwaysProtected.has(b.name) || keptWorktreeBranches.has(b.name) }, opts);
   for (const b of [...local, ...remote]) b.cls = classify(b);
-  const shouldDelete = (b) => b.cls === "merged" || (opts.removeStale && b.cls === "stale");
+  const shouldDelete = (b) => !opts.worktreesOnly && (b.cls === "merged" || (opts.removeStale && b.cls === "stale"));
 
   const report = (title, list) => {
     const counts = {};
@@ -275,11 +305,11 @@ function main() {
   // Back up every branch about to be deleted.
   const today = new Date().toISOString().slice(0, 10);
   const archiveDir = opts.archiveDir ?? path.join(os.homedir(), "Projects", "Fork-it-archive", today);
-  fs.mkdirSync(archiveDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const bundlePath = path.join(archiveDir, `cleanup-${stamp}.bundle`);
   const bundleRefs = [...delLocal, ...delRemote].map((b) => b.ref);
   if (bundleRefs.length > 0) {
+    fs.mkdirSync(archiveDir, { recursive: true });
     execFileSync("git", ["bundle", "create", bundlePath, "--stdin"], {
       input: bundleRefs.join("\n") + "\n",
       stdio: ["pipe", "ignore", "pipe"],
@@ -293,7 +323,8 @@ function main() {
   }
 
   for (const w of delWorktrees) {
-    tryGit(["worktree", "remove", "--force", w.path]);
+    // No --force: git itself then refuses if files changed since the check above.
+    tryGit(["worktree", "remove", w.path]);
     // `worktree remove` can unregister and then fail part-way through a big folder.
     if (fs.existsSync(w.path) && !git(["worktree", "list", "--porcelain"]).includes(`worktree ${w.path}\n`)) {
       fs.rmSync(w.path, { recursive: true, force: true });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { classifyBranch, classifyWorktree, isBuildOutput } from "./cleanup-branches.mjs";
+import { classifyBranch, classifyWorktree, hasProcessIn, isBuildOutput } from "./cleanup-branches.mjs";
 
 const opts = { staleDays: 30, idleDays: 3, removeStale: false };
 const branch = (over) => ({
@@ -16,6 +16,7 @@ const branch = (over) => ({
 const worktree = (over) => ({
   isMain: false,
   isCurrent: false,
+  inUse: false,
   branchClass: "merged",
   unsaved: [],
   idleDays: 10,
@@ -60,9 +61,21 @@ describe("classifyWorktree", () => {
     assert.equal(classifyWorktree(worktree({ branchClass: "detached" }), opts).remove, false);
   });
 
+  it("keeps a worktree a program is running in, however idle it looks", () => {
+    assert.equal(classifyWorktree(worktree({ inUse: true, idleDays: 90 }), opts).remove, false);
+  });
+
   it("removes stale-branch worktrees only with --stale", () => {
     assert.equal(classifyWorktree(worktree({ branchClass: "stale" }), opts).remove, false);
     assert.equal(classifyWorktree(worktree({ branchClass: "stale" }), { ...opts, removeStale: true }).remove, true);
+  });
+});
+
+describe("hasProcessIn", () => {
+  it("matches the folder and anything under it, but not a sibling with the same prefix", () => {
+    assert.equal(hasProcessIn("/w/a", ["/", "/w/a"]), true);
+    assert.equal(hasProcessIn("/w/a", ["/w/a/server"]), true);
+    assert.equal(hasProcessIn("/w/a", ["/w", "/w/ab", "/w/b"]), false);
   });
 });
 
