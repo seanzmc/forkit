@@ -555,12 +555,12 @@ describe("offline leave queue logic (#22 client)", () => {
   });
 });
 
-describe("1.0.8 app config, dependencies, and CORS hardening (#4 #5 #9 #11 #16 #20 #24 #25)", () => {
+describe("App config, dependencies, and CORS hardening (#4 #5 #9 #11 #16 #20 #24 #25)", () => {
   it("keeps app.json release hardening and privacy manifest configured", () => {
     const appJson = JSON.parse(fs.readFileSync(path.resolve("app.json"), "utf8"));
     const { expo } = appJson;
-    assert.equal(expo.version, "1.0.8");
-    assert.equal(expo.ios.version, "1.0.8");
+    assert.equal(expo.version, "1.0.9");
+    assert.equal(expo.ios.version, expo.version);
     assert.equal(expo.android.allowBackup, false);
     assert.deepEqual(expo.android.blockedPermissions, [
       "android.permission.ACCESS_FINE_LOCATION",
