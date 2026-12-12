@@ -30,7 +30,7 @@ export function getApiUrl(): string {
 }
 
 /**
- * Image URLs from the server are either absolute (Google photos) or paths on
+ * Image URLs from the server are either absolute (e.g. Unsplash) or paths on
  * the API host such as "/assets/dishes/pad-thai.jpg" (example dish photos).
  */
 export function resolveImageUrl(uri: string): string {

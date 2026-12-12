@@ -14,6 +14,8 @@ import type { SwipeVote } from "@/lib/swipe-review";
 import { PlacesAttribution } from "@/components/PlacesAttribution";
 import { SuggestedDishLabel } from "@/components/SuggestedDishLabel";
 import { GroundedSource } from "@/components/GroundedSource";
+import { useDishImage } from "@/components/DishImage";
+import { dishPhoto } from "@/lib/dish-images";
 import { resolveImageUrl } from "@/lib/query-client";
 
 import { useDishCardMotion } from "./useDishCardMotion";
@@ -54,6 +56,7 @@ export function DishCard({
   showHint?: boolean;
 }) {
   const dish = dishes[index] ?? dishes[0];
+  const { image, photoShown, description } = useDishImage(dish);
   const count = dishes.length;
   const surface = useRef<React.ComponentRef<typeof View>>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -80,8 +83,9 @@ export function DishCard({
   useEffect(() => {
     if (!isTop) return;
     dishes.slice(1).forEach((d) => {
-      if (d.image && !d.photoAuthors && !d.placePhotoCredit && d.menuSource !== "spoonacular") {
-        Image.prefetch(resolveImageUrl(d.image), "disk").catch(() => {});
+      const photo = dishPhoto(d);
+      if (photo && d.menuSource !== "spoonacular") {
+        Image.prefetch(resolveImageUrl(photo), "disk").catch(() => {});
       }
     });
   }, [isTop, dishes]);
@@ -99,18 +103,7 @@ export function DishCard({
 
   const content = (
     <>
-      {dish.image ? (
-        <Image
-          source={{ uri: resolveImageUrl(dish.image) }}
-          style={styles.cardImage}
-          contentFit="cover"
-          cachePolicy={dish.photoAuthors || dish.placePhotoCredit ? "none" : "disk"}
-        />
-      ) : (
-        <View style={[styles.cardImage, styles.noPhoto]}>
-          <Ionicons name="restaurant-outline" size={58} color={Colors.disabled} />
-        </View>
-      )}
+      {image}
       {count > 1 && (
         <View style={styles.dishPager} pointerEvents="none">
           <View style={styles.dishSegments}>
@@ -151,13 +144,13 @@ export function DishCard({
           </Animated.View>
         </View>
       )}
-      {/* Dark enough under the text block that the Google Maps / photo
-          attribution stays legible on bright photos (Places policy). */}
-      <LinearGradient
-        colors={["transparent", "rgba(0,0,0,0.6)", "rgba(0,0,0,0.92)"]}
-        locations={[0, 0.35, 1]}
-        style={styles.cardGradient}
-      />
+      {photoShown && (
+        <LinearGradient
+          colors={["transparent", "rgba(0,0,0,0.6)", "rgba(0,0,0,0.92)"]}
+          locations={[0, 0.35, 1]}
+          style={styles.cardGradient}
+        />
+      )}
 
       <Animated.View style={[styles.likeStamp, likeStyle]}>
         <Ionicons name="heart" size={28} color={Colors.green} />
@@ -172,6 +165,15 @@ export function DishCard({
       {/* Reading order: where (restaurant), what (dish), what it is, then
           the details. Cook-in recipes have no restaurant, so the dish leads. */}
       <View style={styles.cardContent}>
+        {/* Anchor the shading to the actual text height, including wrapped titles. */}
+        {!photoShown && (
+          <LinearGradient
+            pointerEvents="none"
+            colors={["transparent", "rgba(0,0,0,0.62)", "rgba(0,0,0,0.82)", "rgba(0,0,0,0.95)"]}
+            locations={[0, 0.33, 0.62, 1]}
+            style={styles.artGradient}
+          />
+        )}
         {dish.mode === "cook-in" ? (
           <Text style={styles.dishName} numberOfLines={2}>{dish.name}</Text>
         ) : (
@@ -181,11 +183,11 @@ export function DishCard({
               <Text style={styles.restaurantName} numberOfLines={1}>{dish.restaurant}</Text>
             </View>
             <Text style={styles.dishName} numberOfLines={2}>{dish.name}</Text>
-            <SuggestedDishLabel dish={dish} />
+            <SuggestedDishLabel dish={dish} photoShown={photoShown} />
           </>
         )}
-        {!!dish.description && (
-          <Text style={styles.dishDesc} numberOfLines={2}>{dish.description}</Text>
+        {!!description && (
+          <Text style={styles.dishDesc} numberOfLines={2}>{description}</Text>
         )}
         <GroundedSource dish={dish} />
         {dish.mode === "cook-in" ? (
@@ -234,7 +236,7 @@ export function DishCard({
             </>
           )}
         </View>
-        <PlacesAttribution dish={dish} />
+        <PlacesAttribution dish={dish} photoShown={photoShown} />
       </View>
       {onViewRecipe && (
         <Pressable style={styles.recipe} accessibilityRole="button" disabled={recipeDisabled} onPress={() => onViewRecipe(dish)}>
@@ -285,17 +287,11 @@ const styles = StyleSheet.create({
   },
   face: { flex: 1, borderRadius: 24, overflow: "hidden" },
   voteOutline: { ...StyleSheet.absoluteFill, borderRadius: 24, borderWidth: 4 },
-  cardImage: {
-    width: "100%",
-    height: "100%",
-    position: "absolute",
-  },
   recipe: {
     position: "absolute", top: 10, right: 10, borderRadius: 20, minHeight: 44,
     paddingHorizontal: 14, backgroundColor: "rgba(0,0,0,0.74)", justifyContent: "center",
   },
   recipeText: { color: Colors.text, fontFamily: "Poppins_600SemiBold", fontSize: 13 },
-  noPhoto: { alignItems: "center", paddingTop: 80 },
   dishPager: {
     position: "absolute",
     top: 10,
@@ -371,6 +367,7 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins_600SemiBold",
     color: Colors.onAccent,
   },
+  artGradient: { ...StyleSheet.absoluteFill, top: -84 },
   cardGradient: {
     position: "absolute",
     left: 0,

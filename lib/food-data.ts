@@ -64,11 +64,8 @@ export interface Dish {
   placeAttributions?: { provider: string; providerUri?: string }[];
   // A match notification can outlive its room. Only the place ID is stored.
   placeReference?: boolean;
-  // Set when `image` is the place's own Google photo, not one of the dish:
-  // its authors, whom Places requires us to credit.
+  // Legacy room payloads only. Ignore the venue photo and contributor URLs.
   photoAuthors?: string[];
-  // The individual photo and its contributors, as supplied by Google Places.
-  // photoAuthors above is kept for older app builds and notifications.
   placePhotoCredit?: PlacePhotoCredit;
   // Set when `image` is an example photo of the dish (Wikimedia Commons)
   // rather than a photo of this restaurant. Its license requires this credit
