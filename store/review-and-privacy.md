@@ -1,5 +1,7 @@
 # Review notes, privacy answers, age ratings
 
+**1.0.9 DRAFT.** Review against the final binary before changing shared disclosures.
+
 These answers have to match what the app does and what `/privacy` says
 (`website/templates/privacy-policy.html`). If a change touches data
 collection (a new API, a new permission, keeping anything longer), update the
@@ -23,7 +25,7 @@ Facts the answers below rest on. Verify them again before submitting.
 | Client IP address (rate limits only: room creation, failed room lookups, Places searches, open WebSocket connections; `server/limits.ts`) | Server memory, never logged or written to disk; not used for location | While connected, and up to 11 min after the last room, search, or failed-lookup request (10-min window + 1-min sweep, `IP_RETENTION_MAX_MS`); gone on restart. No new store row assumed: re-check Play's Device or other IDs / security purpose wording when next editing Data safety |
 | Dine Out artwork and examples | The app bundles the illustrations and table settings. ForkIt’s server serves example photos and artwork for older builds. The app makes no Google Places photo or contributor image requests. | Bundled files stay on the device. The app can cache downloaded artwork and examples. |
 | Stock food photos (Cook In & sample Dine Out cards) | Device loads image URLs directly from Unsplash's CDN (`images.unsplash.com`), which receives the request and device IP | Governed by Unsplash's privacy policy; never logged by our server |
-| Search radius, card style (By place / By dish), walkthrough seen (legacy `userName` cleared on launch) | AsyncStorage on the device | Until the app is deleted |
+| Last solo mode, search radius, card style (By place / By dish), walkthrough seen (legacy `userName` cleared on launch) | AsyncStorage on the device | Until the app is deleted |
 | Update check & launch diagnostics: app version, platform, random install ID, failed update IDs & short launch-error message (`expo-updates`) | Expo's update service (EAS Update), automatically on launch | Held by Expo (raw logs with launch-error messages deleted after 3 days); never reaches our server |
 
 No accounts, no analytics or crash SDKs, no ads, no advertising ID, no
@@ -40,12 +42,14 @@ background location, no database. All traffic is HTTPS / WSS.
 ```
 The first swipe counts. Short tips appear on the live deck. To practice, open Friends → How it works. Drag a card to see its edge turn green or red. The X closes the tour at any step. Practice does not send votes or invites. New users start on a Cook In recipe. The device remembers the last solo mode. Returning to Dine Out still requires an explicit tap to search. Swipe right to like it, left to pass, or tap View recipe for the ingredients and method. There is no sign-in. Each member gets a random preset food alias in Friends (with a New alias reroll button) and can open How it works.
 
-To test a match, use two devices.
+To test a match, use two devices with Group size set to Automatic.
 1. On the first device, like the first Cook In recipe. Open Friends and tap Invite a friend.
 2. On the second device, open the invite, or open Friends, tap Join with a code, and enter the displayed code. You can start swiping immediately.
 3. Like the same recipe on the second device. Both devices show the match and its recipe. A match needs at least two different people and a strict majority of the room.
 
-To try a custom shortlist, open My Recipes on the solo Cook In deck. On iPhone Duo with side controls, use the bookmark in the system toolbar. Tap Add a recipe and enter a name. A link preview is optional. Choose what to swipe, then open Friends and confirm Share recipes and invite. Anyone with the code can join the open vote and read the selected recipes. No account or location is needed. Leave the group to stop participating. Other saved recipes stay on the organizer’s device.
+To test a planned group, set Group size to four before the first invitation. Have two people like the same recipe. The room waits for a third like. If a fifth person joins, the threshold is still three. People who disconnect stay counted until they leave or their seat expires. Open an invitation in a browser without the app and choose Swipe in browser. Refresh in the same tab to recover the vote.
+
+To try a custom shortlist, open My Recipes on the solo Cook In deck. On iPhone Duo with side controls, use the bookmark in the system toolbar. Tap Add a recipe and enter a name. A link preview is optional. Save your test recipe and select it. Tap Swipe on 1 recipe, then Friends and Invite a friend. Keep private cancels sharing. Repeat and confirm Share recipes and invite. Anyone with the code can join the open vote and read the selected recipes. No account or location is needed. Leave the group to stop participating. Other saved recipes stay on the organizer’s device.
 
 For Dine Out, tap Dine Out and allow location to see nearby restaurants. Tap the meal and distance to change the meal, radius or card style. By place lets you tap the sides of a card to flip through dishes from that restaurant. The middle button undoes the last swipe. The same Friends flow shares the current restaurant deck. When the group likes a place, the match offers directions and the contact options available for that restaurant.
 
@@ -77,7 +81,7 @@ data the current version no longer does.
 
 Notes on the choices:
 
-- **Live `1.0.5` label baseline vs. `1.0.7`/`1.0.8` reconciliation:** The live U.S. App Store label for `1.0.5` declared linked `User ID` and `Product Interaction` (alongside `Precise Location`, `Name`, `Device ID`, and `Crash Data`). The `1.0.7` worksheet accidentally dropped `User ID` and classified swipes under `Other User Content` instead of `Usage Data → Product Interaction`. `1.0.8` reconciles both the App Store Connect worksheet and `ios.privacyManifests` (`PrivacyInfo.xcprivacy`) back to `Identifiers → User ID` (room-scoped random member ID, linked to session state) and `Product Interaction` (like/pass swipe actions, linked to the member ID while the room is open). Check the Xcode Archive Privacy Report (app manifest + CocoaPods/SDK manifests) before submitting `1.0.8`.
+- **Live `1.0.5` label baseline vs. `1.0.7`/`1.0.8` reconciliation:** The live U.S. App Store label for `1.0.5` declared linked `User ID` and `Product Interaction` (alongside `Precise Location`, `Name`, `Device ID`, and `Crash Data`). The `1.0.7` worksheet accidentally dropped `User ID` and classified swipes under `Other User Content` instead of `Usage Data → Product Interaction`. `1.0.8` reconciles both the App Store Connect worksheet and `ios.privacyManifests` (`PrivacyInfo.xcprivacy`) back to `Identifiers → User ID` (room-scoped random member ID, linked to session state) and `Product Interaction` (like/pass swipe actions, linked to the member ID while the room is open). Check the Xcode Archive Privacy Report (app manifest + CocoaPods/SDK manifests) before submitting `1.0.9`.
 - **Precise, not coarse.** `Accuracy.Balanced` returns full coordinates, and
   Apple counts lat/lng with three or more decimals as precise. To claim
   Coarse Location instead, the app would have to round coordinates before
@@ -196,7 +200,7 @@ Answer **None / No** to violence, sexual content, profanity, horror, drugs, gamb
 - Category: **All other app types** (or Reference/News/Educational if Play
   insists; not a game).
 - Violence, fear, sexuality, gambling, language, crude humour: **No**. Verify
-  Play's **Controlled substances / alcohol** prompt when publishing `1.0.8`
+  Play's **Controlled substances / alcohol** prompt when publishing `1.0.9`
   given the culinary beer/wine/sherry/mirin references in recipes and sample
   dishes (`Infrequent/Mild` or equivalent if cooking ingredients are in scope).
 - Do users interact or exchange content? **Yes for the personal sharing candidate.** An invited group can see text written by the organizer. Re-run the questionnaire for the chosen release scope.

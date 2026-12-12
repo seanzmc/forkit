@@ -167,8 +167,8 @@ Still to write in this PR (describe what users see, in on-screen words):
 Then: node store/check-lengths.js --fix
 After merging to main, tag and push to trigger the EAS builds:
   git tag v${next} && git push origin v${next}
-Once the ${next} build processes: npx eas-cli@latest metadata:push --non-interactive (needs STORE_COPYRIGHT), add the build to
-Friends in TestFlight, and submit for App Review. Full list: docs/release.md "Cutting a release".`);
+Once the ${next} build processes, verify the editable version and all media in store/README.md before any store write.
+See docs/release.md "Cutting a release" for metadata, TestFlight and App Review.`);
 }
 
 const isDirectRun =
