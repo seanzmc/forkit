@@ -23,15 +23,18 @@ const release = new Map<string, () => void>();
 // credential must not displace the original tab's live WebSocket. Browsers
 // release the lock when the document goes away, including on refresh.
 export async function claimTabSeat(memberId: string): Promise<boolean> {
-  if (!navigator.locks) {
-    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-    return !window.opener || nav?.type === "reload";
-  }
+  // A duplicated tab can have no opener. Without an exclusive lock only a
+  // reload is evidence that the same document's tab is reclaiming its seat.
+  const isReload = () => {
+    const nav = performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
+    return nav?.type === "reload";
+  };
+  if (!navigator.locks) return isReload();
   return new Promise(resolve => {
     void navigator.locks.request("forkit:" + memberId, { ifAvailable: true }, lock => {
       resolve(!!lock);
       if (lock) return new Promise<void>(done => release.set(memberId, done));
-    }).catch(() => resolve(true));
+    }).catch(() => resolve(isReload()));
   });
 }
 

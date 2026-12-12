@@ -109,9 +109,9 @@ describe("tab-scoped room recovery", () => {
       setItem: (key: string, value: string) => data.set(key, value),
       removeItem: (key: string) => data.delete(key),
     };
-    function load() {
+    function load(navigation = "reload", storage = sessionStorage, navigator = {}) {
       const mod = { exports: {} };
-      const run = new Function("module", "require", "window", "navigator", bundle.outputFiles[0].text);
+      const run = new Function("module", "require", "window", "navigator", "performance", bundle.outputFiles[0].text);
       run(mod, (name: string) => {
         if (name === "react-native") return { Platform: { OS: "web" } };
         if (name === "expo-crypto") return {
@@ -120,7 +120,7 @@ describe("tab-scoped room recovery", () => {
         };
         if (name === "expo-secure-store" || name === "@react-native-async-storage/async-storage") return {};
         throw Error("Unexpected dependency " + name);
-      }, { sessionStorage }, {});
+      }, { sessionStorage: storage }, navigator, { getEntriesByType: () => [{ type: navigation }] });
       return mod.exports as typeof import("../lib/member-id") & typeof import("../lib/swipe-review");
     }
     const first = load();
@@ -129,6 +129,17 @@ describe("tab-scoped room recovery", () => {
       { dish: { id: "r1", name: "Private meal" } as Dish, vote: "like" },
     ]);
     assert.ok(![...data.values()].join("").includes("Private meal"));
+    for (const navigator of [{}, { locks: { request: async () => { throw Error("Unavailable"); } } }]) {
+      const copy = new Map(data);
+      const duplicate = load("navigate", {
+        getItem: key => copy.get(key) ?? null,
+        setItem: (key, value) => copy.set(key, value),
+        removeItem: key => copy.delete(key),
+      }, navigator);
+      const newSeat = await duplicate.getRoomIdentity("ABC123");
+      assert.notEqual(newSeat.memberId, seat.memberId);
+      assert.equal(await duplicate.ownVotesFor("ABC123", newSeat.memberId), undefined);
+    }
     const next = load();
     assert.deepEqual(await next.getRoomIdentity("abc123"), seat);
     assert.deepEqual(await next.ownVotesFor("ABC123", seat.memberId), { round: 2, swipes: { r1: "like" } });
