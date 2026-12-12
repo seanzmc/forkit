@@ -1,5 +1,5 @@
 import React, { useState, type ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Text, useTabletLayout } from "@/components/Reading";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -21,16 +21,24 @@ export function SwipeSheet({
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const [heading, setHeading] = useState(64);
+  // Android resizes the dialog for the keyboard, but the parent safe area
+  // can include that same height. Only pad the part still inside the dialog.
+  const [dialogHeight, setDialogHeight] = useState(height);
+  const resizedBy = Platform.OS === "android" ? Math.max(0, height - dialogHeight) : 0;
+  const bottom = Math.max(0, insets.bottom - resizedBy);
   const availableHeight = Math.max(0, height - insets.top - insets.bottom - heading - 8);
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <View style={s.overlay}>
+      <View
+        style={s.overlay}
+        onLayout={Platform.OS === "android" ? event => setDialogHeight(event.nativeEvent.layout.height) : undefined}
+      >
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} />
         <View
           style={[
             s.sheet,
             tablet && s.tabletSheet,
-            { paddingBottom: insets.bottom, paddingLeft: 18 + insets.left, paddingRight: 18 + insets.right },
+            { paddingBottom: bottom, paddingLeft: 18 + insets.left, paddingRight: 18 + insets.right },
           ]}
           accessibilityViewIsModal
         >
