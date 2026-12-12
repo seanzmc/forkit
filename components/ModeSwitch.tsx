@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useState } from "react";
 import { StyleSheet, View, type PressableProps, Pressable } from "react-native";
 import { Text, useTabletLayout } from "@/components/Reading";
 import Animated, {
@@ -21,31 +21,34 @@ const slide = {
 export function useModeSlide(deck: DeckState) {
   const progress = useSharedValue(deck.mode === "cook-in" ? 0 : 1);
   const reduced = useReducedMotion();
-  const previous = useRef(deck);
+  const [shown, setShown] = useState(deck);
   const [leaving, setLeaving] = useState<DeckState | null>(null);
 
+  // Retain the outgoing keyed page in the very first render of a switch.
+  // Waiting for an effect unmounts its native image for a frame, then
+  // rebuilds the page from disk just as the slide starts.
+  if (deck !== shown) {
+    setShown(deck);
+    if (deck.mode !== shown.mode) {
+      setLeaving(!reduced && shown.dishes.length && deck.dishes.length ? shown : null);
+    }
+  }
+
   useLayoutEffect(() => {
-    const from = previous.current;
-    previous.current = deck;
-    if (from.mode === deck.mode) return;
     const target = deck.mode === "cook-in" ? 0 : 1;
-    // Joining an existing room can replace an empty placeholder. Never slide
-    // a fake Cook In deck in front of the restaurant room someone joined.
-    if (reduced || !from.dishes.length || !deck.dishes.length) {
+    if (!leaving) {
       progress.set(target);
-      setLeaving(null);
       return;
     }
-    setLeaving(from);
     // A reversal interrupts this timing in place. Only retire the old view
     // here. Loading and switching rooms belongs entirely to the caller.
-    const finish = () => setLeaving(last => last === from ? null : last);
+    const finish = () => setLeaving(last => last === leaving ? null : last);
     progress.set(withTiming(target, slide, done => {
       if (done) scheduleOnRN(finish);
     }));
-  }, [deck, progress, reduced]);
+  }, [deck.mode, leaving, progress]);
 
-  return { progress, leaving: leaving?.mode !== deck.mode ? leaving : null };
+  return { progress, leaving };
 }
 
 export function ModePage({ mode, progress, width, active, compact, children }: {
