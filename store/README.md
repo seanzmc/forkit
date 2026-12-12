@@ -9,6 +9,8 @@ Keep the release hold in place. [store.config.js](../store.config.js) reads the 
 
 Inspect without contacting a store by running `node store/check-lengths.js` and `STORE_COPYRIGHT="Local review" node -e 'console.dir(require("./store.config.js").apple.info["en-US"].previews)'`. TestFlight, reviewer instructions, app privacy, Play metadata, Data safety, custom pages and split tests are separate console tasks. Never use a metadata push as a dry run. The command can create a store version and delete live media before uploading replacements.
 
+Review listing changes with the app in one PR. Preserve every `PREVIEWS` entry, including the manual Duo slot. Check the name, subtitle, categories, version text and device media together. A missing file and an omitted display type can have different effects on live media.
+
 | File | What's in it |
 | --- | --- |
 | [app-store.md](app-store.md) | iOS name, subtitle, keywords, description, URLs, TestFlight text |
