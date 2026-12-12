@@ -1,10 +1,12 @@
 import React, { useState, type ReactNode } from "react";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Text, useTabletLayout } from "@/components/Reading";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { CuePressable } from "./ModeSwitch";
 import Colors from "@/constants/colors";
+
+const SheetOverlay = Platform.OS === "android" ? KeyboardAvoidingView : View;
 
 export function SwipeSheet({
   title,
@@ -21,16 +23,17 @@ export function SwipeSheet({
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const [heading, setHeading] = useState(64);
-  // Android resizes the dialog for the keyboard, but the parent safe area
-  // can include that same height. Only pad the part still inside the dialog.
+  // Some Android dialogs resize for the keyboard, while edge-to-edge
+  // dialogs can stay full height. Avoid only the remaining overlap.
   const [dialogHeight, setDialogHeight] = useState(height);
   const resizedBy = Platform.OS === "android" ? Math.max(0, height - dialogHeight) : 0;
   const bottom = Math.max(0, insets.bottom - resizedBy);
   const availableHeight = Math.max(0, height - insets.top - insets.bottom - heading - 8);
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <View
-        style={s.overlay}
+      <SheetOverlay
+        behavior={Platform.OS === "android" ? "padding" : undefined}
+        style={[s.overlay, Platform.OS === "android" && { paddingTop: insets.top }]}
         onLayout={Platform.OS === "android" ? event => setDialogHeight(event.nativeEvent.layout.height) : undefined}
       >
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} />
@@ -60,7 +63,7 @@ export function SwipeSheet({
           </ScrollView>
         </View>
         {overlay}
-      </View>
+      </SheetOverlay>
     </Modal>
   );
 }
