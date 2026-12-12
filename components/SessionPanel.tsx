@@ -57,6 +57,7 @@ export function SessionPanel({
       )}
       <SheetButton
         ref={tourTarget}
+        cue
         primary
         label={shared ? "Share invite" : "Invite a friend"}
         onPress={onInvite}

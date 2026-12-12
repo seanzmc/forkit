@@ -2,6 +2,7 @@ import React, { type ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { CuePressable } from "./ModeSwitch";
 import Colors from "@/constants/colors";
 
 export function SwipeSheet({
@@ -33,9 +34,9 @@ export function SwipeSheet({
             <Text style={s.title} accessibilityRole="header">
               {title}
             </Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={s.close}>
+            <CuePressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={s.close}>
               <Ionicons name="close" size={24} color={Colors.text} />
-            </Pressable>
+            </CuePressable>
           </View>
           <ScrollView
             style={{ maxHeight: availableHeight, flexGrow: 0 }}
@@ -58,15 +59,18 @@ export function SheetButton({
   onPress,
   primary,
   disabled,
+  cue,
 }: {
   ref?: React.Ref<React.ComponentRef<typeof View>>;
   label: string;
   onPress: () => void;
   primary?: boolean;
   disabled?: boolean;
+  cue?: boolean;
 }) {
+  const Button = cue ? CuePressable : Pressable;
   return (
-    <Pressable
+    <Button
       ref={ref}
       accessibilityRole="button"
       disabled={disabled}
@@ -74,7 +78,7 @@ export function SheetButton({
       style={({ pressed }) => [s.button, primary && s.primary, (pressed || disabled) && s.dim]}
     >
       <Text style={[s.buttonText, primary && s.primaryText]}>{label}</Text>
-    </Pressable>
+    </Button>
   );
 }
 
