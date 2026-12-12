@@ -1,5 +1,14 @@
 # Release, deploy and testers
 
+## Browser guests and invite pages
+
+The repository can build a same-origin browser guest alongside the room server. CI builds and checks it locally. Activation is a separate hosting change and needs a quiet window as a server restart clears rooms.
+
+1. After approval, use `npm run server:build && node scripts/build-guest.mjs` on the room service, first on staging. Keep one replica. The public website service needs no guest build. Existing app links and `/get` keep their current hosts.
+2. Verify that `dist/guest` is present in the running image. Follow a staging invitation in a new browser, check both devices agree on the deck, refresh, vote and open a result. Verify installed apps still receive universal links. The link page falls back to app and download options without a guest export.
+3. Ship guest changes with a planned room server rollout. The existing watch list deliberately skips client-only edits. Rebuild the guest when its app revision changes and record the served revision, or explicitly widen those watches and the paired sync and deploy checks after reviewing room loss.
+4. To roll back, restore the prior server image and build command. Verify native entry and manual code entry, then the public site. No browser votes or rooms survive a server restart.
+
 How code reaches the server, the stores and testers. Rules every change must follow are in [CLAUDE.md](../CLAUDE.md).
 
 ## Keeping every part current

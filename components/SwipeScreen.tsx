@@ -241,7 +241,6 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       const save = matchVoteSave(state.deck, resolveUserId(identityRef.current, state.deck.code));
       if (save) rememberSwipes(save.code, save.userId, save.round, save.history);
       if (!matchMsg.replayed) ringForMatch(matchMsg.session.code);
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.replace({
         pathname: "/match",
         params: {

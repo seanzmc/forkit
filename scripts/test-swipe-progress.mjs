@@ -58,6 +58,19 @@ async function instantRoom(body) {
 async function checkInviteAfterSwiping() {
   const { code, dishes } = await instantRoom({ mode: "cook-in", recipeOrder: ["r3", "r1", "r2"] });
   assert.deepEqual(dishes.slice(0, 3).map(dish => dish.id), ["r3", "r1", "r2"]);
+  if (process.env.CHECK_BROWSER_GUEST) {
+    const invitation = await fetch(origin + "/join/" + code);
+    const html = await invitation.text();
+    assert.ok(html.includes("forkit://join/" + code));
+    assert.ok(html.includes('href="/swipe/' + code + '"'));
+    const browser = await fetch(origin + "/swipe/" + code);
+    assert.equal(browser.status, 200);
+    assert.equal(browser.headers.get("referrer-policy"), "no-referrer");
+    const assets = [...(await browser.text()).matchAll(/<script src="(\/_expo\/[^"]+)"/g)];
+    assert.ok(assets.length);
+    for (const [, asset] of assets) assert.equal((await fetch(origin + asset, { method: "HEAD" })).status, 200);
+    assert.equal((await fetch(origin + "/join/invalid-code")).status, 400);
+  }
   const host = await join(code, "Host", { swipes: { r3: "pass", r1: "like" }, round: 1 });
   assert.equal(snapshotCount(host.joined, host.id), 2);
   host.send({ type: "swipe", dishId: "r2", vote: "like" });

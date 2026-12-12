@@ -97,7 +97,7 @@ export default function MatchScreen() {
   }));
 
   useEffect(() => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     heroScale.set(withDelay(200, withSpring(1, { damping: 10, stiffness: 120 })));
     heroOpacity.set(withDelay(200, withTiming(1, { duration: 400 })));
     // Four beats (about 7 s with the delay), then the photo settles at rest.
