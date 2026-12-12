@@ -3,7 +3,7 @@ import { AppState } from "react-native";
 import { getWsUrl, type WsMessage } from "./websocket";
 import { clearRoomIdentity } from "./member-id";
 import { flushPendingLeaves, queuePendingLeave } from "./pending-leaves";
-import { ownVotesFor, type OwnVotes } from "./swipe-review";
+import { forgetSwipes, ownVotesFor, type OwnVotes } from "./swipe-review";
 
 type Status = "connecting" | "connected" | "reconnecting" | "offline";
 const DELAYS = [1000, 2000, 4000, 8000, 8000];
@@ -110,6 +110,10 @@ export function useSwipeRoom(
           attempts = 0;
           setStatus("connected");
         }
+        if (msg.type === "error" && msg.message === "Session not found") {
+          clearRoomIdentity(code);
+          forgetSwipes(code);
+        }
         if (msg.type === "match" || msg.type === "error") disconnect();
         handlers.current.receive(msg, sent);
       };
@@ -169,6 +173,7 @@ export function useSwipeRoom(
       void queuePendingLeave({ code, memberId: userId, reconnectToken });
     }
     clearRoomIdentity(code);
+    if (code) forgetSwipes(code);
     stop.current();
   }, [code, reconnectToken, send, userId]);
   return { status, send, leave, retry: () => retry.current() };

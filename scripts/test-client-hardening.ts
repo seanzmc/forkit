@@ -94,6 +94,56 @@ const { renderToStaticMarkup } = nodeRequire("react-dom/server") as {
   renderToStaticMarkup: (element: React.ReactElement) => string;
 };
 
+describe("tab-scoped room recovery", () => {
+  it("restores the seat and votes together on reload, isolates rooms and clears a leave", async () => {
+    const bundle = esbuild.buildSync({
+      stdin: {
+        contents: 'export * from "./lib/member-id"; export * from "./lib/swipe-review";',
+        resolveDir: process.cwd(),
+      },
+      bundle: true, platform: "node", format: "cjs", write: false, packages: "external",
+    });
+    const data = new Map<string, string>();
+    const sessionStorage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => data.set(key, value),
+      removeItem: (key: string) => data.delete(key),
+    };
+    function load() {
+      const mod = { exports: {} };
+      const run = new Function("module", "require", "window", "navigator", bundle.outputFiles[0].text);
+      run(mod, (name: string) => {
+        if (name === "react-native") return { Platform: { OS: "web" } };
+        if (name === "expo-crypto") return {
+          randomUUID: crypto.randomUUID.bind(crypto),
+          getRandomValues: crypto.getRandomValues.bind(crypto),
+        };
+        if (name === "expo-secure-store" || name === "@react-native-async-storage/async-storage") return {};
+        throw Error("Unexpected dependency " + name);
+      }, { sessionStorage }, {});
+      return mod.exports as typeof import("../lib/member-id") & typeof import("../lib/swipe-review");
+    }
+    const first = load();
+    const seat = await first.getRoomIdentity("ABC123");
+    first.rememberSwipes("ABC123", seat.memberId, 2, [
+      { dish: { id: "r1", name: "Private meal" } as Dish, vote: "like" },
+    ]);
+    assert.ok(![...data.values()].join("").includes("Private meal"));
+    const next = load();
+    assert.deepEqual(await next.getRoomIdentity("abc123"), seat);
+    assert.deepEqual(await next.ownVotesFor("ABC123", seat.memberId), { round: 2, swipes: { r1: "like" } });
+    const other = await next.getRoomIdentity("DEF456");
+    assert.notEqual(other.memberId, seat.memberId);
+    assert.equal(await next.ownVotesFor("ABC123", other.memberId), undefined);
+    next.clearRoomIdentity("ABC123");
+    next.forgetSwipes("ABC123");
+    const again = load();
+    assert.notEqual((await again.getRoomIdentity("ABC123")).memberId, seat.memberId);
+    assert.equal(await again.ownVotesFor("ABC123", seat.memberId), undefined);
+    assert.deepEqual(await again.getRoomIdentity("DEF456"), other);
+  });
+});
+
 describe("client-side URL and phone validation (#18)", () => {
   it("validates and normalizes tel: numbers while rejecting schemes, DTMF, and short codes", () => {
     assert.equal(safeTelUrl("(555) 123-4567"), "tel:5551234567");

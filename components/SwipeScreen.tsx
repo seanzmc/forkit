@@ -298,6 +298,10 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       }
     });
   }, [connected, dispatchRoom, liveDeck.code, liveDeck.shared, panel, touring]);
+  useEffect(() => {
+    if (Platform.OS !== "web" || initialCode || !focused) return;
+    router.setParams({ room: liveDeck.shared ? liveDeck.code : undefined });
+  }, [focused, initialCode, liveDeck.shared, liveDeck.code]);
   const hasVotes = liveDeck.history.length > 0;
   useEffect(() => {
     if (touring || !liveDeck.shared || !connected || !hasVotes || panel) return;
