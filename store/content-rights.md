@@ -9,7 +9,7 @@ Rights and source pages checked November 18, 2026 for version 1.0.
 | Ceviche Tostada sample card | John Comeau photographed the tostadas in Puerto Vallarta. ForkIt crops and resizes the photograph and distributes the derivative under CC BY-SA 3.0. The card carries its credit, license, and source. [Original photo](https://commons.wikimedia.org/wiki/File:Tostadas_de_ceviche.jpg) and [license](https://creativecommons.org/licenses/by-sa/3.0/) |
 | Cook In recipes and menus | The 20 recipe methods and quantities were written for ForkIt. Sample restaurants are fictional. The US chain list identifies signature dishes using menu-item names. ForkIt does not claim an affiliation with those chains. Spoonacular lookup is disabled by default. Optional Gemini Maps-grounded results require returned source links. |
 | Brand and UI | The developer confirmed commercial rights to the supplied app icon and splash artwork. Poppins uses SIL OFL 1.1, Ionicons and Feather use MIT, and the Material Design icon font uses Apache 2.0. Copies of the relevant licenses are in [artwork notices](../assets/artwork-notices.json) and the app. |
-| App Store screenshots | The two food photographs visible in the iPhone screenshots are Chicken Parmesan and Spicy Pad Thai. The records below match the actual CDN asset IDs to their original photo pages. The group lobby, setup, and recipe screens use ForkIt’s interface and copy. |
+| Store screenshots and demo | The captures use ForkIt’s own interface, preset aliases, local test rooms and existing menu photos. The photo records below include Homemade Ramen, Margherita pizza, Chicken Tikka Masala, Chicken Parmesan and Prawn Laksa. Bella Napoli is fictional. |
 
 ## Unsplash photographs
 
