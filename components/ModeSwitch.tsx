@@ -30,7 +30,7 @@ export function useModeSlide(deck: DeckState) {
     const target = deck.mode === "cook-in" ? 0 : 1;
     // Joining an existing room can replace an empty placeholder. Never slide
     // a fake Cook In deck in front of the restaurant room someone joined.
-    if (reduced || !from.dishes.length) {
+    if (reduced || !from.dishes.length || !deck.dishes.length) {
       progress.set(target);
       setLeaving(null);
       return;

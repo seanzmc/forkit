@@ -10,6 +10,7 @@ import type { SessionState } from "@/lib/websocket";
 
 export function SessionPanel({
   session,
+  canInvite,
   shared,
   connected,
   userId,
@@ -26,6 +27,7 @@ export function SessionPanel({
   tourTarget,
 }: {
   session: SessionState | null;
+  canInvite: boolean;
   shared: boolean;
   connected: boolean;
   userId: string;
@@ -55,14 +57,14 @@ export function SessionPanel({
           </Text>
         </>
       )}
-      <SheetButton
+      {canInvite ? <SheetButton
         ref={tourTarget}
         cue
         primary
         label={shared ? "Share invite" : "Invite a friend"}
         onPress={onInvite}
         disabled={busy || (shared && !connected)}
-      />
+      /> : <Text style={s.secondary}>Find places first to share a restaurant deck.</Text>}
       <View pointerEvents={tourTarget ? "none" : "auto"} aria-hidden={!!tourTarget}
         importantForAccessibility={tourTarget ? "no-hide-descendants" : "auto"} style={styles.fields}>
         {!shared &&

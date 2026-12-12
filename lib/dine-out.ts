@@ -82,9 +82,9 @@ export async function preferredDineSettings(): Promise<DineSettings> {
   };
 }
 
-export async function dineRequest(settings: DineSettings) {
+export async function dineRequest(settings: DineSettings, sampleOnly = false) {
   let coords: { lat: number; lng: number } | null = null;
-  if (Platform.OS === "web") {
+  if (!sampleOnly && Platform.OS === "web") {
     if (navigator.geolocation) {
       coords = await new Promise((resolve) =>
         navigator.geolocation.getCurrentPosition(
@@ -94,7 +94,7 @@ export async function dineRequest(settings: DineSettings) {
         )
       );
     }
-  } else {
+  } else if (!sampleOnly) {
     const permission = await Location.requestForegroundPermissionsAsync();
     if (permission.granted) coords = await currentCoords();
   }

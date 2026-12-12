@@ -16,6 +16,7 @@ import { RecipeDetails } from "./RecipeDetails";
 import { SampleRoomNotice } from "./SampleRoomNotice";
 import { SessionPanel } from "./SessionPanel";
 import { SheetButton, SwipeSheet, sheetStyles } from "./SwipeSheet";
+import { SwipeCoach, type SwipeCue } from "./SwipeCoach";
 import { SwipeReview } from "./SwipeReview";
 import { dineRequest, preferredDineSettings, rememberDineSettings, type DineSettings } from "@/lib/dine-out";
 import { mealForTime, shuffleDishes, shuffleRecipes, type Dish, type SessionMode } from "@/lib/food-data";
@@ -48,19 +49,7 @@ import type { SessionState, WsMessage } from "@/lib/websocket";
 
 type Panel = "friends" | "settings" | "round" | "switch" | "likes" | "history" | "detail" | "sample" | null;
 type Tour = { step: TourStep; deck: DeckState };
-const TOUR_KEY = "seenOnScreenSwipeTourV2";
-let tourDismissed = false;
-
-async function needsSwipeTour() {
-  if (tourDismissed) return false;
-  const seen = await AsyncStorage.getItem(TOUR_KEY);
-  return !seen && !tourDismissed;
-}
-
-function rememberTourDismissal() {
-  tourDismissed = true;
-  void AsyncStorage.setItem(TOUR_KEY, "1").catch(() => {});
-}
+const LAST_MODE = "lastSoloMode";
 
 // A card left alone this long leans right then left, for anyone who skipped
 // the tour. A second nudge comes after a longer wait, then it stops until
@@ -99,6 +88,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const roomStateRef = useRef(roomState);
   const { deck: liveDeck, lost, loadingRound, notice } = roomState;
   const [tour, setTour] = useState<Tour | null>(null);
+  const [cue, setCue] = useState<SwipeCue | null>(initialCode ? null : "cook");
   const tourHistory = useRef<Tour[]>([]);
   const target = useRef<React.ComponentRef<typeof View>>(null);
   const modeTabs = useRef<React.ComponentRef<typeof View>>(null);
@@ -153,6 +143,24 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     };
   }, []);
   useEffect(() => {
+    // Restore the mode, never a location. A fresh restaurant search always
+    // needs a tap, even if the OS would silently grant permission.
+    if (initialCode) return;
+    const first = roomStateRef.current.deck;
+    let active = true;
+    void AsyncStorage.getItem(LAST_MODE).then(async mode => {
+      if (!active || mode !== "dine-out") return;
+      const settings = await preferredDineSettings();
+      if (!active || locked.current || roomStateRef.current.deck !== first) return;
+      personal.current["cook-in"] = first;
+      setCue(null);
+      dispatchRoom({ type: "switch_deck", deck: {
+        mode: "dine-out", settings, dishes: [], history: [], dishIndex: 0, shared: false, round: 1,
+      } });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [initialCode, dispatchRoom]);
+  useEffect(() => {
     if (!activeRoomCode) return;
     let active = true;
     void getRoomIdentity(activeRoomCode).then((id) => {
@@ -185,18 +193,11 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     tourHistory.current = [];
     setTour({ step: "swipe", deck: practice });
   }, [dispatchRoom]);
+  const resumeDine = !tour && liveDeck.mode === "dine-out" && !liveDeck.code && !liveDeck.dishes.length;
   const waitingForDeck = !!liveDeck.code && (!liveDeck.dishes.length || liveDeck.session?.status === "lobby");
-  useEffect(() => {
-    if (!focused || tour || panel || busy || waitingForDeck) return;
-    let active = true;
-    needsSwipeTour().then((needed) => {
-      if (active && needed) startTour();
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [focused, tour, panel, busy, waitingForDeck, startTour]);
 
   const closeTutorial = useCallback(() => {
-    rememberTourDismissal();
+    setCue(null);
     tourHistory.current = [];
     setOutgoing(null);
     setPanel(null);
@@ -227,6 +228,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }, [touring, focused, panel, closeTutorial]);
   function open(which: Panel) {
     if (which !== "friends") sharePending.current = false;
+    setCue(null);
     dispatchRoom({ type: "set_notice", notice: "" });
     setPanel(which);
   }
@@ -338,12 +340,16 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   function switchDeck(next: DeckState) {
     if (inviteTip === "visible") setInviteTip("dismissed");
     setShowHint(true);
+    if (next.mode !== roomStateRef.current.deck.mode && !next.shared && !initialCode) {
+      setCue(next.mode === "cook-in" ? "back" : "dine");
+      void AsyncStorage.setItem(LAST_MODE, next.mode).catch(() => {});
+    }
     setPanel(null);
     dispatchRoom({ type: "switch_deck", deck: next });
   }
-  async function loadPlaces(settings: DineSettings) {
+  async function loadPlaces(settings: DineSettings, sample = false) {
     const source = roomStateRef.current.deck;
-    const found = await createDeck(await dineRequest(settings));
+    const found = await createDeck(await dineRequest(settings, sample));
     if (!mounted.current) return;
     const previous = roomStateRef.current.deck;
     if (previous.shared || source.code !== previous.code || source.round !== previous.round) return;
@@ -353,6 +359,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       identityRef.current = null;
       setRoomIdentityState(null);
     }
+    if (resumeDine) setCue("dine");
     void rememberDineSettings(settings);
     switchDeck({
       mode: "dine-out",
@@ -388,7 +395,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     }
     const cached = personal.current[mode];
     if (cached || mode === "cook-in") {
-      personal.current[deck.mode] = roomStateRef.current.deck;
+      if (!resumeDine) personal.current[deck.mode] = roomStateRef.current.deck;
       switchDeck(cached ?? cookDeck());
     } else {
       void run(async () => loadPlaces(await preferredDineSettings()));
@@ -400,7 +407,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     radius: deck.session?.radius ?? deck.settings?.radius ?? INITIAL_SETTINGS.radius,
   };
   const noLocation = deck.session?.sample === "no-location";
-  const canRefresh = !!deck.session?.sample || lost;
+  const canRefresh = resumeDine || !!deck.session?.sample || lost;
   function applySettings(next: DineSettings) {
     if (
       !canRefresh &&
@@ -521,6 +528,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       });
       if (!changed) return false;
       setOutgoing({ dishes: top, index: deck.dishIndex, key: cardKeyPrefix + top[0].id });
+      setCue(current.history.length ? null : "undo");
       if (inviteTip === "unseen" && canSuggestInvite) {
         soloSwipes.current += 1;
         if (soloSwipes.current === SOLO_INVITE_SWIPES) setInviteTip("visible");
@@ -535,6 +543,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }
   function undo() {
     if (loadingRound || outgoing || leaving) return;
+    setCue(null);
     if (tour) {
       if (tour.step !== "undo") return;
       const result = applyUndo(tour.deck);
@@ -618,6 +627,12 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       </View>
     );
   }
+  function resumeSearch() {
+    applySettings(settings);
+  }
+  function showSamples() {
+    void run(() => loadPlaces(settings, true));
+  }
   function renderPage(page: DeckState) {
     const current = page === deck;
     const cardsLeft = current ? remaining : remainingCards(page);
@@ -694,7 +709,15 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
             </>
           ) : (
             <View style={s.empty}>
-              {loadingRound || (!deck.dishes.length && !lost) ? (
+              {resumeDine ? (
+                <>
+                  <Ionicons name="location-outline" size={34} color={Colors.accent} />
+                  <Text style={s.title}>Where to eat?</Text>
+                  <Text style={s.hint}>Use your current location for this search.</Text>
+                  <SheetButton primary label="Find nearby restaurants" disabled={busy} onPress={resumeSearch} />
+                  <SheetButton label="Show sample places" disabled={busy} onPress={showSamples} />
+                </>
+              ) : loadingRound || (!deck.dishes.length && !lost) ? (
                 <>
                   <ActivityIndicator color={Colors.accent} />
                   <Text style={s.hint}>{loadingRound ? "Dealing the next round…" : "Joining the room…"}</Text>
@@ -741,6 +764,8 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               )}
             </View>
           )}
+          {current && !tour && !panel && !busy && !outgoing && !leaving && !soundToast && canVote && cue &&
+            <SwipeCoach key={cue} cue={cue} />}
           {current && soundToast && (
             <Animated.View
               key={soundToast.id}
@@ -857,7 +882,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               <Text style={s.link}>Your likes ({likes.length})</Text>
             </Pressable>
           ) : (
-            !deck.shared && <Text style={s.hint}>Swipe left to pass, right to like.</Text>
+            !deck.shared && !resumeDine && <Text style={s.hint}>Swipe left to pass, right to like.</Text>
           )}
         </View>
         {!panel && guide}
@@ -871,6 +896,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
             )}
             {panel === "friends" && (
               <SessionPanel
+                canInvite={!resumeDine}
                 session={deck.session ?? null}
                 shared={deck.shared}
                 connected={tour ? true : connected}
