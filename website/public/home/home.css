@@ -80,8 +80,8 @@ h1 span:first-child { color: color-mix(in srgb, var(--orange) clamp(0%, (var(--p
 .demo-inner { width: min(74%, 21.5rem); position: relative; z-index: 1 }
 .demo-tools { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; gap: .6rem }
 .switcher { display: flex; padding: .22rem; background: var(--ink); border-radius: 2rem }
-.switcher button { border: 0; padding: .4rem .95rem; background: transparent; color: var(--soft); border-radius: 2rem; font-weight: 600; font-size: .8rem }
-.switcher button[aria-pressed="true"] { color: var(--ink); background: var(--text) }
+.switcher button { border: 0; padding: .4rem .95rem; background: transparent; color: var(--text); border-radius: 2rem; font-weight: 600; font-size: .8rem }
+.switcher button[aria-pressed="true"] { color: var(--on-orange); background: var(--orange) }
 .icon-button, .vote, .restart, .replay { display: inline-flex; justify-content: center; align-items: center; gap: .45rem; border-radius: 2rem }
 .icon-button { width: 2.5rem; height: 2.5rem; background: var(--ink); border: 0 }
 .sound[aria-pressed="true"] { color: var(--orange) }

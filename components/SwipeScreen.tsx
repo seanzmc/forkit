@@ -45,7 +45,7 @@ import {
 import { useSwipeRoom } from "@/lib/use-swipe-room";
 import type { SessionState, WsMessage } from "@/lib/websocket";
 
-type Panel = "friends" | "settings" | "round" | "likes" | "history" | "detail" | "sample" | null;
+type Panel = "friends" | "settings" | "round" | "switch" | "likes" | "history" | "detail" | "sample" | null;
 type Tour = { step: TourStep; deck: DeckState };
 const TOUR_KEY = "seenOnScreenSwipeTourV2";
 let tourDismissed = false;
@@ -94,6 +94,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const [tour, setTour] = useState<Tour | null>(null);
   const tourHistory = useRef<Tour[]>([]);
   const target = useRef<React.ComponentRef<typeof View>>(null);
+  const modeTabs = useRef<React.ComponentRef<typeof View>>(null);
   const deck = tour?.deck ?? liveDeck;
   const card = useRef<DishCardHandle>(null);
   const reveal = useSharedValue(0);
@@ -202,7 +203,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     const previous = tourHistory.current.pop();
     if (!previous) return;
     setOutgoing(null);
-    setPanel(previous.step === "round" ? "round" : null);
+    setPanel(previous.step === "round" ? "switch" : null);
     setTour(previous);
   }
   const touring = !!tour;
@@ -361,7 +362,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       if (tour.step !== "mode") return;
       if (deck.shared) {
         advanceTour("round");
-        setPanel("round");
+        setPanel("switch");
       } else {
         const settings = { ...INITIAL_SETTINGS, meal: mealForTime(new Date()) };
         const next = personal.current[mode] ?? (mode === "cook-in" ? cookDeck() : {
@@ -372,7 +373,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       return;
     }
     if (deck.shared) {
-      open("round");
+      open("switch");
       return;
     }
     const cached = personal.current[mode];
@@ -566,9 +567,10 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const mealLabel = settings.meal[0].toUpperCase() + settings.meal.slice(1);
   const radiusLabel = Math.round(settings.radius / 1609) + " mi";
   const cook = deck.mode === "cook-in";
+  const otherMode = cook ? "Dine Out" : "Cook In";
   const groupLabel = deck.shared && members.length ? `Friends (${members.length})` : "Friends";
   const compactGroupHeader = deck.shared && width - insets.left - insets.right < 360;
-  const guide = focused && tour && <HowItWorks key={tour.step} step={tour.step} target={target}
+  const guide = focused && tour && <HowItWorks key={tour.step} step={tour.step} target={target} modeTabs={modeTabs}
     cook={cook} shared={deck.shared} onBack={tour.step !== "swipe" && !outgoing ? backInTour : undefined} onClose={closeTutorial} />;
   const practiceCard = !tour || tour.step === "swipe";
   const titles = {
@@ -576,6 +578,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     friends: deck.shared ? "Your group" : "Swipe together",
     settings: "Nearby restaurants",
     round: "This round",
+    switch: `Switch to ${otherMode}?`,
     likes: "Your likes",
     sample: "Sample restaurants",
     detail: detail?.name ?? "",
@@ -584,7 +587,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     <SafeAreaView style={s.screen}>
       <View style={[s.inner, compact && s.compact]}>
         <View style={s.header}>
-          <View style={s.tabs}>
+          <View ref={modeTabs} collapsable={false} style={s.tabs}>
             {(["cook-in", "dine-out"] as const).map((mode) => (
               <Pressable
                 key={mode}
@@ -882,17 +885,27 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                 onApply={applySettings}
               />
             )}
-            {panel === "round" && (
+            {(panel === "round" || panel === "switch") && (
               <>
-                <Text style={sheetStyles.label}>
-                  {cook
-                    ? "Cook In · Recipes"
-                    : "Dine Out · " + mealLabel + " · " + radiusLabel + (byDish ? " · By dish" : " · By place")}
-                </Text>
-                <Text style={sheetStyles.secondary}>
-                  Everyone in your group swipes on this deck. Leave the group to choose a different one.
-                </Text>
-                <SheetButton ref={tour?.step === "round" ? target : undefined} label="Keep swiping" onPress={() => {
+                {panel === "switch" ? (
+                  <>
+                    <Text style={sheetStyles.label}>Your friends stay in this {cook ? "Cook In" : "Dine Out"} room.</Text>
+                    <Text style={s.switchCopy}>
+                      To switch together, leave the group, choose <Text style={sheetStyles.label}>{otherMode}</Text>,{" "}
+                      then invite everyone to a <Text style={sheetStyles.label}>new room</Text>.
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Text style={sheetStyles.label}>
+                      Dine Out · {mealLabel} · {radiusLabel} · {byDish ? "By dish" : "By place"}
+                    </Text>
+                    <Text style={sheetStyles.secondary}>
+                      Everyone in your group swipes on this deck. Leave the group to choose a different one.
+                    </Text>
+                  </>
+                )}
+                <SheetButton ref={tour?.step === "round" ? target : undefined} label="Keep swiping" primary={panel === "switch"} onPress={() => {
                   if (tour) advanceTour("friends");
                   open(null);
                 }} />
@@ -948,9 +961,10 @@ const s = StyleSheet.create({
     borderRadius: 12,
   },
   compactTab: { paddingHorizontal: 6 },
-  activeTab: { backgroundColor: Colors.text },
-  tabText: { color: Colors.textSecondary, fontFamily: "Poppins_600SemiBold", fontSize: 14 },
-  activeTabText: { color: Colors.background },
+  activeTab: { backgroundColor: Colors.accent },
+  tabText: { color: Colors.text, fontFamily: "Poppins_600SemiBold", fontSize: 14 },
+  activeTabText: { color: Colors.onAccent },
+  switchCopy: { color: "#E8E4DE", fontFamily: "Poppins_400Regular", fontSize: 15, lineHeight: 22 },
   headerEnd: { flexDirection: "row", alignItems: "center", gap: 2 },
   sound: { width: 40, minHeight: 44, alignItems: "center", justifyContent: "center" },
   friends: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 },
