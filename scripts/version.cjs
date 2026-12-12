@@ -83,7 +83,7 @@ function validateNativeVersionChange({
     ok: false,
     message: [
       `iOS native change without an iOS version bump (still ${headIos}).`,
-      "Merging builds a new iOS binary, and App Store Connect rejects new builds of an approved version.",
+      "A release tag or manual run can build a new iOS binary. App Store Connect rejects new builds of an approved version.",
       'Bump "version" and "ios.version" in app.json, or, if this version is not approved yet,',
       'add the PR label "same-version-build".',
     ].join("\n"),

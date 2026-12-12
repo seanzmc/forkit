@@ -1,55 +1,40 @@
 # CLAUDE.md
 
-ForkIt: a group food-decision app. Members join a room by 6-char code, swipe on dish cards, and the server declares a match when a majority likes the same thing. Expo Router (React Native + web) front end, Express + `ws` back end. Expo SDK 58 / React Native 0.88 / React 19.3 / TypeScript 6.
-
-## Commands
-
-```bash
-npm run server:dev    # Express + WebSocket on :5000 (tsx, no watch); also shows the website locally
-npx tsx website/index.ts   # the website alone, on :5001
-npm start             # plain `expo start` for local dev
-npm run typecheck     # tsc --noEmit
-npm run lint          # eslint on the whole repo, no warnings allowed; lint:fix to fix
-npm run test:unit     # all offline unit test suites (matching, reducer, hardening, guardrails, release/sync/cleanup, tester workflow)
-npm run sync:status   # are local main, its node_modules, the server and both apps on origin/main?
-node scripts/cleanup-branches.mjs   # report merged/stale branches and idle worktrees; --apply removes them (backs up first)
-node scripts/release-prep.mjs 1.0.6   # start a store release (docs/release.md#cutting-a-release)
-npx eas-cli@latest workflow:run .eas/workflows/production-updates.yml   # publish a manual production OTA update
-npx eas-cli@latest metadata:push --non-interactive    # send App Store listing text + screenshots (needs STORE_COPYRIGHT)
-```
-
-The app needs both processes running. There is no `npm test`. Local checks are typecheck, lint, and `npm run test:unit`; CI's smoke-test step also boots the server and runs `scripts/test-swipe-progress.mjs` and `scripts/test-match-push.ts` against it. CI (`.github/workflows/ci.yml`) also builds the server, runs a boot/health/create-session smoke test, and asserts release-critical `app.json` values. In a fresh worktree, run `npm ci && npx expo customize tsconfig.json` before typecheck, lint or tests (`expo customize` generates the gitignored `expo-env.d.ts`, without which typecheck fails with implicit-any errors).
+ForkIt is a group food-decision app. Members join a room by six-character code and swipe on dishes. A match needs more than half the room and at least two distinct voters. Cook In matches a recipe. Dine Out matches a restaurant and selects its most-liked dish.
 
 ## Rules for every coding agent
 
-[AGENTS.md](AGENTS.md) points Codex here.
+- Keep `~/Projects/Fork-it` on clean `main` for local sync, Metro and the server. Use a task worktree or clone. Push only to a branch you created for this task. All changes go through a [PR to main](CONTRIBUTING.md).
+- Follow the user's current instructions over skill recommendations. Keep merges, deployments, uploads, publishing and spending within the user's authorization. Keep secrets out of the public repo and client bundles.
+- A worktree costs about 1 GB (`node_modules`), plus up to 5 GB after a local native build. Delete your own generated `ios/` and `android/` folders once that build is done. After your PR merges or closes, remove your worktree with `git worktree remove <path>`, run from the main checkout, once it is idle and has no unsaved work, including untracked and ignored files. Never remove a worktree you didn't create. Manual `scripts/cleanup-branches.mjs --apply` requires a user request. See [daily cleanup and branch backups](docs/release.md#keeping-every-part-current).
+- Railway deploys each service when its watched paths change on `main`. Website-only edits under `website/` leave app-server rooms running. Production mobile builds use `v*` tags or manual dispatch. Production OTA updates are manual and limited to eligible fixes or small tweaks. Ship feature changes through store review.
+- Keep `version` and `ios.version` in `app.json` equal and never decrease them (`ios.version` wins on iOS). Bump both when a PR changes the native fingerprint: a native dependency, the SDK, `app.json`/`app.config.js` config, plugins, or even `package.json` scripts. CI's `native-version` job fails an iOS fingerprint change without a bump. Use `same-version-build` only while Apple has yet to approve that version.
+- Add `[skip eas]` to non-app commit or squash subjects. App code includes `app/`, `components/`, `lib/`, `constants/`, `assets/`, `shared/`, `app.json`, `app.config.js` and `package.json`. The marker filters release notes and affects only [lockfile checks](docs/release.md#keeping-every-part-current) in app sync.
+- Use `npx eas-cli@latest`. For production OTA prefer the manual `.eas/workflows/production-updates.yml` workflow. Every direct `eas update` requires `--environment production`.
+- When data collection or destinations change, update `website/templates/privacy-policy.html` and `store/review-and-privacy.md` in the same PR. When renaming labels quoted in the [tester guides](docs/release.md#tester-guides), update both guides in that PR.
 
-- **Never work in the main checkout.** Don't switch branches or edit files in `~/Projects/Fork-it`; use a worktree or a clone. It must stay on a clean `main`, or the sync agent stops updating it and Metro and the server run from it serve stale code.
-- **Clean up after yourself.** A worktree costs about 1 GB (`node_modules`), and up to 5 GB more after a local native build. Delete the generated `ios/` and `android/` folders once that build is done. After the task's PR merges or closes, remove its worktree from the main checkout with `git worktree remove <path>`. As a backstop, the sync agent removes finished worktrees once a day (work in `main`, nothing unsaved, no program running in it, idle 3 days); don't rely on it to clean up yours. `node scripts/cleanup-branches.mjs --apply` (run it only when the user asks) does the same and also deletes merged local and GitHub branches, after bundling them into `~/Projects/Fork-it-archive/<date>/`. Never remove a worktree you didn't create or one with uncommitted work.
-- **Every change goes through a PR to `main`** ([CONTRIBUTING.md](CONTRIBUTING.md)). Never push to `main`, and push only to branches you created for this task.
-- **Merging to `main` deploys the server and the website only**: Railway auto-deploys `main` to each service whose files changed (`.railway/railway.ts`), so a website-only change (`website/`) never restarts the app server. Mobile apps do **not** build or publish automatically on merge: store builds run when a version tag (`v*`, e.g. `v1.0.7`) is pushed (`.eas/workflows/production-builds.yml`), and production over-the-air updates are triggered manually (`.eas/workflows/production-updates.yml`, reserved for eligible bug fixes / small tweaks per Apple Guideline 2.5.2).
-- **A native change needs a version bump.** If a PR changes the native fingerprint (native dependency, SDK, `app.json`/`app.config.js` config, plugins, even `package.json` scripts), bump both `version` and `ios.version` in `app.json` (`ios.version` wins on iOS), or CI's `native-version` job fails. Use the `same-version-build` PR label only while that version is not yet approved by Apple.
-- **`[skip eas]`** is still recognized by `scripts/release-prep.mjs` to exclude non-app commits (`server/`, `website/`, `docs/`, `store/`, `scripts/`) from release-note commit lists, and by `scripts/sync-status.mjs` to ignore `package-lock.json`-only diffs (so server/tooling lockfile patches don't falsely mark the apps behind); use it on PRs that touch no app code (`app/`, `components/`, `lib/`, `constants/`, `assets/`, `shared/`, `app.json`, `app.config.js`, `package.json`).
-- **Never run `eas update` without `--environment production`.** Prefer triggering `.eas/workflows/production-updates.yml` manually. Run EAS as `npx eas-cli@latest`; it is deliberately not a dependency.
-- **Privacy changes travel together.** If a change alters what data the app collects or where it goes, update `website/templates/privacy-policy.html` and `store/review-and-privacy.md` in the same PR.
-- **Tester guides quote on-screen labels.** A PR that renames a button or label they quote must update `website/templates/testers-guide.html` and `website/templates/android-testers-guide.html` (served at forkit.seanzmc.com/iphone and /android, live once the website deploys) ([docs/release.md](docs/release.md#tester-guides)).
+## Commands
+
+- Start the app with `npm run server:dev` (Express and WebSocket on port 5000) and `npm start` (Expo). The local server also serves the website. For the website alone, use `npx tsx website/index.ts` on port 5001.
+- A fresh worktree needs `npm ci && npx expo customize tsconfig.json` before local checks. Reuse a completed setup. The second command generates `expo-env.d.ts` for type checking.
+- During development, check the affected path. Before a PR, run `npm run typecheck`, `npm run lint` (zero warnings) and `npm run test:unit`. There is no `npm test`. [CI](.github/workflows/ci.yml) adds build, smoke, store and mobile checks.
+- Start store releases with [Cutting a release](docs/release.md#cutting-a-release).
 
 ## Invariants that break things if ignored
 
-- **Server replicas must stay 1.** All session state lives in an in-memory `Map` in `server/sessions.ts`; a second replica splits rooms, and every deploy drops live sessions.
-- **`lib/food-data.ts` is imported by the server.** Keep it free of React Native imports or the server build breaks.
-- **The WebSocket protocol is hand-rolled and unvalidated.** Adding a message type means editing both `lib/websocket.ts` and the `ws.on("message")` block in `server/ws.ts`.
-- **Gemini-grounded dishes** must render with their Google Maps source links and must never be persisted (Google's terms). Gemini gets only the restaurant's name, address and coordinates, never the user's location (App Review 5.1.2(i)).
-- **Review prompt**: only the store's own card (`expo-store-review`). No custom question, stars or button before it; both stores forbid it.
-- **Android notification channels can't change sound after creation.** To change the match bell, add a new channel id; never edit an existing one. The server must send a `channelId` that exists on the device.
-- **Don't add `railway.json` or `railway.toml`.** Server settings live in `.railway/railway.ts`; apply changes with `railway config plan` then `railway config apply`.
-- `metro.config.js` blocks `.local/skills/.tmp-*`; temp agent-skill dirs crashed Metro. Don't remove it.
-- `reactCompiler` is on in `app.json`, so babel-plugin-react-compiler runs on all app code.
-- Path aliases: `@/*` → repo root, `@shared/*` → `shared/`. Theme is fixed dark (`#0F0F0F`, accent `#FF6B35`); Poppins loads in `app/_layout.tsx`, which renders once fonts load or error so `LaunchSplash` still releases the native splash; colors live in `constants/colors.ts`.
+- Use one replica per app server. Sessions live in a process-local Map in `server/sessions.ts`. A second replica splits rooms and a server deploy drops live sessions.
+- Keep server-shared modules such as `lib/food-data.ts` free of React Native imports.
+- For WebSocket changes update both `lib/websocket.ts` and `server/ws.ts`. Keep the client message types and server's per-message checks in sync.
+- Keep Gemini menu grounding off until the [enablement requirements](docs/environment.md) are met. Send restaurant details and meal context only, never user location. Display Google Maps source links immediately after grounded dishes and never persist that output.
+- Use only the native `expo-store-review` card. Avoid custom questions, stars or buttons before it.
+- To change the Android match sound, use a new channel ID. Existing channels retain their sound. Send a `channelId` the device has.
+- Railway settings live in `.railway/railway.ts`. Keep `railway.json` and `railway.toml` out of this repo. Review `railway config plan` before an authorized `railway config apply`.
+- Preserve the `metro.config.js` exclusion for `.local/skills/.tmp-*`. Temporary skill folders have crashed Metro.
+- React Compiler is enabled in `app.json`. The `@/*` alias resolves from the repo root and `@shared/*` from `shared/`. Keep the dark theme (`#0F0F0F`, accent `#FF6B35`) in `constants/colors.ts`. In `app/_layout.tsx`, mount `LaunchSplash` after Poppins loads or errors so the native splash can release.
 
 ## Keeping every part current
 
-The server, the website, both apps, the local main checkout and the tester guides all follow `main`, mostly automatically; `npm run sync:status` checks them (exit 1 if anything is behind). How each one updates, and what is still manual, is in [docs/release.md](docs/release.md#keeping-every-part-current).
+`npm run sync:status` fetches `origin/main` and compares local main, installed dependencies, the production server, the website and iOS/Android delivery records. Check guide content, staging, tester access and store availability separately when relevant. See [release and sync](docs/release.md#keeping-every-part-current).
 
 ## Social content
 
@@ -57,12 +42,10 @@ Before planning, creating or reviewing ForkIt social posts, read the **Accounts*
 
 ## Reference docs
 
-Read the one that matches the area you are changing:
+Read only the relevant sections.
 
-| Doc | Covers |
-| --- | --- |
-| [docs/architecture.md](docs/architecture.md) | Session state, dine-out and cook-in modes, matching, rounds, protocol, reconnects, identity, decks, push, sounds, review prompt, invite links, screens, tutorial, server as Expo host, brand and splash |
-| [docs/release.md](docs/release.md) | Sync of server, apps and local checkout; EAS builds and store submission by hand; store listings; Railway; tester guides and Android sign-ups |
-| [docs/environment.md](docs/environment.md) | Every environment variable and what happens when it is absent |
-| [store/README.md](store/README.md) | Store listing text |
-| [MEDIA.md](MEDIA.md) | Which brand and media files ship from the repo |
+- [Architecture](docs/architecture.md) for sessions, UX, protocol, sound and brand.
+- [Release](docs/release.md) for sync, Railway, EAS, guides and signups.
+- [Environment](docs/environment.md) for variables, fallbacks and staging isolation.
+- [Store](store/README.md) for listing copy, screenshots and previews.
+- [Media](MEDIA.md) for assets and library paths.
