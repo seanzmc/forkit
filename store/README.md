@@ -1,13 +1,11 @@
 # Store listings
 
 Source of truth for the App Store and Google Play listing text.
-`npx eas-cli@latest metadata:push --non-interactive` sends the App Store name, subtitle, categories, the
-`## Version` section of app-store.md and the iPhone screenshots to App Store
-Connect ([store.config.js](../store.config.js) reads them from here; it needs
-`STORE_COPYRIGHT` set). Everything else, including TestFlight text, review
-details, privacy labels and all of Google Play, is still copied into App Store
-Connect or Play Console by hand. Keeping it in the repo means listing changes get reviewed in
-a PR alongside the app changes that make them necessary.
+When authorized, `npx eas-cli@latest metadata:push --non-interactive` reads [store.config.js](../store.config.js). It requires `STORE_COPYRIGHT`. Review the App Store name, subtitle, categories, `## Version` section of `app-store.md`, iPhone screenshots and video preview manifest before sending.
+
+Keep all `PREVIEWS` entries. Check staged files in `store/previews/` and the manual iPhone Duo instructions in `store.config.js`. A missing local file and an omitted display type can have different effects on live media.
+
+Review listing changes in the same PR as the app changes. Enter TestFlight text, review details, privacy labels and Google Play listing text in the consoles by hand.
 
 | File | What's in it |
 | --- | --- |

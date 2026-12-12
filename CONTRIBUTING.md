@@ -16,33 +16,17 @@ rights to use the change, and the owner may instead re-implement the idea.
 
 ## Flow
 
-1. Never branch or edit in the main checkout (`~/Projects/Fork-it`): it must stay on a clean `main`
-   ([CLAUDE.md](CLAUDE.md)). Work in a worktree on a new branch from `origin/main`:
-   ```bash
-   cd ~/Projects/Fork-it && git fetch origin
-   git worktree add ../forkit-<short-name> -b <type>/<short-name> origin/main   # e.g. fix/join-validation
-   cd ../forkit-<short-name> && npm ci
-   ```
-   Remove the worktree (`git worktree remove`) once its PR merges or closes.
+1. Keep `~/Projects/Fork-it` on clean `main`. Use an isolated task worktree or clone from `origin/main` and a new branch that belongs to the task. Reuse an existing task worktree when available. Follow [the checkout and cleanup rules](CLAUDE.md#rules-for-every-coding-agent).
 2. Commit in small, focused steps.
-3. Run the checks locally:
+3. For a fresh worktree, run `npm ci && npx expo customize tsconfig.json` once to install dependencies and generate `expo-env.d.ts`. Run these local checks before the PR.
    ```bash
-   npx expo customize tsconfig.json   # once per fresh checkout; generates expo-env.d.ts
    npm run typecheck
    npm run lint
    npm run test:unit
    ```
-4. Push and open a PR against `main`. Fill in the PR template.
-5. CI (`.github/workflows/ci.yml`) must pass. It runs typecheck, lint, the matching,
-   security-guardrail, sync-status, release-tools, and tester-onboarding tests,
-   an Expo config check (plus iOS/Android `expo export` when mobile inputs change),
-   a server build, a boot/health/create-session smoke test with the
-   swipe-progress and match-push scripts, and, on PRs, the native-version check.
-6. Squash-merge once CI is green. Merging to `main` deploys the server on Railway.
-   Mobile builds do not run automatically on merge: push a `v*` tag to trigger
-   `.eas/workflows/production-builds.yml`, or run `.eas/workflows/production-updates.yml`
-   manually for an eligible OTA bug fix (`docs/release.md`). `npm run sync:status`
-   shows whether everything caught up.
+4. Push only your task branch, open a PR to `main` and fill in the PR template.
+5. Wait for [CI](.github/workflows/ci.yml) to pass. It runs the local checks plus store, server, website, Expo and native-version checks.
+6. Squash-merge when authorized. Railway deploys the services whose watched inputs changed. Production mobile builds and OTA updates have [separate triggers](docs/release.md#keeping-every-part-current).
 
 ## Expo config guard
 
@@ -54,6 +38,5 @@ iOS build must not target tablets. Change the guard in `ci.yml` if you change th
 
 In GitHub → Settings → Branches, add a rule for `main`: require a pull request,
 require the `CI / check`, `CI / expo-config` and `CI / native-version` status checks, require branches to be up to date.
-`native-version` fails a PR that changes the native fingerprint without bumping `version` and `ios.version`
-in `app.json`; the PR label `same-version-build` lets another build of a version Apple hasn't approved yet through.
+The `native-version` job requires matching, nondecreasing `version` and `ios.version` in `app.json`. An iOS fingerprint change requires a bump unless `same-version-build` applies to a version still awaiting Apple approval.
 Administrator bypass (`enforce_admins: false`) is kept only for emergency fixes; normal changes still land via a green PR.

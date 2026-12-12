@@ -13,10 +13,10 @@
 
 ## Release impact
 
-- [ ] Touches `app.json`, `eas.json`, or native config (needs a new EAS build)
+- [ ] Checked native build impact and the version rule in `CLAUDE.md` for config, plugin or native changes
 - [ ] Touches the WebSocket protocol (`lib/websocket.ts` and `server/ws.ts` both updated)
-- [ ] Server change (Railway deploy drops all live sessions)
-- [ ] No app code changed (`app/`, `components/`, `lib/`, `constants/`, `assets/`, `shared/`, `app.json`, `app.config.js`, `package.json`): include `[skip eas]` in the squash subject so `release-prep.mjs` excludes it from app release notes
+- [ ] Changes app-server inputs in `.railway/railway.ts` and may drop live sessions on deploy
+- [ ] No app code changed under the rule in `CLAUDE.md`. Include `[skip eas]` in the squash subject to exclude this PR from app release notes
 - [ ] Eligible for a manual OTA update (`production-updates.yml`): bug fix or small tweak only. A new or changed feature must ship in a reviewed `v*` store build (Apple guideline 2.5.2)
 
 ## Privacy and outside services

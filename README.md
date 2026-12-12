@@ -1,12 +1,12 @@
 # ForkIt
 
-A group food-decision app. Friends join a room with a 6-character code, swipe on dish cards, and get a match when most of the room likes the same thing. Expo Router app (iOS, Android, web) with an Express + WebSocket server.
+A group food-decision app. Friends join a room with a six-character code and swipe on dish cards. Cook In matches a recipe. Dine Out matches a restaurant and picks its most-liked dish. Both require a strict majority and at least two people. Expo Router app (iOS, Android, web) with an Express and WebSocket server.
 
 <a href="https://buymeacoffee.com/seanzmc"><img src=".github/buy-me-a-coffee.svg" alt="Buy me a coffee" height="48"></a>
 
 ## Run it locally
 
-Needs Node 22.13+ (or a current LTS release; see [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/)).
+Use a Node version in [package.json](package.json) under `engines.node`. CI uses Node 22 (22.13 or later in that series).
 
 ```bash
 npm ci
@@ -38,7 +38,7 @@ npm run lint
 npm run test:unit
 ```
 
-CI runs all of these plus `node store/check-lengths.js`, a server build, a live boot/health/create-session smoke test (`scripts/test-swipe-progress.mjs`, `scripts/test-match-push.ts`), mobile bundle exports (`expo export --platform ios --platform android`) when mobile files change, and release config/version checks ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
+[CI](.github/workflows/ci.yml) also checks the store listing and Expo config, builds and smoke-tests the server and website, and checks native versions on PRs. Mobile bundles are exported on pushes to `main` and on PRs that change the listed bundle inputs.
 
 ## Where things are explained
 
@@ -52,4 +52,4 @@ CI runs all of these plus `node store/check-lengths.js`, a server build, a live 
 - [SECURITY.md](SECURITY.md): how to report security or privacy issues privately
 - [LICENSE](LICENSE): ForkIt code copyright notice (All Rights Reserved, Seanzmc LLC); third-party media notices live in [store/content-rights.md](store/content-rights.md)
 
-Merging to `main` deploys the server; store builds run on `v*` tags and OTA updates are triggered manually.
+Railway deploys the services whose watched files change on `main`. Production mobile builds run on `v*` tags or manual dispatch. Production OTA updates are manual. See [release triggers](docs/release.md#keeping-every-part-current).
