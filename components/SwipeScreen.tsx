@@ -763,12 +763,12 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }
   return (
     <SafeAreaView style={s.screen}>
-      <View style={[s.inner, compact && s.compact, tour?.step === "mode" && s.emphasized]}>
+      <View style={[s.inner, compact && s.compact]}>
         <View style={s.header}>
           <ModeSwitch mode={deck.mode} progress={progress} tabs={modeTabs}
             target={tour?.step === "mode" ? target : undefined}
             disabled={busy || !!outgoing || (!!tour && tour.step !== "mode")}
-            compact={compactGroupHeader} emphasize={tour?.step === "mode"} onSelect={selectMode} />
+            compact={compactGroupHeader} onSelect={selectMode} />
           <View style={s.headerEnd}>
           <Pressable
             accessibilityRole="button"
@@ -969,7 +969,6 @@ const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Colors.background },
   inner: { flex: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4, gap: 9, overflow: "hidden" },
   compact: { gap: 3, paddingTop: 2 },
-  emphasized: { gap: 10, paddingTop: 10 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, zIndex: 1 },
   switchCopy: { color: "#E8E4DE", fontFamily: "Poppins_400Regular", fontSize: 15, lineHeight: 22 },
   headerEnd: { flexDirection: "row", alignItems: "center", gap: 2 },

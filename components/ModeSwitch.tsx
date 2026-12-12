@@ -73,30 +73,17 @@ function label(mode: SessionMode) {
 }
 
 type Control = React.ComponentRef<typeof View>;
-export function ModeSwitch({ mode, progress, onSelect, disabled, compact, emphasize, tabs, target }: {
+export function ModeSwitch({ mode, progress, onSelect, disabled, compact, tabs, target }: {
   mode: SessionMode;
   progress: SharedValue<number>;
   onSelect: (mode: SessionMode) => void;
   disabled: boolean;
   compact: boolean;
-  emphasize: boolean;
   tabs: React.Ref<Control>;
   target?: React.Ref<Control>;
 }) {
-  const [width, setWidth] = useState(0);
-  const [height, setHeight] = useState(50);
   const [cook, setCook] = useState(0);
   const [dine, setDine] = useState(0);
-  const zoom = useSharedValue(1);
-  const reduced = useReducedMotion();
-  const room = width / (cook + dine + 6);
-  const scale = emphasize && !reduced && cook && dine ? Math.min(1.4, 1 + 20 / height, Math.max(1, room)) : 1;
-  useLayoutEffect(() => {
-    // The replay overlay measures its target on the next frame. Use its
-    // final size immediately so the cutout and the hit area agree.
-    zoom.set(target ? scale : withTiming(scale, { duration: 220 }));
-  }, [zoom, scale, target]);
-  const emphasis = useAnimatedStyle(() => ({ transform: [{ scale: zoom.get() }] }));
   const fill = useAnimatedStyle(() => ({
     width: cook + (dine - cook) * progress.get(),
     transform: [{ translateX: cook * progress.get() }],
@@ -106,34 +93,29 @@ export function ModeSwitch({ mode, progress, onSelect, disabled, compact, emphas
   const ink = useAnimatedStyle(() => ({ transform: [{ translateX: -cook * progress.get() }] }));
   const measured = !!cook && !!dine;
   return (
-    <View style={s.space} onLayout={({ nativeEvent: { layout } }) => {
-      setWidth(layout.width);
-      setHeight(Math.max(50, layout.height));
-    }}>
-      <Animated.View ref={tabs} collapsable={false} style={[s.tabs, target ? { transform: [{ scale }] } : emphasis]}>
-        {modes.map(choice => (
-          <CuePressable key={choice} ref={choice !== mode ? target : undefined}
-            accessibilityRole="button" accessibilityState={{ selected: choice === mode }}
-            disabled={disabled || choice === mode}
-            onPress={() => onSelect(choice)}
-            onLayout={e => (choice === "cook-in" ? setCook : setDine)(e.nativeEvent.layout.width)}
-            style={[s.tab, compact && s.compact, !measured && choice === mode && s.selected]}>
-            <Text maxFontSizeMultiplier={1.25} numberOfLines={1} style={[s.label, !measured && choice === mode && s.dark]}>{label(choice)}</Text>
-          </CuePressable>
-        ))}
-        {measured && (
-          <Animated.View testID="mode-fill" aria-hidden importantForAccessibility="no-hide-descendants"
-            pointerEvents="none" style={[s.mask, s.selected, fill]}>
-            <Animated.View style={[s.row, { width: cook + dine }, ink]}>
-              {modes.map(choice => (
-                <View key={choice} style={[s.tab, { paddingHorizontal: 0, width: choice === "cook-in" ? cook : dine }]}>
-                  <Text maxFontSizeMultiplier={1.25} numberOfLines={1} style={[s.label, s.dark]}>{label(choice)}</Text>
-                </View>
-              ))}
-            </Animated.View>
+    <View ref={tabs} collapsable={false} style={s.tabs}>
+      {modes.map(choice => (
+        <CuePressable key={choice} ref={choice !== mode ? target : undefined}
+          accessibilityRole="button" accessibilityState={{ selected: choice === mode }}
+          disabled={disabled || choice === mode}
+          onPress={() => onSelect(choice)}
+          onLayout={e => (choice === "cook-in" ? setCook : setDine)(e.nativeEvent.layout.width)}
+          style={[s.tab, compact && s.compact, !measured && choice === mode && s.selected]}>
+          <Text maxFontSizeMultiplier={1.25} numberOfLines={1} style={[s.label, !measured && choice === mode && s.dark]}>{label(choice)}</Text>
+        </CuePressable>
+      ))}
+      {measured && (
+        <Animated.View testID="mode-fill" aria-hidden importantForAccessibility="no-hide-descendants"
+          pointerEvents="none" style={[s.mask, s.selected, fill]}>
+          <Animated.View style={[s.row, { width: cook + dine }, ink]}>
+            {modes.map(choice => (
+              <View key={choice} style={[s.tab, { paddingHorizontal: 0, width: choice === "cook-in" ? cook : dine }]}>
+                <Text maxFontSizeMultiplier={1.25} numberOfLines={1} style={[s.label, s.dark]}>{label(choice)}</Text>
+              </View>
+            ))}
           </Animated.View>
-        )}
-      </Animated.View>
+        </Animated.View>
+      )}
     </View>
   );
 }
@@ -169,8 +151,7 @@ export function CuePressable({ ref, children, ...props }: PressableProps & { ref
 }
 
 const s = StyleSheet.create({
-  space: { flex: 1, alignItems: "flex-start" },
-  tabs: { flexDirection: "row", backgroundColor: Colors.surface, padding: 3, borderRadius: 15, transformOrigin: "left center" },
+  tabs: { flexDirection: "row", backgroundColor: Colors.surface, padding: 3, borderRadius: 15 },
   row: { flex: 1, flexDirection: "row" },
   tab: { paddingHorizontal: 12, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 12 },
   compact: { paddingHorizontal: 6 },
