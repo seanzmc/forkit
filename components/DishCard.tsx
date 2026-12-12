@@ -1,6 +1,6 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { View, StyleSheet, Pressable, type GestureResponderEvent } from "react-native";
-import { Text, useTabletLayout } from "@/components/Reading";
+import { View, StyleSheet, Pressable, useWindowDimensions, type GestureResponderEvent } from "react-native";
+import { SwipeTextLimit, Text, useTabletLayout } from "@/components/Reading";
 import { GestureDetector } from "react-native-gesture-handler";
 import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
@@ -34,7 +34,7 @@ export function DishCard({
   onSwipe,
   onSwipeEnd,
   onGrab,
-  onViewRecipe,
+  onViewDetails,
   recipeDisabled = false,
   isTop,
   reveal,
@@ -49,7 +49,7 @@ export function DishCard({
   onSwipe?: (vote: SwipeVote, dish: Dish) => boolean;
   onSwipeEnd?: (dishes: Dish[]) => void;
   onGrab?: () => void;
-  onViewRecipe?: (dish: Dish) => void;
+  onViewDetails?: (dish: Dish) => void;
   recipeDisabled?: boolean;
   isTop: boolean;
   reveal: SharedValue<number>;
@@ -62,6 +62,15 @@ export function DishCard({
   const count = dishes.length;
   const surface = useRef<React.ComponentRef<typeof View>>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const { fontScale } = useWindowDimensions();
+  // Keep the name and source visible on short cards. Full details are
+  // always available in a scrolling sheet at the user's reading size.
+  const short = size.height > 0 && size.height < (tablet ? 530 : 420);
+  const summary = fontScale > 1.4 && (short || !tablet);
+  const dining = dish.mode === "dine-out";
+  // Leave room for a full word in the wide Poppins headline. Allow a
+  // third line for longer recipe titles when they're the card's focus.
+  const titleScale = Math.min(short ? 1.45 : 1.95, Math.max(1.2, size.width / (tablet ? 276 : 214)));
   const { pan, cardStyle, likeStyle, passStyle, outlineStyle, swipe, nudge } = useDishCardMotion(
     size.width, size.height, isTop, reveal,
     direction => onSwipe?.(direction, dish) ?? false,
@@ -108,7 +117,7 @@ export function DishCard({
   }
 
   const content = (
-    <>
+    <SwipeTextLimit value={short ? 1.35 : tablet ? 1.8 : 1.5}>
       {image}
       {count > 1 && (
         <View style={styles.dishPager} pointerEvents="none">
@@ -128,7 +137,7 @@ export function DishCard({
           </View>
         </View>
       )}
-      {count > 1 && showHint && (
+      {count > 1 && showHint && !summary && (
         <View style={[styles.dishHintWrap, tablet && styles.tabletHint]} pointerEvents="none">
           <Animated.View style={[styles.dishHint, hintStyle]}>
             <Ionicons name="hand-left-outline" size={16} color={Colors.onAccent} />
@@ -169,23 +178,23 @@ export function DishCard({
           />
         )}
         {dish.mode === "cook-in" ? (
-          <Text style={styles.dishName} numberOfLines={2}>{dish.name}</Text>
+          <Text style={styles.dishName} maxFontSizeMultiplier={titleScale} numberOfLines={summary ? 3 : 2} adjustsFontSizeToFit={summary} minimumFontScale={0.85}>{dish.name}</Text>
         ) : (
           <>
             <View style={styles.restaurantRow}>
               <Ionicons name="restaurant" size={15} color={Colors.accent} />
               <Text style={styles.restaurantName} numberOfLines={1}>{dish.restaurant}</Text>
             </View>
-            <Text style={styles.dishName} numberOfLines={2}>{dish.name}</Text>
+            <Text style={styles.dishName} maxFontSizeMultiplier={titleScale} numberOfLines={2} adjustsFontSizeToFit={summary} minimumFontScale={0.85}>{dish.name}</Text>
             <SuggestedDishLabel dish={dish} photoShown={photoShown} />
           </>
         )}
-        {!!description && (
+        {!!description && !summary && (
           <Text style={styles.dishDesc} numberOfLines={2}>{description}</Text>
         )}
         <GroundedSource dish={dish} />
         {dish.mode === "cook-in" ? (
-          <View style={styles.recipeMeta}>
+          (!summary || (!short && size.height >= 460)) && <View style={styles.recipeMeta}>
             {!!dish.cookTime && (
               <View style={styles.recipeMetaChip}>
                 <Ionicons name="time-outline" size={tablet ? 16 : 12} color={Colors.accentGold} />
@@ -213,7 +222,7 @@ export function DishCard({
             </View>
           )
         )}
-        <View style={styles.metaRow}>
+        {!summary && <View style={styles.metaRow}>
           <Text style={styles.metaText}>{dish.cuisine}</Text>
           {!!dish.price && <>
             <Text style={styles.metaDot}>·</Text>
@@ -231,15 +240,15 @@ export function DishCard({
               </Text>
             </>
           )}
-        </View>
+        </View>}
         <PlacesAttribution dish={dish} photoShown={photoShown} />
       </View>
-      {onViewRecipe && (
-        <Pressable style={[styles.recipe, tablet && styles.tabletRecipe]} accessibilityRole="button" disabled={recipeDisabled} onPress={() => onViewRecipe(dish)}>
-          <Text style={styles.recipeText}>View recipe</Text>
+      {onViewDetails && (!dining || summary) && (
+        <Pressable style={[styles.recipe, tablet && styles.tabletRecipe, dining && count > 1 && styles.dishDetails]} accessibilityRole="button" disabled={recipeDisabled} onPress={() => onViewDetails(dish)}>
+          <Text style={styles.recipeText}>{dining ? "Details" : "View recipe"}</Text>
         </Pressable>
       )}
-    </>
+    </SwipeTextLimit>
   );
 
   return (
@@ -295,6 +304,7 @@ const styles = StyleSheet.create({
     position: "absolute", top: 10, right: 10, borderRadius: 20, minHeight: 44,
     paddingHorizontal: 14, backgroundColor: "rgba(0,0,0,0.74)", justifyContent: "center",
   },
+  dishDetails: { top: 21 },
   tabletContent: { padding: 28, gap: 10 },
   tabletRecipe: { top: 16, right: 16, minHeight: 52, paddingHorizontal: 18, borderRadius: 26 },
   tabletArrow: { width: 48, height: 48, borderRadius: 24 },

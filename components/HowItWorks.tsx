@@ -8,12 +8,13 @@ import Colors from "@/constants/colors";
 export type TourStep = "swipe" | "undo" | "mode" | "round" | "friends" | "invite";
 type Bounds = { x: number; y: number; width: number; height: number; tabs?: { left: number; right: number } };
 
-export function HowItWorks({ step, target, modeTabs, cook, shared, onBack, onClose }: {
+export function HowItWorks({ step, target, modeTabs, cook, shared, sideBar, onBack, onClose }: {
   step: TourStep;
   target: React.RefObject<React.ComponentRef<typeof View> | null>;
   modeTabs: React.RefObject<React.ComponentRef<typeof View> | null>;
   cook: boolean;
   shared: boolean;
+  sideBar: boolean;
   onBack?: () => void;
   onClose: () => void;
 }) {
@@ -52,7 +53,9 @@ export function HowItWorks({ step, target, modeTabs, cook, shared, onBack, onClo
   const inviteAgain = "and invite them again.";
   const [number, title, message] = ({
     swipe: [1, "Swipe this card", "Drag right to like or left to pass. You can also tap Like or Pass. This swipe is just for practice."],
-    undo: [2, "Bring the card back", "Tap the curved arrow between Pass and Like to undo. After a like, Your likes appears below."],
+    undo: [2, "Bring the card back", sideBar
+      ? "Tap the curved arrow to undo. On your own deck, the side heart opens your likes."
+      : "Tap the curved arrow between Pass and Like to undo. After a like, Your likes appears below."],
     mode: [3, "Cook In or Dine Out?", `${current} ${tap} ${purpose} ${rule} new room ${inviteAgain}`],
     round: [3, "One mode per room", "Switching means inviting friends to a new room. Tap Keep swiping to stay here."],
     friends: [4, "Open Friends", !cook && !shared

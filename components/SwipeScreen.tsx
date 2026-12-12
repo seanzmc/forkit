@@ -1,7 +1,7 @@
 import { matchRoute } from "@/lib/match-route";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, View } from "react-native";
-import { Text, useTabletLayout } from "@/components/Reading";
+import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { SwipeTextLimit, Text, useTabletLayout } from "@/components/Reading";
 import { router, Stack, useIsFocused } from "expo-router";
 import { SafeAreaView, useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { FadeIn, FadeOut, useSharedValue } from "react-native-reanimated";
@@ -120,6 +120,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const [inviteTip, setInviteTip] = useState<"unseen" | "visible" | "dismissed">("unseen");
   const insets = useSafeAreaInsets();
   const { height, width } = useSafeAreaFrame();
+  const { fontScale } = useWindowDimensions();
   const tablet = useTabletLayout();
   const compact = height - insets.top - insets.bottom < 620;
   // The closed display and open landscape layout put system controls
@@ -599,7 +600,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const available = width - insets.left - insets.right;
   const compactGroupHeader = available < (deck.shared ? 395 : 365);
   const guide = focused && tour && <HowItWorks key={tour.step} step={tour.step} target={target} modeTabs={modeTabs}
-    cook={cook} shared={deck.shared} onBack={tour.step !== "swipe" && !outgoing ? backInTour : undefined} onClose={closeTutorial} />;
+    cook={cook} shared={deck.shared} sideBar={sideBar} onBack={tour.step !== "swipe" && !outgoing ? backInTour : undefined} onClose={closeTutorial} />;
   const practiceCard = !tour || tour.step === "swipe";
   const titles = {
     recipes: "My Recipes",
@@ -713,14 +714,14 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                 onSwipe={current ? vote : undefined}
                 onSwipeEnd={finished => setOutgoing(current => current?.dishes === finished ? null : current)}
                 onGrab={() => setTouched(n => n + 1)}
-                onViewRecipe={page.mode === "cook-in" ? viewDetails : undefined}
+                onViewDetails={viewDetails}
                 recipeDisabled={!!tour || !!leaving}
                 isTop
                 reveal={reveal}
               />
             </>
           ) : (
-            <View style={s.empty}>
+            <ScrollView contentContainerStyle={s.empty}>
               {resumeDine ? (
                 <>
                   <Ionicons name="location-outline" size={34} color={Colors.accent} />
@@ -776,7 +777,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                   )}
                 </>
               )}
-            </View>
+            </ScrollView>
           )}
           {current && !tour && !panel && !busy && !outgoing && !leaving && !soundToast && canVote && cue &&
             <SwipeCoach key={cue} cue={cue} />}
@@ -814,6 +815,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
             accessibilityLabel={"Your likes (" + likes.length + ")"} onPress={() => open("likes")} />
         </Stack.Toolbar>
       )}
+      <SwipeTextLimit value={tablet ? 1.8 : available < 360 ? 1.25 : 1.5}>
       <View style={[s.inner, tablet && s.tablet, compact && s.compact, sideBar && s.sideBar]}>
         <View style={s.header}>
           <ModeSwitch mode={deck.mode} progress={progress} tabs={modeTabs}
@@ -920,6 +922,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
         </View>}
         {!panel && guide}
       </View>
+      </SwipeTextLimit>
       {panel && (
           <SwipeSheet title={titles[panel]} onClose={tour ? closeTutorial : () => open(null)} overlay={guide}>
             {!!notice && (
@@ -1008,7 +1011,13 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
             {panel === "detail" &&
               detail &&
               (detail.mode === "cook-in" ? (
-                <RecipeDetails dish={detail} />
+                <>
+                  <RecipeDetails dish={detail} />
+                  {fontScale > 1.4 && !detail.notes && <>
+                    <Text style={sheetStyles.label}>{[detail.cuisine, detail.cookTime, detail.difficulty, detail.price && "~" + detail.price + "/serving"].filter(Boolean).join(" · ")}</Text>
+                    <Text style={sheetStyles.secondary}>{detail.description}</Text>
+                  </>}
+                </>
               ) : (
                 <>
                   <Text style={sheetStyles.label}>{detail.restaurant}</Text>
@@ -1093,7 +1102,7 @@ const s = StyleSheet.create({
     borderColor: Colors.border,
   },
   toastText: { color: Colors.text, fontFamily: "Poppins_600SemiBold", fontSize: 14 },
-  empty: { flex: 1, gap: 12, alignItems: "center", justifyContent: "center", padding: 12 },
+  empty: { flexGrow: 1, gap: 12, alignItems: "center", justifyContent: "center", padding: 12 },
   title: { color: Colors.text, fontSize: 20, fontFamily: "Poppins_700Bold", textAlign: "center" },
   status: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   actions: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, marginTop: 4 },

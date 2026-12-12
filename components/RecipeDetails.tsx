@@ -77,7 +77,7 @@ export function RecipeDetails({ dish }: { dish: Dish }) {
       {!recipe.ingredients.length ? <Text style={styles.stepsNote}>No ingredients were added.</Text> :
       <View style={styles.card}>
         <View style={styles.headingRow}>
-          <Text style={styles.heading}>Ingredients</Text>
+          <Text style={styles.heading} numberOfLines={1} adjustsFontSizeToFit>Ingredients</Text>
           {!!servings && (
             <View style={styles.stepper}>
               <StepperButton
