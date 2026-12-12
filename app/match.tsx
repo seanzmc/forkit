@@ -22,7 +22,7 @@ import Animated, {
   FadeInDown,
 } from "react-native-reanimated";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Image } from "expo-image";
+import { useDishImage } from "@/components/DishImage";
 import Colors from "@/constants/colors";
 import { LinearGradient } from "expo-linear-gradient";
 import type { Dish, Meal, SampleReason } from "@/lib/food-data";
@@ -37,7 +37,7 @@ import { SwipeReview } from "@/components/SwipeReview";
 import { ConfettiCannons } from "@/components/ConfettiCannons";
 import { getSwipes } from "@/lib/swipe-review";
 import { useReviewPrompt } from "@/lib/store-review";
-import { getApiUrl, resolveImageUrl } from "@/lib/query-client";
+import { getApiUrl } from "@/lib/query-client";
 
 const MEAL_DECIDED: Record<Meal, string> = {
   breakfast: "Breakfast is decided!",
@@ -78,6 +78,7 @@ export default function MatchScreen() {
   }, [code, placeId]);
   const dish = roomMatch && roomMatch.code === code && roomMatch.dish.placeId === placeId
     ? roomMatch.dish : initialDish;
+  const { image, photoShown, description } = useDishImage(dish, true);
   const hasRecipe = dish?.mode === "cook-in" && !!RECIPE_DETAILS[dish.id];
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const recipeY = useRef(0);
@@ -138,18 +139,13 @@ export default function MatchScreen() {
           </Text>
         </Animated.View>
 
-        {!!dish?.image && (
+        {dish && (
           <Animated.View style={[styles.dishHero, heroStyle]}>
             {/* Full width: the hero centers its child, so without this the
                 image's width: "100%" resolves against a zero-width wrapper. */}
             <Animated.View style={[styles.pulseWrap, pulseStyle]}>
               <View style={[styles.imageContainer, { maxHeight: heroMaxHeight }]}>
-                <Image
-                  source={{ uri: resolveImageUrl(dish.image) }}
-                  style={styles.dishImage}
-                  contentFit="cover"
-                  cachePolicy={dish.photoAuthors || dish.placePhotoCredit ? "none" : "disk"}
-                />
+                {image}
                 <LinearGradient
                   colors={["transparent", "rgba(0,0,0,0.6)"]}
                   style={styles.imageGradient}
@@ -203,14 +199,14 @@ export default function MatchScreen() {
                     </View>
                   )}
                 </View>
-                <Text style={styles.dishDesc}>{dish.description}</Text>
+                <Text style={styles.dishDesc}>{description}</Text>
                 <View style={styles.priceCard}>
                   <Ionicons name="pricetag" size={16} color={Colors.accentGold} />
                   <Text style={styles.priceText}>~{dish.price}/serving</Text>
                 </View>
               </>
             ) : dish.placeReference ? (
-              <Text style={styles.dishDesc}>{dish.description}</Text>
+              <Text style={styles.dishDesc}>{description}</Text>
             ) : (
               <>
                 {/* Same order as the swipe card: restaurant, dish, what it
@@ -222,8 +218,8 @@ export default function MatchScreen() {
                   <Text style={styles.restaurantName}>{dish.restaurant}</Text>
                 </View>
                 <Text style={styles.dishName}>{dish.name}</Text>
-                <SuggestedDishLabel dish={dish} />
-                {!!dish.description && <Text style={styles.dishDesc}>{dish.description}</Text>}
+                <SuggestedDishLabel dish={dish} photoShown={photoShown} />
+                {!!description && <Text style={styles.dishDesc}>{description}</Text>}
                 <GroundedSource dish={dish} />
                 {!!dish.address && (
                   <View style={styles.addressRow}>
@@ -248,7 +244,7 @@ export default function MatchScreen() {
                 </View>
               </>
             )}
-            <PlacesAttribution dish={dish} />
+            <PlacesAttribution dish={dish} photoShown={photoShown} />
           </Animated.View>
         )}
 
@@ -380,10 +376,6 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     overflow: "hidden",
     position: "relative",
-  },
-  dishImage: {
-    width: "100%",
-    height: "100%",
   },
   imageGradient: {
     position: "absolute",
