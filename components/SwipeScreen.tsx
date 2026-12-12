@@ -356,10 +356,19 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }
   async function loadPlaces(settings: DineSettings, sample = false) {
     const source = roomStateRef.current.deck;
-    const found = await createDeck(await dineRequest(settings, sample));
-    if (!mounted.current) return;
+    function stillCurrent() {
+      if (!mounted.current) return false;
+      const current = roomStateRef.current.deck;
+      if (!current.shared && current.mode === source.mode && current.code === source.code && current.round === source.round) return true;
+      dispatchRoom({ type: "set_notice", notice: "Your deck changed. Search again to see nearby places." });
+      return false;
+    }
+    if (!stillCurrent()) return;
+    const request = await dineRequest(settings, sample);
+    if (!stillCurrent()) return;
+    const found = await createDeck(request);
+    if (!stillCurrent()) return;
     const previous = roomStateRef.current.deck;
-    if (previous.shared || source.code !== previous.code || source.round !== previous.round) return;
     if (previous.mode === "cook-in") personal.current["cook-in"] = previous;
     else {
       room.leave();
@@ -574,7 +583,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   function newRound() {
     if (!deck.code) {
       switchDeck(deck.shortlist
-        ? { ...deck, dishes: [...deck.dishes].sort(() => Math.random() - 0.5), dishIndex: 0, history: [], round: deck.round + 1 }
+        ? { ...deck, dishes: shuffleRecipes(deck.dishes), dishIndex: 0, history: [], round: deck.round + 1 }
         : cookDeck());
       return;
     }

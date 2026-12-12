@@ -4,6 +4,7 @@ import { emptyDraft, importRecipe, recipeLink, recipePreview } from "../lib/reci
 import { choicesFor, editedRecipe, readLibrary, removeChoice, saveChoice } from "../lib/recipe-library";
 import { ingredientText, recipeFor, recipeLine, shoppingListText } from "../lib/recipes";
 import { recipeCard, selectedRecipes } from "../shared/recipe-selection";
+import { RECIPES, shuffleRecipes } from "../lib/food-data";
 
 const id = "my_" + "a".repeat(32);
 const draft = { ...emptyDraft, name: "Chili" };
@@ -14,6 +15,23 @@ const node = {
   recipeInstructions: [{ "@type": "HowToSection", itemListElement: [{ text: "<b>Rinse</b> beans." }, "Cook."] }],
   image: "https://cdn.example.org/not-requested",
 };
+
+test("A solo reshuffle can produce all six three-card orders without changing the shortlist", t => {
+  const cards = Object.freeze(RECIPES.slice(0, 3));
+  const orders = new Set<string>();
+  const random = t.mock.method(Math, "random");
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 2; j++) {
+      const draws = [(i + 0.5) / 3, (j + 0.5) / 2];
+      random.mock.mockImplementation(() => draws.shift()!);
+      const result = shuffleRecipes(cards);
+      assert.deepEqual(new Set(result), new Set(cards));
+      orders.add(result.map(card => card.id).join(","));
+      assert.equal(draws.length, 0);
+    }
+  }
+  assert.equal(orders.size, 6);
+});
 
 test("A local collection preserves identity across edits, restart, sorting and deletion", () => {
   const recipe = editedRecipe(id, draft);
@@ -34,6 +52,17 @@ test("A local collection preserves identity across edits, restart, sorting and d
   assert.throws(() => readLibrary("not-json"));
   assert.throws(() => readLibrary('{"recipes":["invented"],"collections":[]}'));
   assert.throws(() => readLibrary(JSON.stringify({ ...shelf, recipes: ["r3"] })));
+});
+
+test("Retired built-ins leave personal recipes and the rest of a collection usable", () => {
+  const meal = editedRecipe(id, { ...draft, servings: "6" });
+  const shelf = { recipes: ["r1", "r9999", meal], collections: [
+    { name: "Mixed", ids: [id, "r9999", "r1"] }, { name: "Gone", ids: ["r9999"] },
+  ] };
+  const copy = readLibrary(JSON.stringify(shelf));
+  assert.deepEqual(copy.recipes, ["r1", meal]);
+  assert.deepEqual(copy.collections, [{ name: "Mixed", ids: [id, "r1"] }]);
+  assert.throws(() => readLibrary(JSON.stringify({ ...shelf, recipes: ["r1", "r9999", { id, name: "" }] })));
 });
 
 test("Use one structured recipe, never markup, images or script from the publisher", () => {

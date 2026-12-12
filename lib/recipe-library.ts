@@ -11,13 +11,23 @@ export const recipeId = (recipe: RecipeChoice) => typeof recipe === "string" ? r
 export function readLibrary(raw: string | null): Library {
   if (raw === null) return { recipes: [], collections: [] };
   const data: Library = JSON.parse(raw);
-  if (Array.isArray(data?.recipes) && Array.isArray(data.collections) && data.recipes.every(recipeCard)) {
+  if (Array.isArray(data?.recipes) && Array.isArray(data.collections) &&
+      data.recipes.every(item => typeof item === "string" ? /^r[1-9]\d*$/.test(item) : isPersonalRecipe(item))) {
     const ids = new Set(data.recipes.map(recipeId));
     if (ids.size === data.recipes.length && data.collections.every(group =>
       typeof group?.name === "string" && group.name.trim() && Array.isArray(group.ids) &&
       group.ids.length > 0 && group.ids.length <= MAX_CHOICES && group.ids.every(id => ids.has(id))
       && new Set(group.ids).size === group.ids.length)
-      && new Set(data.collections.map(c => c.name.toLowerCase())).size === data.collections.length) return data;
+      && new Set(data.collections.map(c => c.name.toLowerCase())).size === data.collections.length) {
+      // Retired catalog entries should not block access to a user's own recipes.
+      const recipes = data.recipes.filter(item => typeof item !== "string" || recipeCard(item));
+      if (recipes.length === data.recipes.length) return data;
+      const kept = new Set(recipes.map(recipeId));
+      const collections = data.collections.map(group => ({
+        ...group, ids: group.ids.filter(id => kept.has(id)),
+      })).filter(group => group.ids.length);
+      return { recipes, collections };
+    }
   }
   throw new Error("Couldn’t read My Recipes.");
 }

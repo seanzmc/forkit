@@ -604,6 +604,11 @@ export function shuffleDishes(meal: Meal): Dish[] {
   );
 }
 
-export function shuffleRecipes(): Dish[] {
-  return [...RECIPES].sort(() => Math.random() - 0.5);
+export function shuffleRecipes(recipes: readonly Dish[] = RECIPES): Dish[] {
+  const deck = [...recipes];
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
 }
