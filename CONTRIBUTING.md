@@ -17,6 +17,10 @@ rights to use the change, and the owner may instead re-implement the idea.
 ## Flow
 
 1. Keep `~/Projects/Fork-it` on clean `main`. Use an isolated task worktree or clone from `origin/main` and a new branch that belongs to the task. Reuse an existing task worktree when available. Follow [the checkout and cleanup rules](CLAUDE.md#rules-for-every-coding-agent).
+   ```bash
+   cd ~/Projects/Fork-it && git fetch origin
+   git worktree add ../forkit-<short-name> -b <type>/<short-name> origin/main   # e.g. fix/join-validation
+   ```
 2. Commit in small, focused steps.
 3. For a fresh worktree, run `npm ci && npx expo customize tsconfig.json` once to install dependencies and generate `expo-env.d.ts`. Run these local checks before the PR.
    ```bash
