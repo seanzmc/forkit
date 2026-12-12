@@ -132,8 +132,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Resolve Expo config
-        run: npx expo config --type public --json > expo-config.json
+      - name: Resolve Expo config and generated Info.plist
+        run: npx expo config --type introspect --json > expo-config.json
 
       - name: Validate release config
         run: |
@@ -143,7 +143,17 @@ jobs:
             if (c.ios?.bundleIdentifier !== "com.seandm.forkit") errs.push("ios.bundleIdentifier must be com.seandm.forkit");
             if (c.android?.package !== "com.seandm.forkit") errs.push("android.package must be com.seandm.forkit");
             if (c.ios?.infoPlist?.ITSAppUsesNonExemptEncryption !== false) errs.push("ios.infoPlist.ITSAppUsesNonExemptEncryption must be false");
-            if (c.ios?.supportsTablet !== false) errs.push("ios.supportsTablet must be false");
+            if (c.ios?.supportsTablet !== true || c.ios.isTabletOnly) errs.push("iOS must target both iPhone and iPad");
+            const plist = c.ios?.infoPlist ?? {};
+            const ipad = plist["UISupportedInterfaceOrientations~ipad"] ?? [];
+            const iphone = plist.UISupportedInterfaceOrientations ?? [];
+            const orientations = ["Portrait", "PortraitUpsideDown", "LandscapeLeft", "LandscapeRight"];
+            if (plist.UIRequiresFullScreen || !orientations.every(o => ipad.includes("UIInterfaceOrientation" + o))) {
+              errs.push("iPad must support all four orientations and multitasking");
+            }
+            if (c.orientation !== "portrait" || !iphone.includes("UIInterfaceOrientationPortrait") || iphone.some(o => o.includes("Landscape"))) {
+              errs.push("Keep phones in portrait");
+            }
             if (!c.extra?.eas?.projectId) errs.push("extra.eas.projectId missing");
             if (c.runtimeVersion?.policy !== "fingerprint") errs.push("runtimeVersion.policy must be fingerprint (OTA updates must only reach compatible binaries)");
             if (c.updates?.url !== `https://u.expo.dev/${c.extra?.eas?.projectId}`) errs.push("updates.url must be https://u.expo.dev/<projectId>");

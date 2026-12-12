@@ -32,7 +32,7 @@ are off in production; if either is turned on, update this answer first.
 
 **Age rating:** see [review-and-privacy.md](review-and-privacy.md#age-rating).
 
-## Version 1.0.8
+## Version 1.0.9
 
 **Promotional text** [131 / 170] — editable any time without a new build.
 
@@ -95,10 +95,10 @@ https://forkit.seanzmc.com/privacy
 2026 <legal name of the Apple developer account holder>
 ```
 
-**What's New** [268 / 4000]
+**What's New** [142 / 4000]
 
 ```
-Version 1.0.8 replaces typed display names with fun preset food aliases you can reroll anytime in Friends, moves room reconnect credentials into device-only Keychain storage, and automatically retries Leave group when you return online so match notifications stay off.
+ForkIt now opens upright on iPad. Swipe through recipes and restaurants in portrait or landscape and turn your iPad without losing your place.
 ```
 
 ## TestFlight (external testing)
@@ -106,12 +106,14 @@ Version 1.0.8 replaces typed display names with fun preset food aliases you can 
 **Beta App Description**
 
 ```
-Swipe on recipes or nearby restaurants with friends. Version 1.0.8 adds preset food aliases with New alias reroll, device-only Keychain credential protection, automatic offline Leave group syncing, and link/startup reliability fixes.
+Swipe on recipes or nearby restaurants with friends. Version 1.0.9 adds iPad support in portrait and landscape.
 ```
 
 **What to Test**
 
 ```
+• On iPad, launch ForkIt in portrait, then close it and launch again in landscape. In each orientation, open Dine Out, swipe a restaurant card and open Friends. Check that text and controls stay upright.
+• Rotate your iPad with Friends open, then close it and swipe again. Check that your place in the deck and your votes are preserved. On iPhone, check that ForkIt stays in portrait.
 • Join a shared room across two devices and confirm each member receives a distinct preset food alias in Friends (never "Guest"), and tap New alias to reroll it without collisions.
 • Go offline (airplane mode), open Friends, and tap Leave group in a shared room. Confirm the pending-leave notice appears, then go back online and confirm it clears automatically and no match notification arrives when the rest of the group matches.
 • Start a room, swipe a few cards immediately after opening, background or force-close ForkIt, then reopen it and confirm your swipes and place in the room are restored.
