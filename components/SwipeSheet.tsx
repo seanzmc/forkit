@@ -1,5 +1,6 @@
-import React, { type ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import React, { useState, type ReactNode } from "react";
+import { Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Text, useTabletLayout } from "@/components/Reading";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { CuePressable } from "./ModeSwitch";
@@ -16,9 +17,11 @@ export function SwipeSheet({
   children: ReactNode;
   overlay?: ReactNode;
 }) {
+  const tablet = useTabletLayout();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
-  const availableHeight = Math.max(0, height - insets.top - insets.bottom - 72);
+  const [heading, setHeading] = useState(64);
+  const availableHeight = Math.max(0, height - insets.top - insets.bottom - heading - 8);
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View style={s.overlay}>
@@ -26,16 +29,17 @@ export function SwipeSheet({
         <View
           style={[
             s.sheet,
+            tablet && s.tabletSheet,
             { paddingBottom: insets.bottom, paddingLeft: 18 + insets.left, paddingRight: 18 + insets.right },
           ]}
           accessibilityViewIsModal
         >
-          <View style={s.header}>
-            <Text style={s.title} accessibilityRole="header">
+          <View style={s.header} onLayout={event => setHeading(event.nativeEvent.layout.height)}>
+            <Text style={s.title} accessibilityRole="header" maxFontSizeMultiplier={2} numberOfLines={3}>
               {title}
             </Text>
             <CuePressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={s.close}>
-              <Ionicons name="close" size={24} color={Colors.text} />
+              <Ionicons name="close" size={tablet ? 30 : 24} color={Colors.text} />
             </CuePressable>
           </View>
           <ScrollView
@@ -68,6 +72,7 @@ export function SheetButton({
   disabled?: boolean;
   cue?: boolean;
 }) {
+  const tablet = useTabletLayout();
   const Button = cue ? CuePressable : Pressable;
   return (
     <Button
@@ -75,7 +80,7 @@ export function SheetButton({
       accessibilityRole="button"
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [s.button, primary && s.primary, (pressed || disabled) && s.dim]}
+      style={({ pressed }) => [s.button, tablet && s.tabletButton, primary && s.primary, (pressed || disabled) && s.dim]}
     >
       <Text style={[s.buttonText, primary && s.primaryText]}>{label}</Text>
     </Button>
@@ -99,6 +104,8 @@ export const sheetStyles = StyleSheet.create({
 });
 const s = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.48)", justifyContent: "flex-end" },
+  tabletSheet: { width: "100%", maxWidth: 760, alignSelf: "center" },
+  tabletButton: { minHeight: 56 },
   sheet: { backgroundColor: Colors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, flexShrink: 1 },
   header: {
     flexDirection: "row",

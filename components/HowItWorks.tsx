@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Text } from "@/components/Reading";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import Colors from "@/constants/colors";
@@ -18,6 +19,7 @@ export function HowItWorks({ step, target, modeTabs, cook, shared, onBack, onClo
 }) {
   const root = useRef<React.ComponentRef<typeof View>>(null);
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [anchor, setAnchor] = useState<Bounds | null>(null);
   const [tipHeight, setTipHeight] = useState(116);
@@ -40,7 +42,7 @@ export function HowItWorks({ step, target, modeTabs, cook, shared, onBack, onClo
       });
     });
     return () => { active = false; cancelAnimationFrame(frame); };
-  }, [step, target, modeTabs, size]);
+  }, [step, target, modeTabs, size, fontScale]);
 
   const mode = step === "mode";
   const current = cook ? "Cook In shows recipes." : "Dine Out shows nearby restaurants.";
@@ -67,7 +69,10 @@ export function HowItWorks({ step, target, modeTabs, cook, shared, onBack, onClo
   const inSheet = step === "invite" || step === "round";
   const minY = inSheet ? insets.top + 8 : 8;
   const maxY = size.height - (inSheet ? insets.bottom : 0) - tipHeight - 8;
-  const width = Math.min(mode ? 348 : 304, size.width - 24);
+  // Leave the target tappable even at the largest accessibility sizes.
+  const maxScale = Math.min(2.5, Math.max(1.25, Math.min(size.width / 360, size.height / 440)));
+  const preferred = Math.min(size.width, size.height) >= 600 ? 480 * Math.max(1, fontScale) : mode ? 348 : 304;
+  const width = Math.min(preferred, size.width - 24);
   const center = anchor ? anchor.x + anchor.width / 2 : size.width / 2;
   const left = Math.max(12, Math.min(center - width / 2, size.width - width - 12));
   const above = !!anchor && !swipe && anchor.y - tipHeight - 16 >= minY;
@@ -100,19 +105,19 @@ export function HowItWorks({ step, target, modeTabs, cook, shared, onBack, onClo
           <View style={s.surface} pointerEvents="box-none">
             <View style={s.copy} pointerEvents="none" accessible accessibilityRole="text" accessibilityLiveRegion="polite"
               accessibilityLabel={announcement}>
-              <Text style={s.count}>Quick tour · {number} of 5</Text>
-              <Text style={[s.title, mode && s.modeTitle]}>{title}</Text>
+              <Text maxFontSizeMultiplier={maxScale} style={s.count}>Quick tour · {number} of 5</Text>
+              <Text maxFontSizeMultiplier={maxScale} style={[s.title, mode && s.modeTitle]}>{title}</Text>
               {mode ? (
                 <>
-                  <Text style={[s.body, s.modeBody]}>
+                  <Text maxFontSizeMultiplier={maxScale} style={[s.body, s.modeBody]}>
                     {current}{"\n"}<Text style={s.tap}>{tap}</Text> {purpose}
                   </Text>
                   <View style={s.roomNote}>
                     <Ionicons name="people-outline" size={19} color={Colors.accent} />
-                    <Text style={[s.body, s.rule]}>{rule} <Text style={s.bold}>new{"\u00a0"}room</Text> {inviteAgain}</Text>
+                    <Text maxFontSizeMultiplier={maxScale} style={[s.body, s.rule]}>{rule} <Text style={s.bold}>new{"\u00a0"}room</Text> {inviteAgain}</Text>
                   </View>
                 </>
-              ) : <Text style={s.body}>{message}</Text>}
+              ) : <Text maxFontSizeMultiplier={maxScale} style={s.body}>{message}</Text>}
             </View>
             {onBack && <Pressable accessibilityRole="button" accessibilityLabel="Previous tutorial step" style={[s.close, s.back]} onPress={onBack}>
               <Ionicons name="chevron-back" size={20} color={Colors.textSecondary} />

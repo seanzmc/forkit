@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Linking, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Text, useTabletLayout } from "@/components/Reading";
 import { router } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import Colors from "@/constants/colors";
@@ -46,6 +47,7 @@ export function SessionPanel({
   onClose: () => void;
   tourTarget?: React.Ref<React.ComponentRef<typeof View>>;
 }) {
+  const tablet = useTabletLayout();
   const [joining, setJoining] = useState(false);
   const [code, setCode] = useState("");
   const [plan, setPlan] = useState<number | null>(null);
@@ -68,7 +70,7 @@ export function SessionPanel({
       {shared && session?.members.some((m) => m.id === userId) && (
         <>
           <Text style={s.label}>Room code</Text>
-          <Text selectable style={styles.code}>
+          <Text selectable style={styles.code} maxFontSizeMultiplier={1.6}>
             {session.code}
           </Text>
         </>
@@ -99,7 +101,7 @@ export function SessionPanel({
                   if (valid && !busy) onJoin(code);
                 }}
                 returnKeyType="go"
-                style={s.input}
+                style={[s.input, tablet && { fontSize: 20 }]}
               />
               <SheetButton label="Join and swipe" disabled={busy || !valid} onPress={() => onJoin(code)} />
             </>
@@ -155,7 +157,7 @@ export function SessionPanel({
           <>
             <Text style={s.label}>Your alias</Text>
             <View style={styles.aliasRow}>
-              <Text numberOfLines={1} style={styles.aliasName}>
+              <Text numberOfLines={2} style={styles.aliasName}>
                 {me.name}
               </Text>
               <Pressable
@@ -228,11 +230,12 @@ export function SessionPanel({
 const styles = StyleSheet.create({
   fields: { gap: 12 },
   plan: { gap: 5 },
-  stepper: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  stepper: { minHeight: 44, flexWrap: "wrap", gap: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   step: { minWidth: 48, minHeight: 44, borderRadius: 12, backgroundColor: Colors.surfaceElevated, justifyContent: "center", alignItems: "center" },
   code: { fontSize: 30, color: Colors.accent, letterSpacing: 5, fontFamily: "Poppins_700Bold" },
   aliasRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
@@ -243,7 +246,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     minHeight: 48,
   },
-  aliasName: { flex: 1, color: Colors.text, fontFamily: "Poppins_600SemiBold", fontSize: 16 },
+  aliasName: { flex: 1, minWidth: "40%", color: Colors.text, fontFamily: "Poppins_600SemiBold", fontSize: 16 },
   rerollButton: {
     flexDirection: "row",
     alignItems: "center",

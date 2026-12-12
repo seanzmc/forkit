@@ -1,5 +1,6 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Text } from "@/components/Reading";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { GroundedSource } from "./GroundedSource";
 import { PlacesAttribution } from "./PlacesAttribution";

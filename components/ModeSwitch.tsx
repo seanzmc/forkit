@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { StyleSheet, Text, View, type PressableProps, Pressable } from "react-native";
+import { StyleSheet, View, type PressableProps, Pressable } from "react-native";
+import { Text, useTabletLayout } from "@/components/Reading";
 import Animated, {
   useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue,
 } from "react-native-reanimated";
@@ -82,8 +83,14 @@ export function ModeSwitch({ mode, progress, onSelect, disabled, compact, tabs, 
   tabs: React.Ref<Control>;
   target?: React.Ref<Control>;
 }) {
-  const [cook, setCook] = useState(0);
-  const [dine, setDine] = useState(0);
+  const tablet = useTabletLayout();
+  // A browser ResizeObserver does not report changes to padding alone.
+  // Measure the glyph boxes, then include the current layout's padding.
+  const paddingHorizontal = compact ? 6 : 12;
+  const [cookText, setCookText] = useState(0);
+  const [dineText, setDineText] = useState(0);
+  const cook = cookText + paddingHorizontal * 2;
+  const dine = dineText + paddingHorizontal * 2;
   const fill = useAnimatedStyle(() => ({
     width: cook + (dine - cook) * progress.get(),
     transform: [{ translateX: cook * progress.get() }],
@@ -91,7 +98,7 @@ export function ModeSwitch({ mode, progress, onSelect, disabled, compact, tabs, 
   // Clip a second set of stationary labels to the moving fill. A glyph is
   // dark exactly where orange passes behind it, even with unequal widths.
   const ink = useAnimatedStyle(() => ({ transform: [{ translateX: -cook * progress.get() }] }));
-  const measured = !!cook && !!dine;
+  const measured = !!cookText && !!dineText;
   return (
     <View ref={tabs} collapsable={false} style={s.tabs}>
       {modes.map(choice => (
@@ -99,9 +106,10 @@ export function ModeSwitch({ mode, progress, onSelect, disabled, compact, tabs, 
           accessibilityRole="button" accessibilityState={{ selected: choice === mode }}
           disabled={disabled || choice === mode}
           onPress={() => onSelect(choice)}
-          onLayout={e => (choice === "cook-in" ? setCook : setDine)(e.nativeEvent.layout.width)}
-          style={[s.tab, compact && s.compact, !measured && choice === mode && s.selected]}>
-          <Text maxFontSizeMultiplier={1.25} numberOfLines={1} style={[s.label, !measured && choice === mode && s.dark]}>{label(choice)}</Text>
+          style={[s.tab, { paddingHorizontal }, !measured && choice === mode && s.selected]}>
+          <Text maxFontSizeMultiplier={tablet ? 1.6 : 1.25} numberOfLines={1}
+            onLayout={e => (choice === "cook-in" ? setCookText : setDineText)(e.nativeEvent.layout.width)}
+            style={[s.label, !measured && choice === mode && s.dark]}>{label(choice)}</Text>
         </CuePressable>
       ))}
       {measured && (
@@ -109,8 +117,8 @@ export function ModeSwitch({ mode, progress, onSelect, disabled, compact, tabs, 
           pointerEvents="none" style={[s.mask, s.selected, fill]}>
           <Animated.View style={[s.row, { width: cook + dine }, ink]}>
             {modes.map(choice => (
-              <View key={choice} style={[s.tab, { paddingHorizontal: 0, width: choice === "cook-in" ? cook : dine }]}>
-                <Text maxFontSizeMultiplier={1.25} numberOfLines={1} style={[s.label, s.dark]}>{label(choice)}</Text>
+              <View key={choice} style={[s.tab, { width: choice === "cook-in" ? cook : dine }]}>
+                <Text maxFontSizeMultiplier={tablet ? 1.6 : 1.25} numberOfLines={1} style={[s.label, s.dark]}>{label(choice)}</Text>
               </View>
             ))}
           </Animated.View>
@@ -153,8 +161,7 @@ export function CuePressable({ ref, children, ...props }: PressableProps & { ref
 const s = StyleSheet.create({
   tabs: { flexDirection: "row", backgroundColor: Colors.surface, padding: 3, borderRadius: 15 },
   row: { flex: 1, flexDirection: "row" },
-  tab: { paddingHorizontal: 12, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 12 },
-  compact: { paddingHorizontal: 6 },
+  tab: { minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 12 },
   label: { color: Colors.text, fontFamily: "Poppins_600SemiBold", fontSize: 14 },
   dark: { color: Colors.onAccent },
   selected: { backgroundColor: Colors.accent },

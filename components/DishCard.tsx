@@ -1,5 +1,6 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { View, Text, StyleSheet, Pressable, type GestureResponderEvent } from "react-native";
+import { View, StyleSheet, Pressable, type GestureResponderEvent } from "react-native";
+import { Text, useTabletLayout } from "@/components/Reading";
 import { GestureDetector } from "react-native-gesture-handler";
 import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
@@ -55,6 +56,7 @@ export function DishCard({
   // Show the "tap the sides" hint (until the first flip).
   showHint?: boolean;
 }) {
+  const tablet = useTabletLayout();
   const dish = dishes[index] ?? dishes[0];
   const { image, photoShown, description } = useDishImage(dish);
   const count = dishes.length;
@@ -119,7 +121,7 @@ export function DishCard({
             ))}
           </View>
           <View style={styles.dishCountChip}>
-            <Ionicons name="restaurant-outline" size={12} color="#fff" />
+            <Ionicons name="restaurant-outline" size={tablet ? 16 : 12} color="#fff" />
             <Text style={styles.dishCountText} accessibilityLiveRegion="polite">
               {index + 1} of {count} dishes here
             </Text>
@@ -127,7 +129,7 @@ export function DishCard({
         </View>
       )}
       {count > 1 && showHint && (
-        <View style={styles.dishHintWrap} pointerEvents="none">
+        <View style={[styles.dishHintWrap, tablet && styles.tabletHint]} pointerEvents="none">
           <Animated.View style={[styles.dishHint, hintStyle]}>
             <Ionicons name="hand-left-outline" size={16} color={Colors.onAccent} />
             <Text style={styles.dishHintText} numberOfLines={1}>
@@ -156,7 +158,7 @@ export function DishCard({
 
       {/* Reading order: where (restaurant), what (dish), what it is, then
           the details. Cook-in recipes have no restaurant, so the dish leads. */}
-      <View style={styles.cardContent}>
+      <View style={[styles.cardContent, tablet && styles.tabletContent]}>
         {/* Anchor the shading to the actual text height, including wrapped titles. */}
         {!photoShown && (
           <LinearGradient
@@ -186,19 +188,19 @@ export function DishCard({
           <View style={styles.recipeMeta}>
             {!!dish.cookTime && (
               <View style={styles.recipeMetaChip}>
-                <Ionicons name="time-outline" size={12} color={Colors.accentGold} />
+                <Ionicons name="time-outline" size={tablet ? 16 : 12} color={Colors.accentGold} />
                 <Text style={styles.recipeMetaText}>{dish.cookTime}</Text>
               </View>
             )}
             {!!dish.servings && (
               <View style={styles.recipeMetaChip}>
-                <Ionicons name="people-outline" size={12} color={Colors.accentGold} />
+                <Ionicons name="people-outline" size={tablet ? 16 : 12} color={Colors.accentGold} />
                 <Text style={styles.recipeMetaText}>{dish.servings} servings</Text>
               </View>
             )}
             {!!dish.difficulty && (
               <View style={styles.recipeMetaChip}>
-                <Ionicons name="speedometer-outline" size={12} color={Colors.accentGold} />
+                <Ionicons name="speedometer-outline" size={tablet ? 16 : 12} color={Colors.accentGold} />
                 <Text style={styles.recipeMetaText}>{dish.difficulty}</Text>
               </View>
             )}
@@ -231,7 +233,7 @@ export function DishCard({
         <PlacesAttribution dish={dish} photoShown={photoShown} />
       </View>
       {onViewRecipe && (
-        <Pressable style={styles.recipe} accessibilityRole="button" disabled={recipeDisabled} onPress={() => onViewRecipe(dish)}>
+        <Pressable style={[styles.recipe, tablet && styles.tabletRecipe]} accessibilityRole="button" disabled={recipeDisabled} onPress={() => onViewRecipe(dish)}>
           <Text style={styles.recipeText}>View recipe</Text>
         </Pressable>
       )}
@@ -262,8 +264,8 @@ export function DishCard({
           <Pressable key={delta} accessibilityRole="button" accessibilityLabel={delta < 0 ? "Previous dish" : "Next dish"}
             accessibilityHint={`${dish.name}, ${index + 1} of ${count} at ${dish.restaurant}`}
             hitSlop={6} onPress={() => stepDish(delta)}
-            style={[styles.dishArrow, delta < 0 ? styles.dishArrowLeft : styles.dishArrowRight]}>
-            <Ionicons name={delta < 0 ? "chevron-back" : "chevron-forward"} size={22} color="#fff" />
+            style={[styles.dishArrow, tablet && styles.tabletArrow, delta < 0 ? styles.dishArrowLeft : styles.dishArrowRight]}>
+            <Ionicons name={delta < 0 ? "chevron-back" : "chevron-forward"} size={tablet ? 28 : 22} color="#fff" />
           </Pressable>
         ))}
         {isTop && <Animated.View testID="swipe-vote-outline" pointerEvents="none" aria-hidden style={[styles.voteOutline, outlineStyle]} />}
@@ -291,6 +293,10 @@ const styles = StyleSheet.create({
     position: "absolute", top: 10, right: 10, borderRadius: 20, minHeight: 44,
     paddingHorizontal: 14, backgroundColor: "rgba(0,0,0,0.74)", justifyContent: "center",
   },
+  tabletContent: { padding: 28, gap: 10 },
+  tabletRecipe: { top: 16, right: 16, minHeight: 52, paddingHorizontal: 18, borderRadius: 26 },
+  tabletArrow: { width: 48, height: 48, borderRadius: 24 },
+  tabletHint: { height: 48, left: 64, right: 64 },
   recipeText: { color: Colors.text, fontFamily: "Poppins_600SemiBold", fontSize: 13 },
   dishPager: {
     position: "absolute",

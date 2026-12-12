@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Pressable, Share, StyleSheet, Text, View } from "react-native";
+import { Pressable, Share, StyleSheet, View } from "react-native";
+import { Text, useTabletLayout } from "@/components/Reading";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
@@ -13,6 +14,7 @@ const MAX_SERVINGS = 12;
 // and the method. The serving stepper rescales the ingredients; ticks and the
 // chosen servings live only on this screen.
 export function RecipeDetails({ dish }: { dish: Dish }) {
+  const tablet = useTabletLayout();
   const [checked, setChecked] = useState<Set<string>>(() => new Set());
   const baseServings = Number.parseInt(dish.servings ?? "", 10) || undefined;
   const [servings, setServings] = useState(baseServings);
@@ -83,11 +85,11 @@ export function RecipeDetails({ dish }: { dish: Dish }) {
                   onPress={() => toggle(key)}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: done }}
-                  style={styles.ingredientRow}
+                  style={[styles.ingredientRow, tablet && styles.tabletRow]}
                 >
                   <Ionicons
                     name={done ? "checkmark-circle" : "ellipse-outline"}
-                    size={20}
+                    size={tablet ? 25 : 20}
                     color={done ? Colors.green : Colors.textSecondary}
                   />
                   <Text style={[styles.ingredientText, done && styles.ingredientDone]}>{ingredientText(item, factor)}</Text>
@@ -144,6 +146,7 @@ function StepperButton({
   disabled: boolean;
   onPress: () => void;
 }) {
+  const tablet = useTabletLayout();
   return (
     <Pressable
       onPress={onPress}
@@ -152,9 +155,9 @@ function StepperButton({
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
       hitSlop={8}
-      style={({ pressed }) => [styles.stepperBtn, { opacity: disabled ? 0.35 : pressed ? 0.7 : 1 }]}
+      style={({ pressed }) => [styles.stepperBtn, tablet && styles.tabletStepper, { opacity: disabled ? 0.35 : pressed ? 0.7 : 1 }]}
     >
-      <Ionicons name={icon} size={18} color={Colors.accentGold} />
+      <Ionicons name={icon} size={tablet ? 23 : 18} color={Colors.accentGold} />
     </Pressable>
   );
 }
@@ -171,7 +174,11 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     padding: 16,
   },
+  tabletRow: { minHeight: 44, alignItems: "center" },
+  tabletStepper: { width: 44, height: 44, borderRadius: 22 },
   headingRow: {
+    flexWrap: "wrap",
+    gap: 8,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -252,9 +259,10 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   stepNumber: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    minWidth: 26,
+    minHeight: 26,
+    paddingHorizontal: 4,
+    borderRadius: 18,
     backgroundColor: "rgba(255,107,53,0.12)",
     alignItems: "center",
     justifyContent: "center",

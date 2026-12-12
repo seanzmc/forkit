@@ -1,6 +1,7 @@
 import { matchRoute } from "@/lib/match-route";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Text, useTabletLayout } from "@/components/Reading";
 import { router, useIsFocused } from "expo-router";
 import { SafeAreaView, useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { FadeIn, FadeOut, useSharedValue } from "react-native-reanimated";
@@ -126,6 +127,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const [inviteTip, setInviteTip] = useState<"unseen" | "visible" | "dismissed">("unseen");
   const insets = useSafeAreaInsets();
   const { height, width } = useSafeAreaFrame();
+  const tablet = useTabletLayout();
   const compact = height - insets.top - insets.bottom < 620;
   const dispatchRoom = useCallback((action: SwipeRoomAction): SwipeRoomTransition => {
     const result = reduceSwipeRoom(roomStateRef.current, action);
@@ -802,7 +804,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }
   return (
     <SafeAreaView style={s.screen}>
-      <View style={[s.inner, compact && s.compact]}>
+      <View style={[s.inner, tablet && s.tablet, compact && s.compact]}>
         <View style={s.header}>
           <ModeSwitch mode={deck.mode} progress={progress} tabs={modeTabs}
             target={tour?.step === "mode" ? target : undefined}
@@ -819,7 +821,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
           >
             <Ionicons
               name={muted ? "volume-mute-outline" : "volume-high-outline"}
-              size={21}
+              size={tablet ? 26 : 21}
               color={Colors.textSecondary}
             />
           </Pressable>
@@ -835,8 +837,8 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                 open("friends");
               }}
             >
-              <Ionicons name="people-outline" size={19} color={Colors.accent} />
-              {available >= 350 ? <Text maxFontSizeMultiplier={1.15} style={s.link}>{groupLabel}</Text>
+              <Ionicons name="people-outline" size={tablet ? 24 : 19} color={Colors.accent} />
+              {available >= 350 ? <Text maxFontSizeMultiplier={tablet ? 1.6 : 1.15} style={s.link}>{groupLabel}</Text>
                 : <Text maxFontSizeMultiplier={1.1} style={s.link}>{deck.shared ? members.length : "Friends"}</Text>}
             </CuePressable>
             {inviteTip === "visible" && canSuggestInvite && (
@@ -857,10 +859,10 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
             accessibilityRole="button"
             accessibilityLabel="Pass"
             disabled={!canVote || !!leaving || !!outgoing || !practiceCard}
-            style={({ pressed }) => [s.vote, !canVote && s.dim, pressed && s.pressed]}
+            style={({ pressed }) => [s.vote, tablet && s.tabletVote, !canVote && s.dim, pressed && s.pressed]}
             onPress={() => card.current?.swipe("pass")}
           >
-            <Ionicons name="close" size={23} color={Colors.red} />
+            <Ionicons name="close" size={tablet ? 29 : 23} color={Colors.red} />
             <Text style={s.actionText}>Pass</Text>
           </Pressable>
           <Pressable
@@ -868,19 +870,19 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
             accessibilityRole="button"
             accessibilityLabel="Undo last swipe"
             disabled={!count || loadingRound || !!leaving || !!outgoing || (!!tour && tour.step !== "undo")}
-            style={({ pressed }) => [s.undo, (!count || loadingRound) && s.dim, pressed && s.pressed]}
+            style={({ pressed }) => [s.undo, tablet && s.tabletUndo, (!count || loadingRound) && s.dim, pressed && s.pressed]}
             onPress={undo}
           >
-            <Ionicons name="arrow-undo" size={20} color={Colors.accentGold} />
+            <Ionicons name="arrow-undo" size={tablet ? 24 : 20} color={Colors.accentGold} />
           </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Like"
             disabled={!canVote || !!leaving || !!outgoing || !practiceCard}
-            style={({ pressed }) => [s.vote, !canVote && s.dim, pressed && s.pressed]}
+            style={({ pressed }) => [s.vote, tablet && s.tabletVote, !canVote && s.dim, pressed && s.pressed]}
             onPress={() => card.current?.swipe("like")}
           >
-            <Ionicons name="heart" size={21} color={Colors.green} />
+            <Ionicons name="heart" size={tablet ? 26 : 21} color={Colors.green} />
             <Text style={s.actionText}>Like</Text>
           </Pressable>
         </View>
@@ -1018,6 +1020,9 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Colors.background },
   inner: { flex: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4, gap: 9, overflow: "hidden" },
+  tablet: { paddingHorizontal: 24, paddingTop: 12, gap: 14 },
+  tabletVote: { minHeight: 60, maxWidth: 220, borderRadius: 30, gap: 9 },
+  tabletUndo: { minWidth: 56, height: 56, borderRadius: 28 },
   compact: { gap: 3, paddingTop: 2 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, zIndex: 1 },
   switchCopy: { color: "#E8E4DE", fontFamily: "Poppins_400Regular", fontSize: 15, lineHeight: 22 },
@@ -1037,7 +1042,7 @@ const s = StyleSheet.create({
   link: { color: Colors.accent, fontFamily: "Poppins_600SemiBold", fontSize: 14 },
   hint: { color: Colors.textSecondary, fontSize: 13, fontFamily: "Poppins_400Regular", textAlign: "center" },
   sample: { color: Colors.accentGold, fontFamily: "Poppins_500Medium", fontSize: 13 },
-  context: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 },
+  context: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 },
   quiet: {
     flexDirection: "row",
     minHeight: 44,
