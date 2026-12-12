@@ -43,7 +43,7 @@ import {
   createSwipeRoomState,
   groupCards,
   guestDeck,
-  matchVoteSave,
+  matchReview,
   reduceSwipeRoom,
   remainingCards,
   takePendingVoteSave,
@@ -246,12 +246,11 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       const matchMsg = effects.match;
       setTour(null);
       setPanel(null);
-      const save = matchVoteSave(state.deck, resolveUserId(identityRef.current, state.deck.code));
-      if (save) rememberSwipes(save.code, save.userId, save.round, save.history);
       if (!matchMsg.replayed) ringForMatch(matchMsg.session.code);
       router.replace(matchRoute({
         dish: matchMsg.dish,
         code: matchMsg.session.code,
+        swipes: matchReview(state.deck, resolveUserId(identityRef.current, state.deck.code)),
         meal: matchMsg.session.meal,
         sample: matchMsg.session.sample,
       }));

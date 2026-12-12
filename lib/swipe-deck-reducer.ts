@@ -148,14 +148,8 @@ export function takePendingVoteSave(
   };
 }
 
-export function matchVoteSave(deck: DeckState, userId: string): PendingVoteSave | null {
-  if (!deck.dishes.length || !deck.code || !userId) return null;
-  return {
-    code: deck.code,
-    userId,
-    round: deck.round,
-    history: deck.history,
-  };
+export function matchReview(deck: DeckState, userId: string) {
+  if (userId && deck.code && deck.dishes.length) return deck.history;
 }
 
 function noOp(state: SwipeRoomState): SwipeRoomTransition {

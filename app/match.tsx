@@ -9,7 +9,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { Text, useTabletLayout } from "@/components/Reading";
-import { resultFor } from "@/lib/match-route";
+import { releaseResult, resultFor } from "@/lib/match-route";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
@@ -38,7 +38,6 @@ import { recipeFor } from "@/lib/recipes";
 import { SampleRoomNotice } from "@/components/SampleRoomNotice";
 import { SwipeReview } from "@/components/SwipeReview";
 import { ConfettiCannons } from "@/components/ConfettiCannons";
-import { getSwipes } from "@/lib/swipe-review";
 import { useReviewPrompt } from "@/lib/store-review";
 import { getApiUrl } from "@/lib/query-client";
 
@@ -50,7 +49,12 @@ const MEAL_DECIDED: Record<Meal, string> = {
 
 export default function MatchScreen() {
   const { code } = useLocalSearchParams<{ code?: string }>();
-  const result = resultFor(code);
+  return <RoomResult key={code} code={code} />;
+}
+
+function RoomResult({ code }: { code?: string }) {
+  const [result] = useState(() => resultFor(code));
+  useEffect(() => releaseResult(result), [result]);
   if (!result && code && /^[A-Z0-9]{6}$/.test(code)) {
     return <Redirect href={{ pathname: "/swipe/[code]", params: { code } }} />;
   }
@@ -58,7 +62,7 @@ export default function MatchScreen() {
 }
 
 function ResultScreen({ result }: { result: ReturnType<typeof resultFor> }) {
-  const { code, meal, sample, dish: initialDish } = result ?? {};
+  const { code, meal, sample, dish: initialDish, swipes = [] } = result ?? {};
   useReviewPrompt(code);
   const insets = useSafeAreaInsets();
   const { width, height } = useSafeAreaFrame();
@@ -66,7 +70,6 @@ function ResultScreen({ result }: { result: ReturnType<typeof resultFor> }) {
   const tablet = useTabletLayout();
   const columns = tablet && Math.min(width, 960) / fontScale >= 680;
   const heroMaxHeight = Math.min(280, (height - insets.top - insets.bottom) * 0.4);
-  const [swipes] = useState(() => getSwipes(code));
 
   const placeId = initialDish?.placeReference ? initialDish.placeId : undefined;
   const [roomMatch, setRoomMatch] = useState<{ code: string; dish: Dish } | null>(null);

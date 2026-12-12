@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { choiceFor, selectedRecipes } from "../shared/recipe-selection";
-import { matchRoute, resultFor } from "../lib/match-route";
+import { matchRoute, releaseResult, resultFor } from "../lib/match-route";
 import { decodeDeck, encodeDeck } from "../shared/menu-deck";
 import type { Dish } from "../lib/food-data";
 import {
@@ -48,6 +48,21 @@ describe("exact recipe selection", () => {
     assert.equal(resultFor("FORKIT")?.dish.name, mine.name);
     assert.equal(resultFor("SECOND"), undefined);
     assert.equal(matchRoute({ code: "FORKIT" }).pathname, "/swipe/[code]");
+  });
+  it("hands off the review once and never clears another room’s pending result", () => {
+    const [personal, builtIn] = selectedRecipes([mine, "r2"], true)!;
+    const swipes = [{ dish: personal, vote: "pass" as const }];
+    const route = matchRoute({ code: "FIRST1", dish: builtIn, swipes });
+    assert.deepEqual(route.params, { code: "FIRST1" });
+    const first = resultFor("FIRST1");
+    assert.equal(first?.swipes?.[0].dish.name, mine.name);
+    releaseResult(first);
+    assert.equal(resultFor("FIRST1"), undefined);
+    matchRoute({ code: "FIRST1", dish: personal });
+    releaseResult(first);
+    assert.equal(resultFor("FIRST1")?.dish.name, mine.name);
+    matchRoute({ code: "FIRST1" });
+    assert.equal(resultFor("FIRST1"), undefined);
   });
   it("never pads or accepts invalid, unconsented, oversized or image-bearing entries", () => {
     assert.equal(selectedRecipes([mine], false), undefined);

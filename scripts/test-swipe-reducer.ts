@@ -10,7 +10,7 @@ import {
   createSwipeRoomState,
   groupCards,
   guestDeck,
-  matchVoteSave,
+  matchReview,
   reduceSwipeRoom,
   remainingCards,
   takePendingVoteSave,
@@ -483,7 +483,7 @@ describe("reconnect during tutorial", () => {
   });
 });
 
-describe("N6: early votes before userId resolves and match save guard", () => {
+describe("N6: early votes before userId resolves and match review guard", () => {
   it("defers persistence while userId is empty, flushes once resolved, and stays idempotent", () => {
     let state = reduceSwipeRoom(createSwipeRoomState(guestDeck("ABC123")), {
       type: "ws_message",
@@ -566,7 +566,7 @@ describe("N6: early votes before userId resolves and match save guard", () => {
     assert.equal(result.state, guest);
   });
 
-  it("guards matchVoteSave against empty userId or empty dishes", () => {
+  it("shows swipe history only for an identified voter with a loaded deck", () => {
     const deck: DeckState = {
       mode: "cook-in",
       code: "COOK22",
@@ -576,15 +576,10 @@ describe("N6: early votes before userId resolves and match save guard", () => {
       dishes: [c1, c2],
       history: [{ dish: c1, vote: "like" }],
     };
-    assert.equal(matchVoteSave(deck, ""), null);
-    assert.equal(matchVoteSave({ ...deck, dishes: [] }, "u1"), null);
-    assert.equal(matchVoteSave({ ...deck, code: undefined }, "u1"), null);
-    assert.deepEqual(matchVoteSave(deck, "u1"), {
-      code: "COOK22",
-      userId: "u1",
-      round: 1,
-      history: [{ dish: c1, vote: "like" }],
-    });
+    assert.equal(matchReview(deck, ""), undefined);
+    assert.equal(matchReview({ ...deck, dishes: [] }, "u1"), undefined);
+    assert.equal(matchReview({ ...deck, code: undefined }, "u1"), undefined);
+    assert.equal(matchReview(deck, "u1"), deck.history);
   });
 });
 

@@ -10,14 +10,14 @@ export interface ReviewedSwipe {
 }
 export type OwnVotes = { round: number; swipes: Record<string, SwipeVote> };
 
-let last: { code: string; userId: string; history: ReviewedSwipe[]; votes: OwnVotes } | undefined;
+let last: { code: string; userId: string; votes: OwnVotes } | undefined;
 let pendingWrite = Promise.resolve();
 const KEY = "lastSwipeRound";
 const tabKey = (code: string) => "forkit:votes:" + code;
 
 export function rememberSwipes(code: string, userId: string, round: number, history: ReviewedSwipe[]) {
   const votes = { round, swipes: Object.fromEntries(history.map(({ dish, vote }) => [dish.id, vote])) };
-  last = { code, userId, history, votes };
+  last = { code, userId, votes };
   // Persist only identifiers and votes. Never cache personal recipe content
   // or a provider's menu when restoring a room.
   const stored = JSON.stringify({ code, userId, votes });
@@ -56,8 +56,4 @@ export function forgetSwipes(code: string) {
       if (saved?.code === code) await AsyncStorage.removeItem(KEY);
     }).catch(() => {});
   }
-}
-
-export function getSwipes(code?: string): ReviewedSwipe[] {
-  return last && code === last.code ? last.history : [];
 }
