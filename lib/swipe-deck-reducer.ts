@@ -377,6 +377,8 @@ export function reduceSwipeRoom(
             ...state.deck,
             code: action.room.code,
             plannedCount: undefined,
+            // A reshuffled local shortlist may be several rounds ahead of the new room.
+            round: action.room.session.round ?? 1,
             dishes: action.room.dishes,
             session: action.room.session,
             shared: true,

@@ -542,6 +542,24 @@ describe("N6: early votes before userId resolves and match review guard", () => 
     assert.equal(reduceSwipeRoom(shared, { type: "plan_group", count: 2 }).changed, false);
   });
 
+  it("replays the latest solo shortlist votes in the new room's first round", () => {
+    const local = createSwipeRoomState({
+      mode: "cook-in", dishes: [c2, c1], history: [{ dish: c2, vote: "like" }],
+      dishIndex: 0, shared: false, shortlist: true, round: 3,
+    });
+    const session = makeSession({ mode: "cook-in", shortlist: true, round: 1 });
+    const room = { code: session.code, dishes: local.deck.dishes, session };
+    const shared = reduceSwipeRoom(local, { type: "share_room", room }).state;
+    const sent = choices(shared.deck);
+    assert.deepEqual(sent, { round: 1, swipes: { c2: "like" } });
+    assert.equal(takePendingVoteSave(shared, "u1").save?.round, 1);
+    const joined = reduceSwipeRoom(shared, {
+      type: "ws_message", message: { type: "joined", session, dishes: room.dishes, isHost: true }, sent,
+    }).state;
+    assert.deepEqual(joined.deck.history, local.deck.history);
+    assert.deepEqual(remainingCards(joined.deck), [[c1]]);
+  });
+
   it("preserves local Cook In votes across share_room until userId resolves", () => {
     const localCook = createSwipeRoomState({
       mode: "cook-in",
