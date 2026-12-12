@@ -4,11 +4,8 @@ export type SessionMode = "dine-out" | "cook-in";
 // which dishes (breakfast or not) make the deck.
 export type Meal = "breakfast" | "lunch" | "dinner";
 
-// Why a dine-out room is using the made-up restaurants in DISHES instead of
-// real places: the host sent no location, none were found near it, the
-// lookup itself failed (no Places key, an API error), or Places capacity
-// was busy.
-export type SampleReason = "no-location" | "no-restaurants" | "lookup-failed" | "busy";
+// Keep the lookup outcome so the room can suggest an appropriate next action.
+export type SampleReason = "no-location" | "no-restaurants" | "lookup-failed" | "busy" | "closed" | "no-menu" | "examples";
 export const MEALS: Meal[] = ["breakfast", "lunch", "dinner"];
 
 // How a dine-out room deals its cards: "places" is one card per restaurant

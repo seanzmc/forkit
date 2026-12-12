@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   View,
+  Linking,
   Text,
   StyleSheet,
   Platform,
@@ -209,15 +210,14 @@ export default function MatchScreen() {
               <Text style={styles.dishDesc}>{description}</Text>
             ) : (
               <>
-                {/* Same order as the swipe card: restaurant, dish, what it
-                    is, where, then price and rating. */}
+                {/* The place wins even if people liked different dishes. */}
                 <View style={styles.restaurantRow}>
                   <View style={styles.restaurantIcon}>
                     <Ionicons name="restaurant" size={16} color={Colors.accent} />
                   </View>
                   <Text style={styles.restaurantName}>{dish.restaurant}</Text>
                 </View>
-                <Text style={styles.dishName}>{dish.name}</Text>
+                <Text style={styles.likedDish}>{dish.name}</Text>
                 <SuggestedDishLabel dish={dish} photoShown={photoShown} />
                 {!!description && <Text style={styles.dishDesc}>{description}</Text>}
                 <GroundedSource dish={dish} />
@@ -302,21 +302,14 @@ export default function MatchScreen() {
             </LinearGradient>
           </Pressable>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="New Session"
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              router.dismissTo("/");
-            }}
-            style={({ pressed }) => [
-              styles.secondaryBtn,
-              { opacity: pressed ? 0.7 : 1 },
-            ]}
-          >
-            <Ionicons name="add-circle-outline" size={20} color={Colors.textSecondary} />
-            <Text style={styles.secondaryBtnText}>New Session</Text>
-          </Pressable>
+          {Platform.OS === "web" && (
+            <Pressable accessibilityRole="link" accessibilityLabel="Get ForkIt"
+              onPress={() => void Linking.openURL(new URL("/get", getApiUrl()).href)}
+              style={({ pressed }) => [styles.secondaryBtn, pressed && { opacity: 0.7 }]}>
+              <Ionicons name="download-outline" size={20} color={Colors.textSecondary} />
+              <Text style={styles.secondaryBtnText}>Get ForkIt</Text>
+            </Pressable>
+          )}
         </Animated.View>
       </ScrollView>
       <ConfettiCannons />
@@ -424,6 +417,11 @@ const styles = StyleSheet.create({
   },
   restaurantName: {
     flex: 1,
+    fontSize: 26,
+    fontFamily: "Poppins_700Bold",
+    color: Colors.text,
+  },
+  likedDish: {
     fontSize: 20,
     fontFamily: "Poppins_600SemiBold",
     color: Colors.text,

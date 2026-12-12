@@ -155,6 +155,13 @@ export function logIntegrations() {
   );
 }
 
+function curatedMenu(name: string, meal: Meal) {
+  return curatedChainDishes(name, meal)?.map(item => ({
+    name: item.name, breakfast: !!item.breakfast, source: "curated" as const,
+    image: item.approvedPhoto ? `/assets/dishes/approved/${item.approvedPhoto}` : null,
+  }));
+}
+
 export async function fetchNearbyRestaurants(
   lat: number,
   lng: number,
@@ -174,7 +181,7 @@ export async function fetchNearbyRestaurants(
   const release = await acquirePlacesSlot(clientKey);
   if (!release) {
     console.warn("Dine Out lookup budget exhausted, using fallback dishes");
-    return { dishes: shuffleDishes(meal), sample: "lookup-failed" };
+    return { dishes: shuffleDishes(meal), sample: "busy" };
   }
 
   try {
@@ -208,34 +215,34 @@ export async function fetchNearbyRestaurants(
       // coordinates included, and the privacy policy says those are never logged.
       void response.body?.cancel().catch(() => {});
       console.error(`Google Places API error: HTTP ${response.status}`);
-      return { dishes: shuffleDishes(meal), sample: "lookup-failed" };
+      return { dishes: shuffleDishes(meal), sample: response.status === 429 ? "busy" : "lookup-failed" };
     }
 
     const data = await response.json();
-    // Matching groups by restaurant name. Keep the first eligible location
-    // (in popularity order), regardless of whether anyone uploaded photos.
-    const seenNames = new Set<string>();
-    const places = (data.places || []).filter(
-      (p: {
-        id?: string;
-        displayName?: { text?: string };
-        regularOpeningHours?: { periods?: OpeningPeriod[] };
-      }) => {
-        if (when && !openAt(p.regularOpeningHours?.periods, when)) return false;
-        const name = (p.displayName?.text || "").trim().toLowerCase();
-        if ((p.id && exclude?.has(p.id)) || exclude?.has(name) || seenNames.has(name)) return false;
-        if (name) seenNames.add(name);
-        return true;
-      }
+    // One chain per deck is a presentation choice. Keep all candidates
+    // until one actually has a dish, then use only that location's details.
+    const candidates = (data.places ?? []).filter((place: {
+      id?: string; displayName?: { text?: string };
+    }) => {
+      const name = place.displayName?.text?.trim().toLowerCase();
+      return name && place.id && !exclude?.has(place.id) && !exclude?.has(name);
+    });
+    const places = candidates.filter((p: { regularOpeningHours?: { periods?: OpeningPeriod[] } }) =>
+      !when || openAt(p.regularOpeningHours?.periods, when)
     );
-
-    if (places.length === 0) {
-      console.warn("No restaurants found, using fallback dishes");
-      return { dishes: shuffleDishes(meal), sample: "no-restaurants" };
+    if (!places.length) {
+      return { dishes: shuffleDishes(meal), sample: candidates.length ? "closed" : "no-restaurants" };
     }
 
     const dishes: Dish[] = [];
-    const indices = Array.from({ length: places.length }, (_, i) => i);
+    const first = new Map<string, number>();
+    const nameAt = (i: number): string => places[i].displayName.text.trim().toLowerCase();
+    for (let i = 0; i < places.length; i++) {
+      if (!first.has(nameAt(i))) first.set(nameAt(i), i);
+    }
+    // Keep the previous quota ceiling. Grounding is specific to the first
+    // location and must never be copied across addresses.
+    const indices = [...first.values()];
 
     // Ask Gemini (grounded in Google Maps) for real popular dishes at every
     // place that will produce cards, in parallel. Places it can't answer for
@@ -269,7 +276,7 @@ export async function fetchNearbyRestaurants(
     // of the big chains first, then spoonacular for the rest (lookups cost
     // quota points). A chain with nothing for this meal gets [] and no cards.
     const chainMenus = new Map<
-      number,
+      string,
       (ChainDish & { source: "curated" | "spoonacular" })[]
     >();
     await Promise.all(
@@ -277,21 +284,9 @@ export async function fetchNearbyRestaurants(
         .filter((pi) => !grounded.has(pi) && isUsAddress(places[pi].formattedAddress))
         .map(async (pi) => {
           const name = places[pi].displayName?.text || "";
-          const curated = curatedChainDishes(name, meal);
-          if (curated) {
-            chainMenus.set(
-              pi,
-              curated.map((c) => ({
-                name: c.name,
-                breakfast: !!c.breakfast,
-                image: c.approvedPhoto ? `/assets/dishes/approved/${c.approvedPhoto}` : null,
-                source: "curated",
-              }))
-            );
-            return;
-          }
-          const items = await fetchChainDishes(name, meal);
-          if (items) chainMenus.set(pi, items.map((i) => ({ ...i, source: "spoonacular" })));
+          const items = curatedMenu(name, meal) ??
+            (await fetchChainDishes(name, meal))?.map(item => ({ ...item, source: "spoonacular" as const }));
+          if (items) chainMenus.set(nameAt(pi), items);
         })
     );
     if (chainMenusEnabled()) {
@@ -302,14 +297,17 @@ export async function fetchNearbyRestaurants(
     // "American" places would otherwise all get Mac & Cheese with the same
     // example photo.
     const usedSuggestions = new Set<string>();
+    const shown = new Set<string>();
 
     for (let pi = 0; pi < places.length; pi++) {
       const place = places[pi];
+      const name = nameAt(pi);
+      if (shown.has(name)) continue;
 
       const types = place.types || [];
       const cuisine = place.primaryTypeDisplayName?.text || extractCuisine(types);
       const price = PRICE_MAP[place.priceLevel] || "$$";
-      const restaurantName = place.displayName?.text || "Unknown";
+      const restaurantName = place.displayName.text.trim();
       const rating = place.rating || 0;
       const address = place.formattedAddress || "";
 
@@ -328,10 +326,12 @@ export async function fetchNearbyRestaurants(
       };
 
       const menu = grounded.get(pi);
-      const chainItems = menu ? undefined : chainMenus.get(pi);
+      const chainItems = menu || !isUsAddress(address) ? undefined
+        : chainMenus.get(name) ?? curatedMenu(restaurantName, meal);
 
       if (chainItems) {
         // An empty list means the chain has no items for this meal.
+        if (chainItems.length) shown.add(name);
         chainItems.forEach((item, di) => {
           const dish = {
             ...shared,
@@ -349,6 +349,7 @@ export async function fetchNearbyRestaurants(
       if (!menu && !suggestions) continue;
 
       const selectedDishes = menu ? menu.dishes : pickSuggestions(suggestions!, usedSuggestions);
+      if (selectedDishes.length) shown.add(name);
       selectedDishes.forEach((item, di) => {
         // Licensed examples belong only to explicitly labeled suggestions.
         const example = menu ? undefined : examplePhotoFor(item.name);
@@ -365,7 +366,7 @@ export async function fetchNearbyRestaurants(
     }
 
     if (dishes.length === 0) {
-      return { dishes: shuffleDishes(meal), sample: "no-restaurants" };
+      return { dishes: shuffleDishes(meal), sample: "no-menu" };
     }
 
     // Each place's dishes together; the room deals them in its deck's order.

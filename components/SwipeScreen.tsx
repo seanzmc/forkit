@@ -8,6 +8,10 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
 import { DishCard, type DishCardHandle } from "./DishCard";
+import { GroundedSource } from "./GroundedSource";
+import { PlacesAttribution } from "./PlacesAttribution";
+import { SuggestedDishLabel } from "./SuggestedDishLabel";
+import { likesNeeded } from "@/shared/voting";
 import { DineOptions } from "./DineOptions";
 import { HowItWorks, type TourStep } from "./HowItWorks";
 import { CuePressable, ModePage, ModeSwitch, useModeSlide } from "./ModeSwitch";
@@ -587,6 +591,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const { mealLabel, radiusLabel } = diningLabels(settings);
   const cook = deck.mode === "cook-in";
   const otherMode = cook ? "Dine Out" : "Cook In";
+  const unit = cook ? "recipe" : byDish ? "dish" : "place";
   const groupLabel = deck.shared && members.length ? `Friends (${members.length})` : "Friends";
   const available = width - insets.left - insets.right;
   const compactGroupHeader = available < (deck.shared ? 395 : 365);
@@ -748,7 +753,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                         ? "Your votes are ready for a friend to join."
                         : everyoneDone
                           ? "Everyone has finished this round."
-                          : "Your votes are in. Waiting for the others to finish."}
+                          : `Your votes are in. A match needs ${likesNeeded(members.length)} people to agree.`}
                     </Text>
                   )}
                   {canDeal && !lost && (
@@ -877,7 +882,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
           {deck.shared && cards.length > 0 && (
             <Text style={s.hint}>
               {deck.round > 1 ? "Round " + deck.round + " · " : ""}
-              {count}/{cards.length} {cook ? "recipes" : byDish ? "dishes" : "places"}
+              {count}/{cards.length} {unit}{cards.length !== 1 && (unit === "dish" ? "es" : "s")}
             </Text>
           )}
           {likes.length ? (
@@ -885,7 +890,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               <Text style={s.link}>Your likes ({likes.length})</Text>
             </Pressable>
           ) : (
-            !deck.shared && !resumeDine && <Text style={s.hint}>Swipe left to pass, right to like.</Text>
+            !deck.shared && !resumeDine && <Text style={s.hint}>{cook ? "Swipe left to pass, right to like." : "Like a dish. Match on the restaurant."}</Text>
           )}
         </View>
         {!panel && guide}
@@ -961,7 +966,12 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
             )}
             {panel === "likes" &&
               likes.map(({ dish: liked }) => (
-                <SheetButton key={liked.id} label={liked.name} onPress={() => viewDetails(liked)} />
+                <View key={liked.id}>
+                  <SheetButton label={liked.mode === "cook-in" ? liked.name :
+                    [liked.name, liked.restaurant, liked.address].filter(Boolean).join(" · ")} onPress={() => viewDetails(liked)} />
+                  <GroundedSource dish={liked} />
+                  <PlacesAttribution dish={liked} photoShown={false} />
+                </View>
               ))}
             {panel === "history" && <SwipeReview swipes={deck.history} />}
             {panel === "detail" &&
@@ -971,7 +981,11 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               ) : (
                 <>
                   <Text style={sheetStyles.label}>{detail.restaurant}</Text>
-                  <Text style={sheetStyles.secondary}>{detail.description}</Text>
+                  <SuggestedDishLabel dish={detail} photoShown={false} />
+                  {!!detail.description && <Text style={sheetStyles.secondary}>{detail.description}</Text>}
+                  <GroundedSource dish={detail} />
+                  {!!detail.address && <Text style={sheetStyles.secondary}>{detail.address}</Text>}
+                  <PlacesAttribution dish={detail} photoShown={false} />
                   {deck.session?.sample ? (
                     <SampleRoomNotice reason={deck.session.sample} isHost={deck.session.hostId === userId} />
                   ) : (

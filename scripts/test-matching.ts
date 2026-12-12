@@ -5,6 +5,7 @@ import {
   cardCount,
   checkForMatch,
   dealDeck,
+  mayVoteOn,
   mealTime,
   openAt,
   replayedSwipes,
@@ -101,6 +102,39 @@ describe("checkForMatch (dine-out)", () => {
     makeDish({ id: "a2", name: "Steak", restaurant: "Grill House", placeId: "p1" }),
     makeDish({ id: "b1", name: "Pad Thai", restaurant: "Thai Kitchen", placeId: "p2" }),
   ];
+
+  it("keeps branches separate, counts distinct members and chooses a stable dish and address", () => {
+    const west = { ...dishes[0], address: "1 West St" };
+    const east = { ...west, id: "e1", placeId: "east", address: "2 East St" };
+    const steak = { ...dishes[1], address: west.address };
+    const base: MatchableSession = {
+      mode: "dine-out", deck: "dishes", status: "swiping", dishes: [west, steak, east],
+      members: makeMembers([["one", { a1: "like", a2: "like" }], ["two", { e1: "like" }]]),
+    };
+    assert.equal(checkForMatch(base), false);
+    const votes: [string, Record<string, "like">][] = [["one", { a1: "like" }], ["two", { a2: "like" }]];
+    for (const order of [votes, votes.slice().reverse()]) {
+      const session = { ...base, members: makeMembers(order) };
+      assert.equal(checkForMatch(session), true);
+      assert.equal(session.matchedDish?.id, "a1");
+      assert.equal(session.matchedDish?.placeId, "p1");
+      assert.equal(session.matchedDish?.address, "1 West St");
+    }
+  });
+
+  it("counts one by-place card during swiping, replay and round completion", () => {
+    const member = { id: "one", swipes: { a1: "like", a2: "pass" } as const };
+    const session: MatchableSession = {
+      mode: "dine-out", deck: "places", status: "swiping", dishes,
+      members: new Map([[member.id, member]]),
+    };
+    assert.equal(mayVoteOn(session, { id: "one", swipes: { a1: "like" } }, "a2"), false);
+    assert.deepEqual(replayedSwipes(session, member.swipes), { a1: "like" });
+    assert.equal(roundFinished(session), false);
+    session.deck = "dishes";
+    assert.deepEqual(replayedSwipes(session, member.swipes), member.swipes);
+    assert.equal(mayVoteOn(session, member, "a2"), true);
+  });
 
   it("matches across different dishes at the same restaurant and picks the most-liked dish", () => {
     const session: MatchableSession = {

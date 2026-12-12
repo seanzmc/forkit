@@ -205,7 +205,7 @@ describe("client-side URL and phone validation (#18)", () => {
 describe("sample room notice copy (N3 client)", () => {
   it("renders dedicated copy for busy, lookup-failed, no-restaurants, and no-location", () => {
     const busy = sampleRoomNoticeText("busy", true);
-    assert.match(busy, /Restaurants are busy right now — try again in a minute\./);
+    assert.match(busy, /Restaurant search is busy/);
     assert.doesNotMatch(busy, /Allow location/);
 
     const failed = sampleRoomNoticeText("lookup-failed", false);
@@ -227,7 +227,11 @@ describe("sample room notice copy (N3 client)", () => {
 
     const noLocGuest = sampleRoomNoticeText("no-location", false);
     assert.match(noLocGuest, /host’s location was unavailable/);
-    assert.match(noLocGuest, /Allow location in Dine Out/);
+    assert.doesNotMatch(noLocGuest, /Allow location/);
+    assert.match(noLocGuest, /Ask the host/);
+    assert.match(sampleRoomNoticeText("closed"), /closed at this meal time/);
+    assert.match(sampleRoomNoticeText("no-menu"), /no dishes for this meal/);
+    assert.doesNotMatch(sampleRoomNoticeText("examples"), /unavailable|failed|couldn.t/);
   });
 
   it("never prompts for location permissions on omitted or unrecognized reasons", () => {

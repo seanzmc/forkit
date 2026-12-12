@@ -140,7 +140,7 @@ export async function registerRoutes(
       }
     } else {
       dishes = shuffleDishes(meal);
-      sample = "no-location";
+      sample = req.body?.examples === true ? "examples" : "no-location";
     }
     if (mode === "dine-out") dishes = dealDeck(dishes, deck);
 

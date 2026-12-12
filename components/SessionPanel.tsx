@@ -5,6 +5,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import Colors from "@/constants/colors";
 import { SheetButton, sheetStyles as s } from "./SwipeSheet";
 import { VersionLabel } from "./VersionLabel";
+import { likesNeeded } from "@/shared/voting";
 import { getApiUrl } from "@/lib/query-client";
 import type { SessionState } from "@/lib/websocket";
 
@@ -135,7 +136,7 @@ export function SessionPanel({
                 </Text>
               </View>
             ))}
-            <Text style={s.secondary}>Your votes are private. A match needs at least two people to agree.</Text>
+            <Text style={s.secondary}>Your votes are private. {likesNeeded(session.members.length)} people must like the same {session.mode === "cook-in" ? "recipe" : "restaurant, even if they choose different dishes"}.</Text>
           </>
         )}
         {shared && <SheetButton label="Leave group" onPress={onLeave} disabled={busy} />}

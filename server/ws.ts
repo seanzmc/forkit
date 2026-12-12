@@ -11,7 +11,7 @@ import {
   WS_MESSAGES_PER_WINDOW,
   WS_WINDOW_MS,
 } from "./limits";
-import { checkForMatch, dealDeck, replayedSwipes, roundFinished } from "./matching";
+import { checkForMatch, dealDeck, mayVoteOn, replayedSwipes, roundFinished } from "./matching";
 import { isAllowedWebSocketOrigin, resolveAllowedOrigins, resolvePublicOrigin } from "./origin";
 import { dealNextRound } from "./places";
 import { matchPushTarget } from "./push";
@@ -297,7 +297,7 @@ export function attachWebSocket(
           const member = session.members.get(memberId);
           if (!member || member.ws !== ws) return;
           if (msg.vote !== "like" && msg.vote !== "pass") return;
-          if (!session.dishes.some((dish) => dish.id === msg.dishId)) return;
+          if (!mayVoteOn(session, member, msg.dishId)) return;
           const previous = member.swipes[msg.dishId];
           if (previous === msg.vote) return;
           member.swipes[msg.dishId] = msg.vote;

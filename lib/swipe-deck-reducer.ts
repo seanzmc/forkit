@@ -1,7 +1,10 @@
+import { cardKey, groupCards } from "../shared/voting";
 import type { DineSettings } from "./dine-out";
 import type { Dish, SessionMode } from "./food-data";
 import type { OwnVotes, ReviewedSwipe, SwipeVote } from "./swipe-review";
 import type { SessionState, WsMessage } from "./websocket";
+
+export { cardKey, groupCards };
 
 export type DeckState = {
   mode: SessionMode;
@@ -65,21 +68,6 @@ export function createSwipeRoomState(deck: DeckState): SwipeRoomState {
 
 export function isByDish(deck: Pick<DeckState, "session" | "settings">): boolean {
   return (deck.session?.deck ?? deck.settings?.deck) === "dishes";
-}
-
-export function cardKey(dish: Dish, byDish: boolean): string {
-  return byDish || dish.mode === "cook-in" ? dish.id : (dish.placeId ?? dish.restaurant);
-}
-
-export function groupCards(dishes: Dish[], byDish: boolean): Dish[][] {
-  const groups = new Map<string, Dish[]>();
-  for (const dish of dishes) {
-    const key = cardKey(dish, byDish);
-    const group = groups.get(key);
-    if (group) group.push(dish);
-    else groups.set(key, [dish]);
-  }
-  return [...groups.values()];
 }
 
 export function remainingCards(

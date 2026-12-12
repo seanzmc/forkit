@@ -90,14 +90,18 @@ export function DishCard({
     });
   }, [isTop, dishes]);
 
+  function stepDish(delta: number) {
+    if (!onIndexChange) return;
+    onIndexChange((index + delta + count) % count);
+    void Haptics.selectionAsync();
+  }
+
   function flipDish({ nativeEvent }: GestureResponderEvent) {
     if (!onIndexChange) return;
     const x = nativeEvent.pageX;
     surface.current?.measureInWindow((left, _top, cardWidth) => {
       if (!surface.current || !cardWidth) return;
-      const step = x < left + cardWidth / 2 ? -1 : 1;
-      onIndexChange((index + step + count) % count);
-      void Haptics.selectionAsync();
+      stepDish(x < left + cardWidth / 2 ? -1 : 1);
     });
   }
 
@@ -116,23 +120,11 @@ export function DishCard({
           </View>
           <View style={styles.dishCountChip}>
             <Ionicons name="restaurant-outline" size={12} color="#fff" />
-            <Text style={styles.dishCountText}>
+            <Text style={styles.dishCountText} accessibilityLiveRegion="polite">
               {index + 1} of {count} dishes here
             </Text>
           </View>
         </View>
-      )}
-      {/* Tap targets are the card's halves; these
-          only show where to tap. */}
-      {count > 1 && (
-        <>
-          <View style={[styles.dishArrow, styles.dishArrowLeft]} pointerEvents="none">
-            <Ionicons name="chevron-back" size={22} color="#fff" />
-          </View>
-          <View style={[styles.dishArrow, styles.dishArrowRight]} pointerEvents="none">
-            <Ionicons name="chevron-forward" size={22} color="#fff" />
-          </View>
-        </>
       )}
       {count > 1 && showHint && (
         <View style={styles.dishHintWrap} pointerEvents="none">
@@ -266,6 +258,14 @@ export function DishCard({
         ) : (
           <View style={styles.face}>{content}</View>
         )}
+        {count > 1 && isTop && onIndexChange && ([-1, 1] as const).map(delta => (
+          <Pressable key={delta} accessibilityRole="button" accessibilityLabel={delta < 0 ? "Previous dish" : "Next dish"}
+            accessibilityHint={`${dish.name}, ${index + 1} of ${count} at ${dish.restaurant}`}
+            hitSlop={6} onPress={() => stepDish(delta)}
+            style={[styles.dishArrow, delta < 0 ? styles.dishArrowLeft : styles.dishArrowRight]}>
+            <Ionicons name={delta < 0 ? "chevron-back" : "chevron-forward"} size={22} color="#fff" />
+          </Pressable>
+        ))}
         {isTop && <Animated.View testID="swipe-vote-outline" pointerEvents="none" aria-hidden style={[styles.voteOutline, outlineStyle]} />}
       </Animated.View>
     </GestureDetector>

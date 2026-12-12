@@ -101,6 +101,7 @@ export async function dineRequest(settings: DineSettings, sampleOnly = false) {
   const now = new Date();
   return {
     mode: "dine-out",
+    ...(sampleOnly && { examples: true }),
     ...settings,
     ...coords,
     day: now.getDay(),

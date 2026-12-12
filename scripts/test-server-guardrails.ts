@@ -781,6 +781,25 @@ describe("Dine Out artwork (#140)", () => {
     }
   });
 
+  it("does not discard a usable branch when a more popular one has no dish", () => {
+    const out = runFixture(`
+      const { fetchNearbyRestaurants } = await import("./server/places.ts");
+      const grill = { id: "west", displayName: { text: "Grill" }, types: ["fast_food_restaurant"] };
+      const cafe = { ...grill, id: "east", formattedAddress: "East Road", types: ["cafe"] };
+      const closed = { ...cafe, regularOpeningHours: {
+        periods: [{ open: { day: 5, hour: 17 }, close: { day: 5, hour: 21 } }],
+      } };
+      const outcomes = [];
+      for (const places of [[], [closed], [grill], [grill, cafe, { ...cafe, id: "third" }]]) {
+        globalThis.fetch = async () => Response.json({ places });
+        const room = await fetchNearbyRestaurants(28, -82, 3000, "breakfast", { day: 5, minutes: 480 });
+        outcomes.push(room.sample ?? [...new Set(room.dishes.map(d => d.placeId + "@" + d.address))]);
+      }
+      process.stdout.write(JSON.stringify(outcomes));
+    `);
+    assert.deepEqual(JSON.parse(out), ["no-restaurants", "closed", "no-menu", ["east@East Road"]]);
+  });
+
   it("deals no breakfast cards for an american_restaurant with no listed hours", () => {
     // A valid breakfast place keeps this a real room instead of a sample deck.
     const out = runFixture(`

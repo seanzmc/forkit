@@ -113,6 +113,7 @@ function Action({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityLabel={label}
       style={({ pressed }) => [
         styles.action,
         primary && styles.actionPrimary,
