@@ -706,9 +706,21 @@ describe("queued concurrency gate and async Places slot (N3)", () => {
 });
 
 describe("Dine Out artwork (#140)", () => {
+  // Places reads its keys at import. Run each fixture with providers offline.
+  function runFixture(script: string) {
+    return execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GOOGLE_PLACES_API_KEY: "test-key",
+        ENABLE_GEMINI_MENU_GROUNDING: "false",
+        ENABLE_SPOONACULAR_MENUS: "false",
+      },
+    });
+  }
+
   it("keeps Brandon Burger King without requesting customer photos, including when no photos exist", () => {
-    // Places reads its keys at import. Keep all providers offline and make
-    // the four-item draw include both regression dishes.
+    // Make the four-item draw include both regression dishes.
     const script = `
       const { fetchNearbyRestaurants } = await import("./server/places.ts");
       Math.random = () => 0.5;
@@ -727,6 +739,8 @@ describe("Dine Out artwork (#140)", () => {
             { ...bk, photos },
             { ...bk, id: "second", photos: [photo] },
             { id: "unknown", displayName: { text: "Local Counter" }, types: ["fast_food_restaurant"] },
+            { id: "cafe", displayName: { text: "Local Cafe" }, types: ["cafe"] },
+            { id: "bakery", displayName: { text: "Town Bakery" }, types: ["bakery"] },
             { id: "italian", displayName: { text: "Trattoria" }, types: ["italian_restaurant"] },
             { id: "seen", displayName: { text: "Already dealt" } },
             { id: "closed", displayName: { text: "Lunch Spot" }, regularOpeningHours: {
@@ -738,16 +752,7 @@ describe("Dine Out artwork (#140)", () => {
       }
       process.stdout.write(JSON.stringify({ calls, rooms }));
     `;
-    const out = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        GOOGLE_PLACES_API_KEY: "test-key",
-        ENABLE_GEMINI_MENU_GROUNDING: "false",
-        ENABLE_SPOONACULAR_MENUS: "false",
-      },
-    });
-    const { calls, rooms } = JSON.parse(out) as {
+    const { calls, rooms } = JSON.parse(runFixture(script)) as {
       calls: { url: string; mask: string }[];
       rooms: { dishes: Dish[]; sample?: string }[];
     };
@@ -759,24 +764,37 @@ describe("Dine Out artwork (#140)", () => {
     assert.deepEqual(rooms[0], rooms[1]);
     const { dishes, sample } = rooms[0];
     assert.equal(sample, undefined);
-    assert.deepEqual(new Set(dishes.map((d) => d.placeId)), new Set(["brandon", "unknown", "italian"]));
+    assert.deepEqual(new Set(dishes.map((d) => d.placeId)), new Set(["brandon", "italian"]));
     assert.ok(dishes.every((d) => d.image && !d.photoAuthors && !d.placePhotoCredit));
     const whopper = dishes.find((d) => d.name === "Whopper");
     assert.equal(whopper?.image, "/assets/dishes/menu/bk-whopper.webp");
     assert.deepEqual(whopper?.placeAttributions, [{ provider: "Example provider" }]);
     assert.equal(dishes.find((d) => d.name === "Original Chicken Sandwich")?.image,
       "/assets/dishes/menu/bk-original-chicken.webp");
-    const counter = dishes.find((d) => d.placeId === "unknown");
-    assert.equal(counter?.name, "Explore the menu");
-    assert.match(counter.image, /^\/assets\/dishes\/menu\/table-/);
     for (const d of dishes.filter((dish) => dish.placeId === "italian")) {
       assert.ok(d.suggested && d.photoCredit && d.image.includes(".jpg?v="));
     }
     for (const deck of ["places", "dishes"] as const) {
       const dealt = dealDeck(dishes, deck);
-      assert.equal(cardCount({ dishes: dealt, deck }), deck === "places" ? 3 : dishes.length);
+      assert.equal(cardCount({ dishes: dealt, deck }), deck === "places" ? 2 : dishes.length);
       assert.ok(dealt.some((d) => d.placeId === "brandon"));
     }
+  });
+
+  it("deals no breakfast cards for an american_restaurant with no listed hours", () => {
+    // A valid breakfast place keeps this a real room instead of a sample deck.
+    const out = runFixture(`
+      const { fetchNearbyRestaurants } = await import("./server/places.ts");
+      globalThis.fetch = async () => Response.json({ places: [
+        { id: "grill", displayName: { text: "Corner Grill" }, types: ["american_restaurant"] },
+        { id: "cafe", displayName: { text: "Local Cafe" }, types: ["cafe"] },
+      ] });
+      const room = await fetchNearbyRestaurants(28, -82, 3000, "breakfast", { day: 5, minutes: 480 });
+      process.stdout.write(JSON.stringify(room));
+    `);
+    const { dishes, sample } = JSON.parse(out) as { dishes: Dish[]; sample?: string };
+    assert.equal(sample, undefined);
+    assert.deepEqual(new Set(dishes.map((d) => d.placeId)), new Set(["cafe"]));
   });
 });
 

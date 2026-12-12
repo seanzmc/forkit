@@ -346,16 +346,7 @@ export async function fetchNearbyRestaurants(
       }
 
       const suggestions = menu ? null : suggestedDishesFor(types, cuisine, meal);
-      if (!menu && !suggestions) {
-        // Unknown menu. The vote is for the restaurant, without a made-up item.
-        dishes.push(withMenuArtwork({
-          ...shared,
-          id: `${place.id}_0`,
-          name: "Explore the menu",
-          description: "Check with the restaurant for today’s choices.",
-        }));
-        continue;
-      }
+      if (!menu && !suggestions) continue;
 
       const selectedDishes = menu ? menu.dishes : pickSuggestions(suggestions!, usedSuggestions);
       selectedDishes.forEach((item, di) => {
