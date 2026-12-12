@@ -2,7 +2,7 @@ import { matchRoute } from "@/lib/match-route";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, View } from "react-native";
 import { Text, useTabletLayout } from "@/components/Reading";
-import { router, useIsFocused } from "expo-router";
+import { router, Stack, useIsFocused } from "expo-router";
 import { SafeAreaView, useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { FadeIn, FadeOut, useSharedValue } from "react-native-reanimated";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -122,6 +122,11 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const { height, width } = useSafeAreaFrame();
   const tablet = useTabletLayout();
   const compact = height - insets.top - insets.bottom < 620;
+  // The closed display and open landscape layout put system controls
+  // on one side. Let UIKit position the toolbar below them and clear
+  // the rounded top corners without changing ordinary phones or iPad.
+  const sideBar = Platform.OS === "ios" && !Platform.isPad && parseInt(Platform.Version, 10) >= 27
+    && (height > width || tablet) && insets.top === 0 && Math.max(insets.left, insets.right) > 0;
   const dispatchRoom = useCallback((action: SwipeRoomAction): SwipeRoomTransition => {
     const result = reduceSwipeRoom(roomStateRef.current, action);
     const { state: nextState, save } = takePendingVoteSave(
@@ -603,7 +608,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     settings: "Nearby restaurants",
     round: "This round",
     switch: `Switch to ${otherMode}?`,
-    likes: "Your likes",
+    likes: sideBar ? "Your likes (" + likes.length + ")" : "Your likes",
     sample: "Sample restaurants",
     detail: detail?.name ?? "",
   };
@@ -797,14 +802,26 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }
   return (
     <SafeAreaView style={s.screen}>
-      <View style={[s.inner, tablet && s.tablet, compact && s.compact]}>
+      {sideBar && focused && !tour && (
+        <Stack.Toolbar placement="bottom" tintColor={Colors.accent}>
+          <Stack.Toolbar.Spacer />
+          <Stack.Toolbar.Button icon={muted ? "speaker.slash" : "speaker.wave.2"}
+            accessibilityLabel={muted ? "Unmute sounds" : "Mute sounds"} onPress={toggleSounds} />
+          {!deck.shared && cook && <Stack.Toolbar.Button icon={deck.shortlist ? "bookmark.fill" : "bookmark"}
+            accessibilityLabel="My Recipes" accessibilityHint="Choose tonight’s recipes or add your own"
+            disabled={busy || !!outgoing} onPress={() => open("recipes")} />}
+          <Stack.Toolbar.Button icon={likes.length ? "heart.fill" : "heart"} disabled={!likes.length}
+            accessibilityLabel={"Your likes (" + likes.length + ")"} onPress={() => open("likes")} />
+        </Stack.Toolbar>
+      )}
+      <View style={[s.inner, tablet && s.tablet, compact && s.compact, sideBar && s.sideBar]}>
         <View style={s.header}>
           <ModeSwitch mode={deck.mode} progress={progress} tabs={modeTabs}
             target={tour?.step === "mode" ? target : undefined}
             disabled={busy || !!outgoing || (!!tour && tour.step !== "mode")}
             compact={compactGroupHeader} onSelect={selectMode} />
           <View style={s.headerEnd}>
-          <Pressable
+          {!sideBar && <Pressable
             accessibilityRole="button"
             accessibilityLabel={muted ? "Unmute sounds" : "Mute sounds"}
             disabled={!!tour}
@@ -817,7 +834,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               size={tablet ? 26 : 21}
               color={Colors.textSecondary}
             />
-          </Pressable>
+          </Pressable>}
           <View>
             <CuePressable
               ref={tour?.step === "friends" ? target : undefined}
@@ -879,7 +896,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
             <Text style={s.actionText}>Like</Text>
           </Pressable>
         </View>
-        <View pointerEvents={tour ? "none" : "auto"} aria-hidden={!!tour} style={s.footer}>
+        {(!sideBar || deck.shared) && <View pointerEvents={tour ? "none" : "auto"} aria-hidden={!!tour} style={s.footer}>
           {deck.shared && cards.length > 0 && (
             <Text style={s.hint}>
               {deck.round > 1 ? "Round " + deck.round + " · " : ""}
@@ -893,14 +910,14 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               <Text style={s.link} maxFontSizeMultiplier={1.6}>My Recipes{deck.shortlist ? " (" + cards.length + ")" : ""}</Text>
             </Pressable>
           )}
-          {likes.length ? (
+          {!sideBar && (likes.length ? (
             <Pressable accessibilityRole="button" style={s.quiet} onPress={() => open("likes")}>
               <Text style={s.link} maxFontSizeMultiplier={1.6}>Your likes ({likes.length})</Text>
             </Pressable>
           ) : (
             !deck.shared && !resumeDine && (!cook || tour) && <Text style={s.hint}>{cook ? "Swipe left to pass, right to like." : "Like a dish. Match on the restaurant."}</Text>
-          )}
-        </View>
+          ))}
+        </View>}
         {!panel && guide}
       </View>
       {panel && (
@@ -1029,6 +1046,7 @@ const s = StyleSheet.create({
   tabletVote: { minHeight: 60, maxWidth: 220, borderRadius: 30, gap: 9 },
   tabletUndo: { minWidth: 56, height: 56, borderRadius: 28 },
   compact: { gap: 3, paddingTop: 2 },
+  sideBar: { paddingTop: 24, paddingHorizontal: 24, paddingBottom: 4 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, zIndex: 1 },
   switchCopy: { color: "#E8E4DE", fontFamily: "Poppins_400Regular", fontSize: 15, lineHeight: 22 },
   headerEnd: { flexDirection: "row", alignItems: "center", gap: 2 },

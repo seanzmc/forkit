@@ -45,7 +45,7 @@ To test a match, use two devices.
 2. On the second device, open the invite, or open Friends, tap Join with a code, and enter the displayed code. You can start swiping immediately.
 3. Like the same recipe on the second device. Both devices show the match and its recipe. A match needs at least two different people and a strict majority of the room.
 
-To try a custom shortlist, open My Recipes on the solo Cook In deck. Tap Add a recipe and enter a name. A link preview is optional. Choose what to swipe, then open Friends and confirm Share recipes and invite. Anyone with the code can join the open vote and read the selected recipes. No account or location is needed. Leave the group to stop participating. Other saved recipes stay on the organizer’s device.
+To try a custom shortlist, open My Recipes on the solo Cook In deck. On iPhone Duo with side controls, use the bookmark in the system toolbar. Tap Add a recipe and enter a name. A link preview is optional. Choose what to swipe, then open Friends and confirm Share recipes and invite. Anyone with the code can join the open vote and read the selected recipes. No account or location is needed. Leave the group to stop participating. Other saved recipes stay on the organizer’s device.
 
 For Dine Out, tap Dine Out and allow location to see nearby restaurants. Tap the meal and distance to change the meal, radius or card style. By place lets you tap the sides of a card to flip through dishes from that restaurant. The middle button undoes the last swipe. The same Friends flow shares the current restaurant deck. When the group likes a place, the match offers directions and the contact options available for that restaurant.
 
