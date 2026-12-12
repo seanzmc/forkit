@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
-import { getWsUrl, type WsMessage } from "./websocket";
+import { getWsUrl, readRoomMessage, type WsMessage } from "./websocket";
 import { clearRoomIdentity } from "./member-id";
 import { flushPendingLeaves, queuePendingLeave } from "./pending-leaves";
 import { forgetSwipes, ownVotesFor, type OwnVotes } from "./swipe-review";
@@ -75,6 +75,7 @@ export function useSwipeRoom(
             userId,
             reconnectToken,
             supportsSwipeCounts: true,
+            supportsMenuDeck: true,
             ...sent,
           })
         );
@@ -102,7 +103,7 @@ export function useSwipeRoom(
         lastHeard = Date.now();
         let msg: WsMessage;
         try {
-          msg = JSON.parse(event.data);
+          msg = readRoomMessage(event.data);
         } catch {
           return;
         }

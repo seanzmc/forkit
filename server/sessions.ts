@@ -3,6 +3,7 @@ import { WebSocket } from "ws";
 import type { Deck, Dish, Meal, SampleReason, SessionMode } from "../lib/food-data";
 import { pickUnusedAlias } from "../shared/aliases";
 import { MAX_MEMBER_TOKENS_PER_SESSION } from "./limits";
+import { encodeDeck } from "../shared/menu-deck";
 import { checkForMatch } from "./matching";
 import type { RoundSearch } from "./places";
 import { sendMatchPush, type PushTarget } from "./push";
@@ -22,6 +23,7 @@ export interface SessionMember {
   name: string;
   ws: WebSocket;
   supportsSwipeCounts: boolean;
+  supportsMenuDeck?: boolean;
   swipes: Record<string, "like" | "pass">;
   // Unbroadcast secret bound to this member on join; required to reclaim
   // this member slot on reconnect. Absent for legacy pre-1.0.7 clients.
@@ -205,12 +207,18 @@ export function rememberPlaces(session: Session) {
 }
 
 export function broadcastToSession(session: Session, message: object, excludeId?: string) {
-  const payload = JSON.stringify(message);
-  session.members.forEach((member) => {
-    if (member.id !== excludeId && member.ws.readyState === WebSocket.OPEN) {
-      member.ws.send(payload);
+  const hasDeck = "dishes" in message && message.dishes === session.dishes;
+  let plain: string | undefined, compact: string | undefined;
+  for (const member of session.members.values()) {
+    if (member.id === excludeId || member.ws.readyState !== WebSocket.OPEN) continue;
+    if (hasDeck && member.supportsMenuDeck) {
+      compact ??= JSON.stringify({ ...message, dishes: encodeDeck(session.dishes, true) });
+      member.ws.send(compact);
+    } else {
+      plain ??= JSON.stringify(message);
+      member.ws.send(plain);
     }
-  });
+  }
 }
 
 export function broadcastSwipeCount(session: Session, member: SessionMember, decreased = false) {

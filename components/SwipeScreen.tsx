@@ -11,6 +11,7 @@ import { DishCard, type DishCardHandle } from "./DishCard";
 import { GroundedSource } from "./GroundedSource";
 import { PlacesAttribution } from "./PlacesAttribution";
 import { SuggestedDishLabel } from "./SuggestedDishLabel";
+import { decodeDeck } from "@/shared/menu-deck";
 import { likesNeeded } from "@/shared/voting";
 import { DineOptions } from "./DineOptions";
 import { HowItWorks, type TourStep } from "./HowItWorks";
@@ -77,8 +78,9 @@ function resolveUserId(identity: (RoomIdentity & { code: string }) | null, code?
   return normalized && identity?.code === normalized ? identity.memberId : "";
 }
 async function createDeck(body: object): Promise<{ code: string; dishes: Dish[]; session: SessionState }> {
-  const res = await apiRequest("POST", "/api/sessions", { ...body, swipeFirst: true });
+  const res = await apiRequest("POST", "/api/sessions", { ...body, swipeFirst: true, supportsMenuDeck: true });
   const room = await res.json();
+  if (room.dishes) room.dishes = decodeDeck(room.dishes);
   if (room.session?.status !== "swiping" || !room.dishes?.length)
     throw new Error("This server couldn’t open your deck. Try again shortly.");
   return room;

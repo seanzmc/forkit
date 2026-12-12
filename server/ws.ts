@@ -1,4 +1,5 @@
 import type { Server } from "node:http";
+import { encodeDeck } from "../shared/menu-deck";
 import { WebSocketServer } from "ws";
 import {
   clientIpFromIncoming,
@@ -229,6 +230,7 @@ export function attachWebSocket(
             name,
             ws,
             supportsSwipeCounts: msg.supportsSwipeCounts === true,
+            supportsMenuDeck: msg.supportsMenuDeck === true,
             swipes,
             reconnectToken,
           });
@@ -242,7 +244,7 @@ export function attachWebSocket(
             JSON.stringify({
               type: "joined",
               session: getSessionState(session),
-              dishes: session.dishes,
+              dishes: encodeDeck(session.dishes, msg.supportsMenuDeck === true),
               isHost: session.hostId === memberId,
             })
           );

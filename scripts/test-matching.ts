@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { decodeDeck, encodeDeck } from "../shared/menu-deck";
 import type { Dish } from "../lib/food-data";
 import {
   cardCount,
@@ -29,6 +30,25 @@ function makeDish(overrides: Partial<Dish> & { id: string; name: string; restaur
 function makeMembers(entries: [string, Record<string, "like" | "pass">][]): Map<string, MatchableMember> {
   return new Map(entries.map(([id, swipes]) => [id, { id, swipes }]));
 }
+
+describe("negotiated menu decks", () => {
+  it("round trips interleaved menus, attributes and per-dish prices without changing old clients", () => {
+    const a = makeDish({ id: "a", placeId: "a", restaurant: "First", name: "Tacos",
+      placeAttributions: [{ provider: "Example" }], address: "1 A Road", phone: "5555555555" });
+    const b = { ...a, id: "b", placeId: "b", address: "2 B Road" };
+    const dishes = [a, b, { ...a, id: "a2", name: "Burrito", suggested: true },
+      { ...b, id: "b2", name: "Burrito", price: "$" }];
+    assert.equal(encodeDeck(dishes, false), dishes);
+    const wire = encodeDeck(dishes, true);
+    assert.ok(!Array.isArray(wire));
+    assert.equal(wire.restaurants.length, 3);
+    const json = (value: unknown) => JSON.parse(JSON.stringify(value));
+    assert.deepEqual(json(decodeDeck(json(wire))), dishes);
+    assert.equal(decodeDeck(dishes), dishes);
+    const recipe = [{ ...a, placeId: undefined, mode: "cook-in" as const }];
+    assert.equal(encodeDeck(recipe, true), recipe);
+  });
+});
 
 describe("checkForMatch (cook-in)", () => {
   const recipes: Dish[] = [

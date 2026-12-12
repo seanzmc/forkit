@@ -23,6 +23,7 @@ import {
   sessions,
   type Session,
 } from "./sessions";
+import { encodeDeck } from "../shared/menu-deck";
 import { attachWebSocket } from "./ws";
 
 export async function registerRoutes(
@@ -173,7 +174,7 @@ export async function registerRoutes(
     sessions.set(code, session);
     res.json(
       swipeFirst === true
-        ? { code, session: getSessionState(session), dishes }
+        ? { code, session: getSessionState(session), dishes: encodeDeck(dishes, req.body?.supportsMenuDeck === true) }
         : { code, mode, dishCount: dishes.length }
     );
   });

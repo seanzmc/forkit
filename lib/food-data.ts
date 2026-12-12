@@ -47,18 +47,27 @@ export interface PlacePhotoCredit {
   authors: PlacePhotoAuthor[];
 }
 
-export interface Dish {
-  id: string;
-  name: string;
+// Older clients receive these two parts together on every card.
+export interface Restaurant {
   restaurant: string;
   cuisine: string;
-  description: string;
-  image: string;
   price: string;
   rating?: number;
   address?: string;
   placeId?: string;
   placeAttributions?: { provider: string; providerUri?: string }[];
+  ratingCount?: number;
+  // Places details for the match screen's actions.
+  mapsUrl?: string;
+  phone?: string;
+  website?: string;
+}
+
+export interface MenuItem {
+  id: string;
+  name: string;
+  description: string;
+  image: string;
   // A match notification can outlive its room. Only the place ID is stored.
   placeReference?: boolean;
   // Legacy room payloads only. Ignore the venue photo and contributor URLs.
@@ -74,14 +83,12 @@ export interface Dish {
   // when it came from spoonacular (credited wherever it's shown, and `image`
   // may be its photo), "curated" when from our own list of chain menus.
   menuSource?: "spoonacular" | "curated";
-  ratingCount?: number;
-  // Places details for the match screen's actions.
-  mapsUrl?: string;
-  phone?: string;
-  website?: string;
   // Set when the dish came from Gemini Maps grounding; these Google Maps links
   // must be shown right after the dish (Google's grounding terms).
   groundedSources?: GroundedSource[];
+}
+
+export interface Dish extends Restaurant, MenuItem {
   cookTime?: string;
   servings?: string;
   difficulty?: string;
