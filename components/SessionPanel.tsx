@@ -5,7 +5,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import Colors from "@/constants/colors";
 import { SheetButton, sheetStyles as s } from "./SwipeSheet";
 import { VersionLabel } from "./VersionLabel";
-import { likesNeeded } from "@/shared/voting";
+import { likesNeeded, MAX_MEMBERS_PER_SESSION } from "@/shared/voting";
 import { getApiUrl } from "@/lib/query-client";
 import type { SessionState } from "@/lib/websocket";
 
@@ -20,6 +20,7 @@ export function SessionPanel({
   busy,
   onRerollAlias,
   onInvite,
+  onSetSize,
   onJoin,
   onLeave,
   onHelp,
@@ -36,7 +37,8 @@ export function SessionPanel({
   count: number;
   busy: boolean;
   onRerollAlias: () => void;
-  onInvite: () => void;
+  onInvite: (expectedCount: number | null) => void;
+  onSetSize: (expectedCount: number | null) => boolean;
   onJoin: (code: string) => void;
   onLeave: () => void;
   onHelp: () => void;
@@ -46,8 +48,21 @@ export function SessionPanel({
 }) {
   const [joining, setJoining] = useState(false);
   const [code, setCode] = useState("");
+  const [plan, setPlan] = useState<number | null>(null);
+  const [draft, setDraft] = useState<number | null>();
+  const expected = session ? session.expectedCount : plan;
+  const members = session?.members.length ?? 0;
+  const size = Math.max(members, (draft === undefined ? expected : draft) ?? 0);
+  const editable = !session || (session.hostId === userId && session.status === "swiping" && expected !== undefined);
+  const canSetSize = !busy && (!session || connected);
   const valid = /^[A-Z0-9]{4,8}$/.test(code.trim().toUpperCase());
   const me = session?.members.find((m) => m.id === userId);
+  function saveSize() {
+    if (draft === undefined) return;
+    if (session && !onSetSize(draft)) return;
+    if (!session) setPlan(draft);
+    setDraft(undefined);
+  }
   return (
     <>
       {shared && session?.members.some((m) => m.id === userId) && (
@@ -63,8 +78,8 @@ export function SessionPanel({
         cue
         primary
         label={shared ? "Share invite" : "Invite a friend"}
-        onPress={onInvite}
-        disabled={busy || (shared && !connected)}
+        onPress={() => onInvite(expected ?? null)}
+        disabled={busy || (shared && !connected) || (editable && draft !== undefined)}
       /> : <Text style={s.secondary}>Find places first to share a restaurant deck.</Text>}
       <View pointerEvents={tourTarget ? "none" : "auto"} aria-hidden={!!tourTarget}
         importantForAccessibility={tourTarget ? "no-hide-descendants" : "auto"} style={styles.fields}>
@@ -89,8 +104,53 @@ export function SessionPanel({
               <SheetButton label="Join and swipe" disabled={busy || !valid} onPress={() => onJoin(code)} />
             </>
           ) : (
-            <SheetButton label="Join with a code" onPress={() => setJoining(true)} disabled={busy} />
+            <SheetButton label="Join with a code" onPress={() => { setDraft(undefined); setJoining(true); }} disabled={busy} />
           ))}
+        {canInvite && !joining && !tourTarget && (editable || !!expected) && (
+          <View style={styles.plan}>
+            {editable && draft !== undefined ? (
+              <>
+                <Text style={s.label}>How many, including you?</Text>
+                <View style={styles.stepper}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="One fewer person"
+                    style={styles.step} disabled={!draft || draft <= 2} onPress={() => setDraft(Math.max(2, (draft ?? 2) - 1))}>
+                    <Ionicons name="remove" size={21} color={!draft || draft <= 2 ? Colors.textSecondary : Colors.accent} />
+                  </Pressable>
+                  <Text accessibilityLiveRegion="polite" style={s.label}>{draft ? draft + " people" : "Automatic"}</Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel="One more person"
+                    style={styles.step} disabled={draft === MAX_MEMBERS_PER_SESSION}
+                    onPress={() => setDraft(Math.min(MAX_MEMBERS_PER_SESSION, (draft ?? Math.max(1, members)) + 1))}>
+                    <Ionicons name="add" size={21} color={draft === MAX_MEMBERS_PER_SESSION ? Colors.textSecondary : Colors.accent} />
+                  </Pressable>
+                </View>
+                <Text style={s.secondary}>
+                  {likesNeeded(size)} likes needed{draft ? " for a group of " + size : " based on who joins"}.
+                  {members > (draft ?? members) ? " Everyone who joined still counts." : ""}
+                  {likesNeeded(size) < likesNeeded(members, expected) ? " Saving may decide the match now." : ""}
+                </Text>
+                <SheetButton label="Save group size" onPress={saveSize} disabled={!canSetSize} />
+                <View style={styles.links}>
+                  <Pressable accessibilityRole="button" onPress={() => setDraft(null)} style={styles.link}>
+                    <Text style={s.link}>Use automatic</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" onPress={() => setDraft(undefined)} style={styles.link}>
+                    <Text style={s.link}>Cancel</Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <>
+                {editable && <Pressable accessibilityRole="button" disabled={!canSetSize}
+                  style={styles.stepper} onPress={() => setDraft(expected ?? Math.max(4, members))}>
+                  <Text style={s.label}>Group size</Text>
+                  <Text style={s.link}>{expected ?? "Automatic"}  ›</Text>
+                </Pressable>}
+                {expected ? <Text style={s.secondary}>{likesNeeded(size)} likes needed for a group of {size}.{shared ? ` ${members} joined.` : ""}</Text>
+                  : !shared && <Text style={s.secondary}>Expecting more friends? Set a size before inviting.</Text>}
+              </>
+            )}
+          </View>
+        )}
         {shared && me ? (
           <>
             <Text style={s.label}>Your alias</Text>
@@ -113,13 +173,7 @@ export function SessionPanel({
               </Pressable>
             </View>
           </>
-        ) : (
-          !shared && (
-            <Text style={s.secondary}>
-              You’ll get a fun food alias when you join a room, and you can reroll it anytime.
-            </Text>
-          )
-        )}
+        ) : null}
         {shared && session && (
           <>
             <Text style={s.label}>Members ({session.members.length})</Text>
@@ -136,7 +190,9 @@ export function SessionPanel({
                 </Text>
               </View>
             ))}
-            <Text style={s.secondary}>Your votes are private. {likesNeeded(session.members.length)} people must like the same {session.mode === "cook-in" ? "recipe" : "restaurant, even if they choose different dishes"}.</Text>
+            <Text style={s.secondary}>
+              Your votes are private. {expected ? "Match on the same" : `${likesNeeded(members)} people must like the same`} {session.mode === "cook-in" ? "recipe" : "restaurant, even with different dishes"}.
+            </Text>
           </>
         )}
         {shared && <SheetButton label="Leave group" onPress={onLeave} disabled={busy} />}
@@ -171,6 +227,9 @@ export function SessionPanel({
 
 const styles = StyleSheet.create({
   fields: { gap: 12 },
+  plan: { gap: 5 },
+  stepper: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  step: { minWidth: 48, minHeight: 44, borderRadius: 12, backgroundColor: Colors.surfaceElevated, justifyContent: "center", alignItems: "center" },
   code: { fontSize: 30, color: Colors.accent, letterSpacing: 5, fontFamily: "Poppins_700Bold" },
   aliasRow: {
     flexDirection: "row",

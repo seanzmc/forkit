@@ -47,6 +47,7 @@ export function reconnectTokensMatch(expected: string, actual: unknown): boolean
 export interface Session {
   code: string;
   hostId: string;
+  expectedCount?: number;
   members: Map<string, SessionMember>;
   dishes: Dish[];
   status: "lobby" | "swiping" | "matched";
@@ -178,6 +179,7 @@ export function getSessionState(session: Session) {
   return {
     code: session.code,
     hostId: session.hostId,
+    expectedCount: session.expectedCount ?? null,
     status: session.status,
     mode: session.mode,
     meal: session.meal,
@@ -270,14 +272,12 @@ export function cleanupStaleSessions() {
   });
 }
 
-// Hosting only matters in the lobby (only the host can start), so it moves
-// to a connected member when the host goes away or leaves there. Once the
-// game is on, the host's lobby socket closing just before their swipe screen
-// rejoins would otherwise hand the role to someone else.
+// Keep an active game's host through a temporary disconnect. On deliberate
+// leave or grace expiry a connected member can adjust the planned group.
 export function passHostIfAway(session: Session) {
-  if (session.status !== "lobby") return;
+  if (session.status === "matched") return;
   const host = session.members.get(session.hostId);
-  if (host && !host.awayTimer) return;
+  if (host && (!host.awayTimer || session.status === "swiping")) return;
   const next = [...session.members.values()].find((m) => !m.awayTimer);
   if (next) session.hostId = next.id;
 }

@@ -12,6 +12,8 @@ export function getWsUrl(): string {
 export type SessionState = {
   code: string;
   hostId: string;
+  // Omitted on older servers, null when using the current number of members.
+  expectedCount?: number | null;
   status: "lobby" | "swiping" | "matched";
   mode: SessionMode;
   // Dine-out rooms only; absent from older servers.
@@ -44,7 +46,7 @@ export type SessionState = {
 // matchChannel for the bundled bell.
 // Other client messages: reroll_alias (swaps the current member's alias for
 // another unused preset alias; legacy set_name is ignored by the server),
-// push_token, start, swipe and undo (each with its round, so a vote on an
+// push_token, start, set_group_size (host only), swipe and undo (each with its round, so a vote on an
 // earlier round's deck is dropped), new_round (once everyone has swiped through
 // with no match), leave (left the room on purpose, so the server drops the
 // member at once instead of keeping them as away), ping. Received by the client:

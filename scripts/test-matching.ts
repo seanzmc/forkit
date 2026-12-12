@@ -50,6 +50,27 @@ describe("negotiated menu decks", () => {
   });
 });
 
+describe("planned groups", () => {
+  it("uses the larger of the plan and joined count, including before reshuffling", () => {
+    const session: MatchableSession = {
+      mode: "cook-in", status: "swiping", expectedCount: 4,
+      dishes: [makeDish({ id: "r1", mode: "cook-in", name: "Ramen", restaurant: "Home" })],
+      members: makeMembers([["a", { r1: "like" }], ["b", { r1: "like" }]]),
+    };
+    assert.equal(checkForMatch(session), false);
+    assert.equal(roundFinished(session), false);
+    for (const id of ["c", "d"]) session.members.set(id, { id, swipes: { r1: "pass" } });
+    session.expectedCount = 2;
+    assert.equal(checkForMatch(session), false);
+    assert.equal(roundFinished(session), true);
+    session.members.get("c")!.swipes.r1 = "like";
+    assert.equal(checkForMatch(session), true);
+    session.expectedCount = 8;
+    assert.equal(checkForMatch(session), false);
+    assert.equal(session.status, "matched");
+  });
+});
+
 describe("checkForMatch (cook-in)", () => {
   const recipes: Dish[] = [
     makeDish({ id: "r1", name: "Ramen", restaurant: "Home Kitchen", mode: "cook-in" }),

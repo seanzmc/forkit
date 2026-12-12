@@ -118,6 +118,55 @@ async function checkRestaurantMajority() {
   assert.equal(matchedState.status, "matched");
 }
 
+async function checkPlannedGroup() {
+  const { code, dishes } = await instantRoom({ mode: "cook-in", expectedCount: 4 });
+  const token = randomUUID();
+  const host = await join(code, "Host", { reconnectToken: token });
+  const peer = await join(code, "Guest");
+  const vote = { type: "swipe", dishId: dishes[0].id, vote: "like" };
+  host.send(vote);
+  await expectCount(peer, host.id, 1);
+  peer.send(vote);
+  await expectCount(host, peer.id, 1);
+  const smaller = { type: "set_group_size", expectedCount: 3, round: 1 };
+  peer.send(smaller); // A guest cannot reduce the threshold.
+  host.send({ ...smaller, expectedCount: 26 });
+  host.send({ ...smaller, round: 0 });
+  host.ws.close();
+  const away = (await peer.next("member_left")).session;
+  assert.equal(away.hostId, host.id);
+  assert.equal(away.expectedCount, 4);
+  assert.equal(away.status, "swiping");
+  const returning = await join(code, "Host", { userId: host.id, reconnectToken: token });
+  const third = await join(code, "Third");
+  const fourth = await join(code, "Fourth");
+  assert.equal(fourth.joined.session.status, "swiping");
+  third.send(vote);
+  await expectCount(returning, third.id, 1);
+  const result = await returning.next("match");
+  assert.equal(result.dish.id, vote.dishId);
+  returning.send({ ...smaller, expectedCount: 9 });
+  returning.send({ type: "join", userId: host.id, code, reconnectToken: token });
+  assert.equal((await returning.next("match")).session.expectedCount, 4);
+  for (const member of [returning, peer, third, fourth]) member.ws.close();
+
+  const other = await instantRoom({ mode: "cook-in", expectedCount: 4 });
+  const first = await join(other.code, "First");
+  const second = await join(other.code, "Second");
+  const last = await join(other.code, "Last");
+  first.send({ type: "leave" });
+  const state = (await second.next("member_left")).session;
+  assert.equal(state.expectedCount, 4);
+  assert.equal(state.hostId, second.id);
+  second.send(vote);
+  await expectCount(last, second.id, 1);
+  last.send(vote);
+  await expectCount(second, last.id, 1);
+  second.send(smaller);
+  assert.equal((await second.next("match")).session.expectedCount, 3);
+  for (const member of [first, second, last]) member.ws.close();
+}
+
 async function checkOversizedPayloadContained() {
   const abuser = new WebSocket(origin.replace("http:", "ws:") + "/ws");
   sockets.push(abuser);
@@ -381,6 +430,7 @@ try {
   await checkProductionOriginPolicy();
   await checkInviteAfterSwiping();
   await checkRestaurantMajority();
+  await checkPlannedGroup();
   const response = await fetch(origin + "/api/sessions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -429,7 +479,7 @@ try {
   const match = await build9.next("match");
   assert.equal(match.dish.id, first.id);
   assert.equal(match.session.status, "matched");
-  console.log("Invite handoff, two-voter minimum, restaurant majority, private progress, build 9 compatibility and reconnect passed.");
+  console.log("Invite handoff, two-voter minimum, planned group and host transfer, restaurant majority, private progress, build 9 compatibility and reconnect passed.");
 } finally {
   for (const ws of sockets) ws.terminate();
 }

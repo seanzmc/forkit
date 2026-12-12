@@ -8,6 +8,7 @@ export interface MatchableMember {
 
 export interface MatchableSession {
   mode: SessionMode;
+  expectedCount?: number;
   deck?: Deck;
   dishes: Dish[];
   members: Map<string, MatchableMember>;
@@ -28,7 +29,7 @@ export function pickRandom<T>(arr: T[], count: number): T[] {
 
 export function checkForMatch(session: MatchableSession): boolean {
   if (session.status !== "swiping") return false;
-  const majority = likesNeeded(session.members.size);
+  const majority = likesNeeded(session.members.size, session.expectedCount);
   if (majority > session.members.size) return false;
   // Each person counts once per winner, even in a by-dish deck. Pick an
   // actual liked dish to show. Resolve ties independently of join/replay order.
@@ -101,12 +102,12 @@ export function cardCount(session: Pick<MatchableSession, "deck" | "dishes">): n
 // Everyone still in the room has swiped every card (each swipe is one card),
 // and nothing matched.
 export function roundFinished(
-  session: Pick<MatchableSession, "status" | "deck" | "dishes" | "members">
+  session: Pick<MatchableSession, "status" | "deck" | "dishes" | "members" | "expectedCount">
 ): boolean {
   const cards = cardCount(session);
   return (
     session.status === "swiping" &&
-    session.members.size > 0 &&
+    session.members.size >= (session.expectedCount ?? 1) &&
     [...session.members.values()].every((m) => Object.keys(replayedSwipes(session, m.swipes)).length === cards)
   );
 }

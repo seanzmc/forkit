@@ -429,7 +429,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     }
     void run(() => loadPlaces(next));
   }
-  async function invite() {
+  async function invite(expectedCount: number | null) {
     if (deck.shared && connected && deck.code) {
       dispatchRoom({ type: "set_notice", notice: await shareSessionCode(deck.code) });
       return;
@@ -439,7 +439,9 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       const current = roomStateRef.current.deck;
       let createdRoom: { code: string; dishes: Dish[]; session: SessionState } | undefined;
       if (!current.code && current.mode === "cook-in") {
-        const found = await createDeck({ mode: "cook-in", recipeOrder: current.dishes.map((d) => d.id) });
+        const found = await createDeck({ mode: "cook-in", expectedCount, recipeOrder: current.dishes.map((d) => d.id) });
+        if (expectedCount && found.session.expectedCount !== expectedCount)
+          throw new Error("This server doesn’t support planned groups yet. Choose Automatic or try again later.");
         if (!mounted.current) return;
         createdRoom = { code: found.code, dishes: found.dishes, session: found.session };
       } else if (roomStateRef.current.lost || !current.code) {
@@ -588,8 +590,10 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }
   const members = deck.session?.members ?? [];
   const complete = !top && cards.length > 0;
-  const everyoneDone = complete && members.every((m) => m.id === userId || (m.swiped ?? 0) >= cards.length);
-  const canDeal = !deck.shared || (members.length >= 2 && everyoneDone);
+  const expected = deck.session?.expectedCount;
+  const stillJoining = members.length < (expected ?? 2);
+  const everyoneDone = complete && !stillJoining && members.every((m) => m.id === userId || (m.swiped ?? 0) >= cards.length);
+  const canDeal = !deck.shared || everyoneDone;
   const { mealLabel, radiusLabel } = diningLabels(settings);
   const cook = deck.mode === "cook-in";
   const otherMode = cook ? "Dine Out" : "Cook In";
@@ -747,15 +751,17 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               ) : (
                 <>
                   <Text style={s.title}>
-                    {deck.shared && members.length >= 2 && everyoneDone ? "No match yet" : "All caught up"}
+                    {deck.shared && everyoneDone ? "No match yet" : "All caught up"}
                   </Text>
                   {deck.shared && (
                     <Text style={s.hint}>
-                      {members.length < 2
-                        ? "Your votes are ready for a friend to join."
+                      {stillJoining
+                        ? expected
+                          ? `${members.length} of ${expected} joined. A match needs ${likesNeeded(members.length, expected)} likes.`
+                          : "Your votes are ready for a friend to join."
                         : everyoneDone
                           ? "Everyone has finished this round."
-                          : `Your votes are in. A match needs ${likesNeeded(members.length)} people to agree.`}
+                          : `Your votes are in. A match needs ${likesNeeded(members.length, expected)} people to agree.`}
                     </Text>
                   )}
                   {canDeal && !lost && (
@@ -764,7 +770,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                       onPress={newRound}
                     />
                   )}
-                  {deck.shared && members.length < 2 && (
+                  {deck.shared && stillJoining && (
                     <SheetButton label="Invite a friend" onPress={() => open("friends")} />
                   )}
                   {deck.history.length > 0 && (
@@ -913,14 +919,15 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                 userId={userId}
                 total={cards.length}
                 count={count}
-                busy={!tour && (busy || (!!liveDeck.code && !userId))}
+                busy={!tour && (busy || loadingRound || (!!liveDeck.code && !userId))}
                 tourTarget={tour?.step === "invite" ? target : undefined}
                 onRerollAlias={() => {
                   if (!tour) rerollAlias();
                 }}
-                onInvite={() => {
+                onSetSize={(expectedCount) => !tour && send({ type: "set_group_size", expectedCount, round: deck.round })}
+                onInvite={(expectedCount) => {
                   if (tour) closeTutorial();
-                  else void invite();
+                  else void invite(expectedCount);
                 }}
                 onJoin={join}
                 onLeave={leaveGroup}

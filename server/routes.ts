@@ -23,6 +23,7 @@ import {
   sessions,
   type Session,
 } from "./sessions";
+import { validGroupSize } from "../shared/voting";
 import { encodeDeck } from "../shared/menu-deck";
 import { attachWebSocket } from "./ws";
 
@@ -73,7 +74,11 @@ export async function registerRoutes(
       minutes,
       swipeFirst,
       recipeOrder,
+      expectedCount,
     } = req.body || {};
+    if (expectedCount != null && !validGroupSize(expectedCount)) {
+      return res.status(400).json({ error: "Invalid group size." });
+    }
     const mode: SessionMode = reqMode === "cook-in" ? "cook-in" : "dine-out";
     // Older app builds send no meal: they get dinner, as before.
     const meal: Meal = MEALS.includes(reqMeal) ? reqMeal : "dinner";
@@ -150,6 +155,7 @@ export async function registerRoutes(
     const session: Session = {
       code,
       hostId: "",
+      expectedCount: expectedCount ?? undefined,
       members: new Map(),
       dishes,
       status: swipeFirst === true ? "swiping" : "lobby",

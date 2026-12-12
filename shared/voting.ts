@@ -21,6 +21,12 @@ export function groupCards(dishes: Dish[], byDish: boolean): Dish[][] {
   return [...groups.values()];
 }
 
-export function likesNeeded(joined: number): number {
-  return Math.max(2, Math.floor(joined / 2) + 1);
+export const MAX_MEMBERS_PER_SESSION = 25;
+
+export function validGroupSize(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 2 && value <= MAX_MEMBERS_PER_SESSION;
+}
+
+export function likesNeeded(joined: number, expected?: number | null): number {
+  return Math.max(2, Math.floor(Math.max(joined, expected ?? 0) / 2) + 1);
 }

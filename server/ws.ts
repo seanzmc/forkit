@@ -1,4 +1,5 @@
 import type { Server } from "node:http";
+import { validGroupSize } from "../shared/voting";
 import { encodeDeck } from "../shared/menu-deck";
 import { WebSocketServer } from "ws";
 import {
@@ -289,6 +290,17 @@ export function attachWebSocket(
             session: getSessionState(session),
             dishes: session.dishes,
           });
+        } else if (msg.type === "set_group_size") {
+          const session = sessions.get(sessionCode);
+          if (
+            !session || session.status !== "swiping" || session.refreshing ||
+            session.hostId !== memberId || session.members.get(memberId)?.ws !== ws ||
+            msg.round !== session.round || (msg.expectedCount !== null && !validGroupSize(msg.expectedCount))
+          ) return;
+          session.expectedCount = msg.expectedCount ?? undefined;
+          // A snapshot also updates older clients without a new message type.
+          broadcastToSession(session, { type: "member_joined", session: getSessionState(session) });
+          if (checkForMatch(session)) announceMatch(session);
         } else if (msg.type === "swipe") {
           const session = sessions.get(sessionCode);
           if (!session || session.status !== "swiping" || session.refreshing) return;
