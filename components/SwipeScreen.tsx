@@ -427,7 +427,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     }
     void run(() => loadPlaces(next));
   }
-  async function invite(expectedCount: number | null, consent = false) {
+  async function invite(consent: boolean) {
     if (deck.shared && connected && deck.code) {
       dispatchRoom({ type: "set_notice", notice: await shareSessionCode(deck.code) });
       return;
@@ -437,7 +437,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       const current = roomStateRef.current.deck;
       let createdRoom: { code: string; dishes: Dish[]; session: SessionState } | undefined;
       if (!current.code && current.mode === "cook-in") {
-        createdRoom = await shareRecipes(current, expectedCount, consent);
+        createdRoom = await shareRecipes(current, consent);
         if (!mounted.current) return;
       } else if (roomStateRef.current.lost || !current.code) {
         throw new Error("This restaurant deck expired. Refresh nearby places to start another.");
@@ -587,7 +587,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }
   const members = deck.session?.members ?? [];
   const complete = !top && cards.length > 0;
-  const expected = deck.session?.expectedCount;
+  const expected = deck.session ? deck.session.expectedCount : deck.plannedCount;
   const stillJoining = members.length < (expected ?? 2);
   const everyoneDone = complete && !stillJoining && members.every((m) => m.id === userId || (m.swiped ?? 0) >= cards.length);
   const canDeal = !deck.shared || everyoneDone;
@@ -937,6 +937,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               <SessionPanel
                 canInvite={!resumeDine}
                 session={deck.session ?? null}
+                expected={expected}
                 shared={deck.shared}
                 connected={tour ? true : connected}
                 userId={userId}
@@ -947,11 +948,13 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                 onRerollAlias={() => {
                   if (!tour) rerollAlias();
                 }}
-                onSetSize={(expectedCount) => !tour && send({ type: "set_group_size", expectedCount, round: deck.round })}
+                onSetSize={(count) => !tour && (deck.code
+                  ? send({ type: "set_group_size", expectedCount: count, round: deck.round })
+                  : dispatchRoom({ type: "plan_group", count }).changed)}
                 personalNames={!tour && !deck.shared ? deck.dishes.filter(d => d.notes).map(d => d.name) : []}
-                onInvite={(expectedCount, consent) => {
+                onInvite={(consent) => {
                   if (tour) closeTutorial();
-                  else void invite(expectedCount, consent);
+                  else void invite(consent);
                 }}
                 onJoin={join}
                 onLeave={leaveGroup}

@@ -16,7 +16,8 @@ export async function createDeck(body: object): Promise<{ code: string; dishes: 
   return room;
 }
 
-export async function shareRecipes(deck: DeckState, expectedCount: number | null, consent: boolean) {
+export async function shareRecipes(deck: DeckState, consent: boolean) {
+  const expectedCount = deck.plannedCount ?? null;
   const ids = deck.dishes.map(dish => dish.id);
   const privateCards = deck.dishes.filter(dish => dish.notes);
   if (privateCards.length && (!consent || !deck.shortlist))

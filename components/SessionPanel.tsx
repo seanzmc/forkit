@@ -12,6 +12,7 @@ import type { SessionState } from "@/lib/websocket";
 
 export function SessionPanel({
   session,
+  expected,
   canInvite,
   shared,
   connected,
@@ -31,6 +32,7 @@ export function SessionPanel({
   tourTarget,
 }: {
   session: SessionState | null;
+  expected: number | null | undefined;
   canInvite: boolean;
   shared: boolean;
   connected: boolean;
@@ -39,7 +41,7 @@ export function SessionPanel({
   count: number;
   busy: boolean;
   onRerollAlias: () => void;
-  onInvite: (expectedCount: number | null, consent: boolean) => void;
+  onInvite: (consent: boolean) => void;
   personalNames: string[];
   onSetSize: (expectedCount: number | null) => boolean;
   onJoin: (code: string) => void;
@@ -53,9 +55,7 @@ export function SessionPanel({
   const [confirm, setConfirm] = useState(false);
   const [joining, setJoining] = useState(false);
   const [code, setCode] = useState("");
-  const [plan, setPlan] = useState<number | null>(null);
   const [draft, setDraft] = useState<number | null>();
-  const expected = session ? session.expectedCount : plan;
   const members = session?.members.length ?? 0;
   const size = Math.max(members, (draft === undefined ? expected : draft) ?? 0);
   const editable = !session || (session.hostId === userId && session.status === "swiping" && expected !== undefined);
@@ -63,17 +63,14 @@ export function SessionPanel({
   const valid = /^[A-Z0-9]{4,8}$/.test(code.trim().toUpperCase());
   const me = session?.members.find((m) => m.id === userId);
   function saveSize() {
-    if (draft === undefined) return;
-    if (session && !onSetSize(draft)) return;
-    if (!session) setPlan(draft);
-    setDraft(undefined);
+    if (draft !== undefined && onSetSize(draft)) setDraft(undefined);
   }
   if (confirm && !shared && personalNames.length) return <>
     <Text style={s.label}>Share these personal recipes?</Text>
     {personalNames.map((name, index) => <Text key={index} style={s.secondary}>• {name}</Text>)}
     <Text style={s.secondary}>Anyone with the code can join the vote and see the names, servings, ingredients and steps. ForkIt keeps a copy until the room expires. Edits on your device won’t change it.</Text>
     <Text style={s.secondary}>Only share recipes you can share. Leave out private details.</Text>
-    <SheetButton label="Share recipes and invite" primary disabled={busy} onPress={() => onInvite(expected ?? null, true)} />
+    <SheetButton label="Share recipes and invite" primary disabled={busy} onPress={() => onInvite(true)} />
     <SheetButton label="Keep private" disabled={busy} onPress={() => setConfirm(false)} />
   </>;
   return (
@@ -91,7 +88,7 @@ export function SessionPanel({
         cue
         primary
         label={shared ? "Share invite" : "Invite a friend"}
-        onPress={() => personalNames.length ? setConfirm(true) : onInvite(expected ?? null, false)}
+        onPress={() => personalNames.length ? setConfirm(true) : onInvite(false)}
         disabled={busy || (shared && !connected) || (editable && draft !== undefined)}
       /> : <Text style={s.secondary}>Find places first to share a restaurant deck.</Text>}
       <View pointerEvents={tourTarget ? "none" : "auto"} aria-hidden={!!tourTarget}

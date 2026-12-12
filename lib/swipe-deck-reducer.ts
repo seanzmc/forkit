@@ -14,6 +14,7 @@ export type DeckState = {
   code?: string;
   shared: boolean;
   shortlist?: boolean;
+  plannedCount?: number;
   round: number;
   session?: SessionState;
   settings?: DineSettings;
@@ -52,6 +53,7 @@ export type SwipeRoomAction =
   | { type: "vote"; direction: SwipeVote; dish: Dish; expectedCode?: string; expectedRound?: number }
   | { type: "undo" }
   | { type: "switch_deck"; deck: DeckState }
+  | { type: "plan_group"; count: number | null }
   | { type: "share_room"; room?: { code: string; dishes: Dish[]; session: SessionState } }
   | { type: "mark_shared" }
   | { type: "set_dish_index"; dishIndex: number }
@@ -361,11 +363,20 @@ export function reduceSwipeRoom(
         effects: { clearOutgoing: true, clearSharePending: true },
       };
 
+    case "plan_group":
+      if (state.deck.code || state.deck.mode !== "cook-in") return noOp(state);
+      return {
+        state: { ...state, deck: { ...state.deck, plannedCount: action.count ?? undefined } },
+        changed: true,
+        effects: {},
+      };
+
     case "share_room": {
       const nextDeck: DeckState = action.room
         ? {
             ...state.deck,
             code: action.room.code,
+            plannedCount: undefined,
             dishes: action.room.dishes,
             session: action.room.session,
             shared: true,

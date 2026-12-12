@@ -523,6 +523,25 @@ describe("N6: early votes before userId resolves and match review guard", () => 
     assert.equal(secondFlush.state, flushed.state);
   });
 
+  it("keeps a saved group size with its local deck until the server takes over", () => {
+    const local = createSwipeRoomState({
+      mode: "cook-in", dishes: [c1, c2], history: [], dishIndex: 0, shared: false, round: 1,
+    });
+    const planned = reduceSwipeRoom(local, { type: "plan_group", count: 4 }).state;
+    const voted = reduceSwipeRoom(planned, { type: "vote", direction: "like", dish: c1 }).state;
+    assert.equal(voted.deck.plannedCount, 4);
+    assert.equal(reduceSwipeRoom(voted, { type: "plan_group", count: null }).state.deck.plannedCount, undefined);
+    assert.equal(reduceSwipeRoom(voted, { type: "switch_deck", deck: local.deck }).state.deck.plannedCount, undefined);
+
+    const session = makeSession({ mode: "cook-in", expectedCount: 4 });
+    const shared = reduceSwipeRoom(voted, {
+      type: "share_room", room: { code: session.code, dishes: [c1, c2], session },
+    }).state;
+    assert.equal(shared.deck.plannedCount, undefined);
+    assert.equal(shared.deck.session?.expectedCount, 4);
+    assert.equal(reduceSwipeRoom(shared, { type: "plan_group", count: 2 }).changed, false);
+  });
+
   it("preserves local Cook In votes across share_room until userId resolves", () => {
     const localCook = createSwipeRoomState({
       mode: "cook-in",
