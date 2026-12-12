@@ -89,6 +89,8 @@ export interface MenuItem {
 }
 
 export interface Dish extends Restaurant, MenuItem {
+  // Personal Cook In cards only. Built-in recipes are always looked up by ID.
+  notes?: { ingredients: string[]; steps: string[] };
   cookTime?: string;
   servings?: string;
   difficulty?: string;

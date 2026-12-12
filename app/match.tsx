@@ -8,7 +8,8 @@ import {
   Pressable,
   ScrollView,
 } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { resultFor } from "@/lib/match-route";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import Animated, {
@@ -26,7 +27,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useDishImage } from "@/components/DishImage";
 import Colors from "@/constants/colors";
 import { LinearGradient } from "expo-linear-gradient";
-import type { Dish, Meal, SampleReason } from "@/lib/food-data";
+import type { Dish, Meal } from "@/lib/food-data";
 import { PlacesAttribution } from "@/components/PlacesAttribution";
 import { SuggestedDishLabel } from "@/components/SuggestedDishLabel";
 import { GroundedSource } from "@/components/GroundedSource";
@@ -47,21 +48,22 @@ const MEAL_DECIDED: Record<Meal, string> = {
 };
 
 export default function MatchScreen() {
-  const { dish: dishParam, meal, sample, code } = useLocalSearchParams<{
-    dish: string;
-    code?: string;
-    meal?: Meal;
-    sample?: SampleReason;
-  }>();
+  const { code } = useLocalSearchParams<{ code?: string }>();
+  const result = resultFor(code);
+  if (!result && code && /^[A-Z0-9]{6}$/.test(code)) {
+    return <Redirect href={{ pathname: "/swipe/[code]", params: { code } }} />;
+  }
+  return <ResultScreen result={result} />;
+}
+
+function ResultScreen({ result }: { result: ReturnType<typeof resultFor> }) {
+  const { code, meal, sample, dish: initialDish } = result ?? {};
   useReviewPrompt(code);
   const insets = useSafeAreaInsets();
   const { height } = useSafeAreaFrame();
   const heroMaxHeight = Math.min(280, (height - insets.top - insets.bottom) * 0.4);
   const [swipes] = useState(() => getSwipes(code));
 
-  const initialDish: Dish | null = (() => {
-    try { return JSON.parse(dishParam ?? "null"); } catch { return null; }
-  })();
   const placeId = initialDish?.placeReference ? initialDish.placeId : undefined;
   const [roomMatch, setRoomMatch] = useState<{ code: string; dish: Dish } | null>(null);
   useEffect(() => {
@@ -78,7 +80,7 @@ export default function MatchScreen() {
     return () => controller.abort();
   }, [code, placeId]);
   const dish = roomMatch && roomMatch.code === code && roomMatch.dish.placeId === placeId
-    ? roomMatch.dish : initialDish;
+    ? roomMatch.dish : initialDish ?? null;
   const { image, photoShown, description } = useDishImage(dish, true);
   const hasRecipe = dish?.mode === "cook-in" && !!RECIPE_DETAILS[dish.id];
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);

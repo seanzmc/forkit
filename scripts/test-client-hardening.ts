@@ -715,6 +715,7 @@ describe("App config, dependencies, and CORS hardening (#4 #5 #9 #11 #16 #20 #24
     );
     assert.deepEqual(dataTypes, [
       "NSPrivacyCollectedDataTypePreciseLocation",
+      "NSPrivacyCollectedDataTypeOtherUserContent",
       "NSPrivacyCollectedDataTypeProductInteraction",
       "NSPrivacyCollectedDataTypeUserID",
       "NSPrivacyCollectedDataTypeDeviceID",

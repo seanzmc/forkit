@@ -1,3 +1,4 @@
+import { matchRoute } from "@/lib/match-route";
 import React, { useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
@@ -13,7 +14,7 @@ export default function Home() {
   useEffect(() => {
     if (code) return;
     takeLaunchMatch().then(match => {
-      if (match) router.replace({ pathname: "/match", params: { dish: JSON.stringify(match.dish), code: match.code, meal: match.meal, sample: match.sample } });
+      if (match) router.replace(matchRoute(match));
     });
   }, [code]);
   return code ? <Redirect href={{ pathname: "/swipe/[code]", params: { code: code.toUpperCase() } }} /> : <SwipeScreen />;

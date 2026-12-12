@@ -118,6 +118,52 @@ async function checkRestaurantMajority() {
   assert.equal(matchedState.status, "matched");
 }
 
+async function checkRecipeSelection() {
+  const mine = { id: "my_" + "a".repeat(32), name: "Private meal",
+    notes: { ingredients: ["Private ingredient"], steps: ["Private method"] } };
+  const body = { mode: "cook-in", recipeSelection: [mine, "r2", "r3"] };
+  const invalid = await fetch(origin + "/api/sessions", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...body, swipeFirst: true }), signal,
+  });
+  assert.equal(invalid.status, 400);
+  const { code, dishes, session } = await instantRoom({ ...body, sharePersonalRecipes: true });
+  assert.equal(session.shortlist, true);
+  assert.deepEqual(dishes.map(d => d.id), [mine.id, "r2", "r3"]);
+  const outsider = new WebSocket(origin.replace("http:", "ws:") + "/ws");
+  sockets.push(outsider);
+  await once(outsider, "open", { signal });
+  async function rejected(options) {
+    const pending = once(outsider, "message", { signal });
+    outsider.send(JSON.stringify({ type: "join", code, userId: randomUUID(), ...options }));
+    const [data] = await pending;
+    const reply = JSON.parse(data);
+    assert.equal(reply.type, "error");
+    assert.ok(!String(data).includes("Private"));
+    return reply.message;
+  }
+  assert.match(await rejected({}), /Update ForkIt/);
+  const credentials = { supportsPersonalRecipes: true, reconnectToken: randomUUID() };
+  const host = await join(code, "Host", credentials);
+  const friend = await join(code, "Guest", { ...credentials, reconnectToken: randomUUID() });
+  assert.deepEqual(friend.joined.dishes, dishes);
+  const like = { type: "swipe", dishId: mine.id, vote: "like" };
+  host.send(like);
+  await expectCount(friend, host.id, 1);
+  friend.send(like);
+  await expectCount(host, friend.id, 1);
+  const result = await host.next("match");
+  assert.deepEqual(result.dish.notes, mine.notes);
+  assert.ok(!JSON.stringify(result.session).includes("Private"));
+  const summary = await (await fetch(origin + "/api/sessions/" + code, { signal })).json();
+  assert.deepEqual(summary, { code, status: "matched", mode: "cook-in" });
+  assert.match(await rejected({ ...credentials, userId: host.id, reconnectToken: randomUUID() }), /ended/);
+  assert.match(await rejected(credentials), /ended/);
+  host.send({ type: "join", code, userId: host.id, ...credentials });
+  assert.deepEqual((await host.next("match")).dish.notes, mine.notes);
+  for (const ws of [outsider, host.ws, friend.ws]) ws.close();
+}
+
 async function checkPlannedGroup() {
   const { code, dishes } = await instantRoom({ mode: "cook-in", expectedCount: 4 });
   const token = randomUUID();
@@ -431,6 +477,7 @@ try {
   await checkInviteAfterSwiping();
   await checkRestaurantMajority();
   await checkPlannedGroup();
+  await checkRecipeSelection();
   const response = await fetch(origin + "/api/sessions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -479,7 +526,7 @@ try {
   const match = await build9.next("match");
   assert.equal(match.dish.id, first.id);
   assert.equal(match.session.status, "matched");
-  console.log("Invite handoff, two-voter minimum, planned group and host transfer, restaurant majority, private progress, build 9 compatibility and reconnect passed.");
+  console.log("Invite handoff, two-voter minimum, planned group and host transfer, private shortlist, restaurant majority, private progress, build 9 compatibility and reconnect passed.");
 } finally {
   for (const ws of sockets) ws.terminate();
 }

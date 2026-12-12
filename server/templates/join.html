@@ -60,7 +60,7 @@
           const room = await response.json();
           if (room.status === "matched") {
             title.textContent = "Dinner is decided";
-            message.textContent = "Your group already found a match.";
+            message.textContent = room.matchedDish ? "Your group already found a match." : "Reopen the result on the device you used to vote.";
             if (browser) browser.textContent = "See the match";
           } else if (browser) {
             message.textContent = room.mode === "cook-in"

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { choiceFor, selectedRecipes } from "../shared/recipe-selection";
+import { matchRoute, resultFor } from "../lib/match-route";
 import { decodeDeck, encodeDeck } from "../shared/menu-deck";
 import type { Dish } from "../lib/food-data";
 import {
@@ -30,6 +32,33 @@ function makeDish(overrides: Partial<Dish> & { id: string; name: string; restaur
 function makeMembers(entries: [string, Record<string, "like" | "pass">][]): Map<string, MatchableMember> {
   return new Map(entries.map(([id, swipes]) => [id, { id, swipes }]));
 }
+
+describe("exact recipe selection", () => {
+  const mine = { id: "my_" + "a".repeat(32), name: "Station chili", servings: "6",
+    notes: { ingredients: ["2 cups beans"], steps: ["Simmer."] } };
+  it("copies only the selected recipes, preserves canonical IDs and keeps results out of routes", () => {
+    const local = structuredClone(mine);
+    const deck = selectedRecipes(["r2", local, "r1"], true)!;
+    assert.deepEqual(deck.map(choiceFor), ["r2", mine, "r1"]);
+    local.notes.steps[0] = "Edited later";
+    assert.equal(deck[1].notes!.steps[0], "Simmer.");
+    assert.equal(deck[1].image, "");
+    const route = matchRoute({ code: "FORKIT", dish: deck[1] });
+    assert.deepEqual(route.params, { code: "FORKIT" });
+    assert.equal(resultFor("FORKIT")?.dish.name, mine.name);
+    assert.equal(resultFor("SECOND"), undefined);
+    assert.equal(matchRoute({ code: "FORKIT" }).pathname, "/swipe/[code]");
+  });
+  it("never pads or accepts invalid, unconsented, oversized or image-bearing entries", () => {
+    assert.equal(selectedRecipes([mine], false), undefined);
+    assert.equal(selectedRecipes(["r1"], false)?.length, 1);
+    for (const choice of [[], ["r1", "r1"], ["unknown"], [mine, mine], [{ ...mine, id: "r1" }],
+      [{ ...mine, name: " " }], [{ ...mine, servings: "0" }], [{ ...mine, image: "https://example.org" }],
+      [{ ...mine, notes: { ingredients: [], steps: ["x".repeat(1201)] } }], Array(31).fill("r1")]) {
+      assert.equal(selectedRecipes(choice, true), undefined);
+    }
+  });
+});
 
 describe("negotiated menu decks", () => {
   it("round trips interleaved menus, attributes and per-dish prices without changing old clients", () => {

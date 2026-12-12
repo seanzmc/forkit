@@ -14,6 +14,7 @@ export type SessionState = {
   hostId: string;
   // Omitted on older servers, null when using the current number of members.
   expectedCount?: number | null;
+  shortlist?: boolean;
   status: "lobby" | "swiping" | "matched";
   mode: SessionMode;
   // Dine-out rooms only; absent from older servers.
@@ -38,7 +39,7 @@ export type SessionState = {
 
 // On join the client sends its code, room-scoped userId, private reconnectToken
 // (never broadcast; required to reclaim a protected member slot),
-// supportsSwipeCounts, supportsMenuDeck, and optional pushToken / swipes / round. The server
+// supportsSwipeCounts, supportsMenuDeck, supportsPersonalRecipes and optional pushToken / swipes / round. The server
 // assigns a unique preset food alias per room (shown in members[].name) and
 // ignores any free-text name from older clients. Older clients that omit
 // reconnectToken can still join and reconnect as unprotected legacy members,

@@ -1,3 +1,4 @@
+import { matchRoute } from "@/lib/match-route";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { router, useIsFocused } from "expo-router";
@@ -247,15 +248,12 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       const save = matchVoteSave(state.deck, resolveUserId(identityRef.current, state.deck.code));
       if (save) rememberSwipes(save.code, save.userId, save.round, save.history);
       if (!matchMsg.replayed) ringForMatch(matchMsg.session.code);
-      router.replace({
-        pathname: "/match",
-        params: {
-          dish: JSON.stringify(matchMsg.dish),
-          code: matchMsg.session.code,
-          meal: matchMsg.session.meal,
-          sample: matchMsg.session.sample,
-        },
-      });
+      router.replace(matchRoute({
+        dish: matchMsg.dish,
+        code: matchMsg.session.code,
+        meal: matchMsg.session.meal,
+        sample: matchMsg.session.sample,
+      }));
     }
   }
   const room = useSwipeRoom(

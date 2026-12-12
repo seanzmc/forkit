@@ -13,6 +13,7 @@ export type DeckState = {
   dishIndex: number;
   code?: string;
   shared: boolean;
+  shortlist?: boolean;
   round: number;
   session?: SessionState;
   settings?: DineSettings;
@@ -185,6 +186,7 @@ function reduceWsMessage(
     const nextDeck: DeckState = {
       ...previous,
       mode: session.mode,
+      ...(session.shortlist ? { shortlist: true } : {}),
       session,
       history,
       round,
@@ -261,6 +263,17 @@ function reduceWsMessage(
   }
 
   if (msg.type === "error") {
+    if (msg.message === "Session not found" && previous.dishes.some(dish => dish.notes)) {
+      // Do not turn a guest's temporary room copy into their own shareable deck.
+      return {
+        state: {
+          ...createSwipeRoomState({ ...previous, history: [], dishes: [], session: undefined, dishIndex: 0 }),
+          lost: true, notice: "This room has ended. The shared recipes have been cleared.",
+        },
+        changed: true,
+        effects: { clearSharePending: true, clearOutgoing: true },
+      };
+    }
     if (msg.message === "Session not found" && previous.dishes.length) {
       const nextDeck: DeckState = {
         ...previous,

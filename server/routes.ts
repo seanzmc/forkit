@@ -23,6 +23,7 @@ import {
   sessions,
   type Session,
 } from "./sessions";
+import { selectedRecipes } from "../shared/recipe-selection";
 import { validGroupSize } from "../shared/voting";
 import { encodeDeck } from "../shared/menu-deck";
 import { attachWebSocket } from "./ws";
@@ -74,6 +75,7 @@ export async function registerRoutes(
       minutes,
       swipeFirst,
       recipeOrder,
+      recipeSelection,
       expectedCount,
     } = req.body || {};
     if (expectedCount != null && !validGroupSize(expectedCount)) {
@@ -99,7 +101,13 @@ export async function registerRoutes(
     let sample: SampleReason | undefined;
     let search: Session["search"];
 
-    if (mode === "cook-in") {
+    if (recipeSelection !== undefined) {
+      const selected = selectedRecipes(recipeSelection, req.body.sharePersonalRecipes === true);
+      if (!selected || recipeOrder !== undefined || mode !== "cook-in" || swipeFirst !== true) {
+        return res.status(400).json({ error: "This shortlist cannot be shared." });
+      }
+      dishes = selected;
+    } else if (mode === "cook-in") {
       dishes = shuffleRecipes();
       if (swipeFirst === true && recipeOrder !== undefined) {
         // Keep this device's existing deck. Only the ordering comes from the
@@ -156,6 +164,7 @@ export async function registerRoutes(
       code,
       hostId: "",
       expectedCount: expectedCount ?? undefined,
+      ...(recipeSelection !== undefined ? { shortlist: true } : {}),
       members: new Map(),
       dishes,
       status: swipeFirst === true ? "swiping" : "lobby",

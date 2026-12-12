@@ -140,6 +140,21 @@ export function attachWebSocket(
             return;
           }
 
+          if (session.shortlist && session.dishes.some(dish => dish.notes)) {
+            if (msg.supportsPersonalRecipes !== true || !isValidReconnectToken(msg.reconnectToken)) {
+              ws.send(JSON.stringify({ type: "error", message: "Update ForkIt or use the browser invite for personal recipes." }));
+              return;
+            }
+            // A link can join an open vote. After a personal match, only the
+            // original seats (including backgrounded phones) can recover it.
+            if (session.status === "matched" && session.matchedDish?.notes &&
+              ((!session.members.has(msg.userId) && !session.pushTokens.has(msg.userId)) ||
+                !reconnectTokensMatch(session.memberTokens.get(msg.userId) ?? "", msg.reconnectToken))) {
+              failedLookupLimiter.record(clientIp);
+              ws.send(JSON.stringify({ type: "error", message: "This vote ended. Reopen it on the device you used." }));
+              return;
+            }
+          }
           if (session.status === "matched") {
             ws.send(
               JSON.stringify({

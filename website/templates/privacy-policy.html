@@ -115,6 +115,14 @@
           storage.
         </li>
         <li>
+          <strong>Recipes you share.</strong> When you choose to share a personal
+          shortlist, the server holds the selected names, servings, ingredients,
+          instructions and recipe IDs for that room. Anyone with the code can
+          join the open vote and read them. Share only with people you trust.
+          No other recipes or collections are sent. Editing or deleting a saved
+          recipe does not change a copy already shared with a group.
+        </li>
+        <li>
           <strong>Your swipes.</strong> Which dishes you liked or passed on
           during a session, so the app can work out what the group agrees on.
           Cook In votes stay on your device until you invite someone.
@@ -123,7 +131,7 @@
         <li>
           <strong>A push notification token, only if you allow
           notifications.</strong> A random identifier for your device's
-          notifications, sent to our server when a game starts so it can tell
+          notifications, sent to our server when you enable match alerts so it can tell
           you when your group finds a match, even if you have left the app.
         </li>
       </ul>
@@ -139,7 +147,7 @@
       <h2>How long it is kept</h2>
       <p>
         Session data — assigned room aliases, swipes, notification tokens, the search
-        location, and the generated dish list — is
+        location, group size, shared recipes and the generated dish list — is
         held in the server's memory only, for the length of the session.
         Choosing Leave group removes you and your notification token from the
         room right away, so you will not receive a match notification if the
@@ -208,7 +216,9 @@
         <li>
           <strong>Expo, Apple and Google</strong> deliver match notifications
           if you allow them. Our server sends your notification token and the
-          room code with either a Google place ID, sample dish, or recipe to Expo's push service, which passes it
+          room code to Expo’s push service. We include a Google place ID, sample
+          dish or built-in recipe for those matches. For personal recipes the
+          alert contains no recipe name, ingredients or instructions. Expo sends the alert
           to Apple Push Notification service on iPhone or Firebase Cloud
           Messaging on Android to show on your device. This is governed by
           <a href="https://expo.dev/privacy" rel="noopener">Expo's Privacy Policy</a>
@@ -262,7 +272,7 @@
         updated.
       </p>
 
-      <h2>Contact</h2>
+      <h2 id="contact">Contact</h2>
       <p>
         Questions about this policy:
         <a href="mailto:CONTACT_EMAIL_PLACEHOLDER">CONTACT_EMAIL_PLACEHOLDER</a>

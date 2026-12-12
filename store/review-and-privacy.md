@@ -16,6 +16,7 @@ Facts the answers below rest on. Verify them again before submitting.
 | Browser room recovery | Tab session storage on the room origin holds each room’s member ID, private token, round and private swipe IDs and choices. A code in the URL supports host and guest reloads. | Cleared on explicit leave or reported expiry. An offline leave can retain credentials for up to 65 min for retry. Tab storage normally ends with the tab. |
 | Location (lat/lng, `Accuracy.Balanced`), dine-out only, from whoever creates the room | Server, then Google Places, at creation and on each new round. Never sent to Gemini (which is off by default and would receive only restaurants' names, addresses and coordinates) | Server memory while the room is open (`session.search`, for the next round's search); never logged or written to disk |
 | Local weekday and time of day, dine-out only | Server, to check opening hours | Same as location |
+| Host-selected personal recipes | Only after explicit sharing, the server holds the selected names, IDs, servings, ingredients and steps in memory for room members. Anyone with the code can join an open vote. No recipe text in public summaries, links or alerts. | Same room expiry as swipes. The host’s own saved copy remains local. |
 | Swipes | Personal Cook In votes stay on the device until an invite. Dine Out and shared Cook In votes go to server memory. Native also keeps the last room’s votes on the device for reconnects (excluded from Android backup and device transfer). | On the server for the session. The local record is replaced by the next room or removed when the app is deleted. |
 | Push token, if allowed | Server memory, then Expo push → APNs / FCM | Session only: deleted immediately if you choose Leave group (or retried for up to 65 min via `POST /api/sessions/:code/leave` if offline when leaving); kept after a disconnect (away) until the session ends or is swept |
 | Client IP address (rate limits only: room creation, failed room lookups, Places searches, open WebSocket connections; `server/limits.ts`) | Server memory, never logged or written to disk; not used for location | While connected, and up to 11 min after the last room, search, or failed-lookup request (10-min window + 1-min sweep, `IP_RETENTION_MAX_MS`); gone on restart. No new store row assumed: re-check Play's Device or other IDs / security purpose wording when next editing Data safety |
@@ -59,6 +60,7 @@ prompt is needed.
 | --- | --- | --- | --- | --- | --- |
 | Location → Precise Location | Yes | Yes | No | App Functionality | App |
 | Contact Info → Name | Yes *(transitional)* | Yes | No | App Functionality | Older clients only (`≤ 1.0.7`) |
+| User Content → Other User Content (shared recipe text) | Yes | Yes | No | App Functionality | App |
 | Usage Data → Product Interaction (swipes) | Yes | Yes | No | App Functionality | App |
 | Identifiers → User ID (room-scoped random member ID) | Yes | Yes | No | App Functionality | App |
 | Identifiers → Device ID (push token, `expo-updates` install ID) | Yes | Yes | No | App Functionality, Analytics | App (push token) + SDK (`expo-updates`) |
@@ -87,6 +89,7 @@ Notes on the choices:
   typed name even though the server now ignores and discards it, so keep
   `Contact Info → Name` declared in App Store Connect until `1.0.8` is the
   minimum supported version, then remove it.
+- **Shared recipes.** The candidate includes [Other User Content](https://developer.apple.com/app-store/app-privacy-details/) in its [native manifest](https://developer.apple.com/documentation/technotes/tn3184-adding-data-collection-details-to-your-privacy-manifest). The host initiates delivery to invited members and room memory outlives one request. Confirm the corresponding [Play Data safety](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en) and Apple console answers before a build. Local-only saves do not trigger collection.
 - **Room alias, member ID, swipes and push token are "linked".** There is no account, but
   the server keys the push token, room alias, and swipes by the same room-scoped
   member ID for the session, so they are tied to a session identity while it
@@ -120,6 +123,7 @@ field.
 | --- | --- | --- | --- | --- | --- |
 | Location → Approximate location | Yes | Yes | No | Optional | App functionality |
 | Personal info → Name | Yes | No | No | Optional | App functionality |
+| App activity → Other user-generated content (shared recipe text) | Yes | No | No | Optional | App functionality |
 | App activity → Other actions (swipes) | Yes | No | No | Required | App functionality |
 | App info and performance → Crash logs (`expo-updates`) | Yes | No | No | Required | Analytics |
 | Device or other IDs (`expo-updates` install ID, push token) | Yes | No | No | Required | App functionality, Analytics |
@@ -180,14 +184,8 @@ Answer **None / No** to violence, sexual content, profanity, horror, drugs, gamb
 - Unrestricted web access: **No**. Website, directions and delivery
   (DoorDash / Uber Eats search) links open the system browser, Maps or the
   delivery app; there is no in-app browser.
-- User-generated content / messaging: **No**. Rooms are private, ephemeral, and
-  accessible only via a 6-character invite code; there is no public feed,
-  search, chat, persistent user profile, or free-text user input. Room members
-  are identified only by server-assigned preset food aliases (`shared/aliases.ts`,
-  rerollable via **New alias**; typed names from older clients are ignored),
-  and any member can exit a room immediately via **Leave group**. If Apple asks
-  about Guideline 1.2, cite the absence of free-text input, chat, profiles, and
-  public content.
+- **Personal recipe sharing changes the previous “No” answer.** Disclose user-generated text to reviewers. There is no chat or public feed. A host can share written recipes through a code. The older catalog-only answers still apply to the separate candidate without sharing.
+- **Before shipping free-text sharing**, resolve filtering, reporting, blocking, published contact and response ownership against [Apple §1.2](https://developer.apple.com/app-store/review/guidelines/#user-generated-content) and [Google’s policy](https://support.google.com/googleplay/android-developer/answer/9876937?hl=en). A Leave button and preset aliases alone do not cover this. Keep the reviewed sharing changes separate until the moderation process is agreed and verified.
 - Advertising: **No**. In-app purchases: **No**.
 
 ### Google Play (IARC questionnaire)
@@ -198,16 +196,11 @@ Answer **None / No** to violence, sexual content, profanity, horror, drugs, gamb
   Play's **Controlled substances / alcohol** prompt when publishing `1.0.8`
   given the culinary beer/wine/sherry/mirin references in recipes and sample
   dishes (`Infrequent/Mild` or equivalent if cooking ingredients are in scope).
-- Do users interact or exchange content? **No** for `1.0.8+` (no free-text user
-  input, chat, profiles, or media sharing; members in private invite-code rooms
-  receive random preset food aliases from 32 options and see each other's
-  swipe progress counts, with **Leave group** to exit immediately). Verify IARC
-  when publishing `1.0.8`.
+- Do users interact or exchange content? **Yes for the personal sharing candidate.** An invited group can see text written by the organizer. Re-run the questionnaire for the chosen release scope.
 - Does the app share the user's current location with other users? **No**.
 - Digital purchases: **No**.
 
-Expected result: **Everyone / PEGI 3**, possibly with a "Users Interact"
-descriptor.
+Use the rating the console returns for that scope.
 
 ## Export compliance
 

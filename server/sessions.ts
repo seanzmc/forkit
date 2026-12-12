@@ -48,6 +48,7 @@ export interface Session {
   code: string;
   hostId: string;
   expectedCount?: number;
+  shortlist?: boolean;
   members: Map<string, SessionMember>;
   dishes: Dish[];
   status: "lobby" | "swiping" | "matched";
@@ -169,7 +170,7 @@ export function getPublicSessionSummary(session: Session) {
     code: session.code,
     status: session.status,
     mode: session.mode,
-    ...(session.status === "matched" && session.matchedDish
+    ...(session.status === "matched" && session.matchedDish && !session.matchedDish.notes
       ? { matchedDish: session.matchedDish }
       : {}),
   };
@@ -180,6 +181,7 @@ export function getSessionState(session: Session) {
     code: session.code,
     hostId: session.hostId,
     expectedCount: session.expectedCount ?? null,
+    shortlist: session.shortlist,
     status: session.status,
     mode: session.mode,
     meal: session.meal,
@@ -196,8 +198,9 @@ export function getSessionState(session: Session) {
       swiped: Object.keys(m.swipes).length,
       away: !!m.awayTimer,
     })),
-    matchedRestaurant: session.matchedRestaurant,
-    matchedDish: session.matchedDish,
+    // A private result travels once in the authenticated match message.
+    matchedRestaurant: session.matchedDish?.notes ? undefined : session.matchedRestaurant,
+    matchedDish: session.matchedDish?.notes ? undefined : session.matchedDish,
   };
 }
 

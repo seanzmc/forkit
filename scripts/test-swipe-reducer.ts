@@ -52,6 +52,15 @@ const p3d1 = makeDish({ id: "p3-d1", name: "Ramen", restaurant: "Noodle Bar", pl
 const c1 = makeDish({ id: "c1", name: "Pasta", restaurant: "Home Kitchen", mode: "cook-in" });
 const c2 = makeDish({ id: "c2", name: "Tacos", restaurant: "Home Kitchen", mode: "cook-in" });
 
+it("clears personal content instead of creating a guest-owned deck on expiry", () => {
+  const dish = { ...c1, notes: { ingredients: ["Private"], steps: [] } };
+  const before = createSwipeRoomState({ ...guestDeck("ABC123"), dishes: [dish], history: [{ dish, vote: "like" }] });
+  const { state } = reduceSwipeRoom(before, { type: "ws_message", message: { type: "error", message: "Session not found" } });
+  assert.equal(state.lost, true);
+  assert.equal(state.pendingSave, false);
+  assert.doesNotMatch(JSON.stringify(state), /Private/);
+});
+
 describe("reduceSwipeRoom: joined, game_started, new_round, round_loading", () => {
   it("populates guest state on fresh join, clears lost/loadingRound, sets pendingSave, and ignores mismatched codes", () => {
     const initial = {
