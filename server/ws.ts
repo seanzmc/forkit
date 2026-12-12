@@ -23,6 +23,7 @@ import {
   assignMemberAlias,
   broadcastSwipeCount,
   broadcastToSession,
+  canReopenPersonalMatch,
   getSessionState,
   isValidReconnectToken,
   leaveSession,
@@ -148,8 +149,7 @@ export function attachWebSocket(
             // A link can join an open vote. After a personal match, only the
             // original seats (including backgrounded phones) can recover it.
             if (session.status === "matched" && session.matchedDish?.notes &&
-              ((!session.members.has(msg.userId) && !session.pushTokens.has(msg.userId)) ||
-                !reconnectTokensMatch(session.memberTokens.get(msg.userId) ?? "", msg.reconnectToken))) {
+              !canReopenPersonalMatch(session, msg.userId, msg.reconnectToken)) {
               failedLookupLimiter.record(clientIp);
               ws.send(JSON.stringify({ type: "error", message: "This vote ended. Reopen it on the device you used." }));
               return;
@@ -178,7 +178,7 @@ export function attachWebSocket(
           }
 
           const existing = session.members.get(msg.userId);
-          const storedToken = existing?.reconnectToken ?? session.memberTokens.get(msg.userId);
+          const storedToken = existing?.reconnectToken ?? session.memberTokens.get(msg.userId)?.token;
           if (existing) {
             const allowed =
               existing.ws === ws

@@ -60,6 +60,8 @@ type RoomMessage<DeckPayload> =
   | { type: "swipe_update"; memberId: string; swiped: number }
   // Older servers used deltas. Read them during a rolling update.
   | { type: "swipe_update"; memberId: string; vote: "like" | "pass" | "undo" }
+  // A personal result can replay after the away timer expires, with this
+  // room's original credential, until Leave group or room expiry.
   | { type: "match"; session: SessionState; dish: Dish; replayed?: boolean }
   // Someone asked for another round; its deck follows in new_round.
   | { type: "round_loading" }

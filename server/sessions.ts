@@ -73,7 +73,7 @@ export interface Session {
   // Private reconnect tokens by member id, persisted for the session lifetime
   // across 15-min away expiration so offline-queued POST /leave requests can
   // still authenticate to drop pushTokens and departed userIds stay protected.
-  memberTokens: Map<string, string>;
+  memberTokens: Map<string, { token: string; left?: boolean }>;
   // Starts at 1; a room where everyone swiped through without a match can
   // ask for another round with fresh places (or the same deck reshuffled).
   round: number;
@@ -107,7 +107,7 @@ export function generateCode(): string {
  */
 export function rememberMemberToken(session: Session, memberId: string, token: string): void {
   session.memberTokens.delete(memberId);
-  session.memberTokens.set(memberId, token);
+  session.memberTokens.set(memberId, { token });
   while (session.memberTokens.size > MAX_MEMBER_TOKENS_PER_SESSION) {
     let evicted = false;
     for (const key of session.memberTokens.keys()) {
@@ -121,12 +121,21 @@ export function rememberMemberToken(session: Session, memberId: string, token: s
   }
 }
 
+// The socket and notification subscription can both be gone by the time a
+// voter reopens the result. Only an explicit leave ends their access early.
+export function canReopenPersonalMatch(session: Session, memberId: string, token: unknown): boolean {
+  const member = session.memberTokens.get(memberId);
+  return !!member && !member.left && reconnectTokensMatch(member.token, token);
+}
+
 /**
  * Explicitly leaves a session: removes the member's push token before removing
  * their seat (so a majority-lowering match cannot push to them) while keeping
  * any member token for idempotent retry until the session ends.
  */
 export function leaveSession(session: Session, memberId: string): void {
+  const member = session.memberTokens.get(memberId);
+  if (member) member.left = true;
   session.pushTokens.delete(memberId);
   removeMember(session, memberId);
 }

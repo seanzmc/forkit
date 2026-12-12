@@ -237,7 +237,7 @@ export async function registerRoutes(
     }
 
     const expected =
-      session.members.get(userId)?.reconnectToken ?? session.memberTokens.get(userId);
+      session.members.get(userId)?.reconnectToken ?? session.memberTokens.get(userId)?.token;
     if (!expected || !reconnectTokensMatch(expected, reconnectToken)) {
       failedLookupLimiter.record(clientIp);
       return res.status(403).json({ error: "Unable to verify member" });

@@ -42,12 +42,14 @@ import { cardCount, dealDeck } from "../server/matching";
 import { safeGoogleMapsUrl, safeHttpsUrl, safeTelUrl, safeWebUrl } from "../shared/safe-url";
 import {
   assignMemberAlias,
+  canReopenPersonalMatch,
   generateCode,
   getPublicSessionSummary,
   isValidReconnectToken,
   leaveSession,
   reconnectTokensMatch,
   rememberMemberToken,
+  removeMember,
   rerollMemberAlias,
   type Session,
   type SessionMember,
@@ -456,7 +458,7 @@ describe("room codes, failed lookup budget, summary, and member tokens (#17, #22
       matchedDish: sampleDish,
       members: new Map([["m1", { id: "m1", name: "Crispy Taco" } as SessionMember]]),
       pushTokens: new Map(),
-      memberTokens: new Map([["m1", "a".repeat(32)]]),
+      memberTokens: new Map([["m1", { token: "a".repeat(32) }]]),
     } as unknown as Session;
 
     assert.deepEqual(getPublicSessionSummary(base), {
@@ -474,6 +476,23 @@ describe("room codes, failed lookup budget, summary, and member tokens (#17, #22
     });
   });
 
+  it("retains a personal match after away expiry without push, but not after an explicit leave", () => {
+    const session = {
+      status: "matched", members: new Map(), memberTokens: new Map(), pushTokens: new Map(),
+    } as Session;
+    const token = "a".repeat(32);
+    session.members.set("guest", { id: "guest" } as SessionMember);
+    rememberMemberToken(session, "guest", token);
+    removeMember(session, "guest");
+    assert.equal(session.members.size, 0);
+    assert.equal(canReopenPersonalMatch(session, "guest", token), true);
+    assert.equal(canReopenPersonalMatch(session, "guest", "b".repeat(32)), false);
+    assert.equal(canReopenPersonalMatch(session, "another", token), false);
+    leaveSession(session, "guest");
+    assert.equal(canReopenPersonalMatch(session, "guest", token), false);
+    assert.equal(session.memberTokens.get("guest")?.token, token);
+  });
+
   it("bounds memberTokens without evicting active or push-subscribed members, and cleans up on leaveSession", () => {
     const session = {
       code: "ROOM02",
@@ -483,7 +502,7 @@ describe("room codes, failed lookup budget, summary, and member tokens (#17, #22
       dishes: [],
       members: new Map<string, SessionMember>(),
       pushTokens: new Map(),
-      memberTokens: new Map<string, string>(),
+      memberTokens: new Map(),
       createdAt: Date.now(),
       lastActive: Date.now(),
       round: 1,
