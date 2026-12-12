@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Starts a store release: node scripts/release-prep.mjs 1.0.8
+// Starts a store release with node scripts/release-prep.mjs <next-version>
 //
 // Does the mechanical part and lists what a person (or agent) still has to
 // write, all in the working tree for one PR:
@@ -82,7 +82,7 @@ function appendChangelogEntry(changelogText, versionStr, whatsNew, date) {
 
 export function prepareReleaseEdits({ next, appJsonText, storeText, changelogText = "", date }) {
   if (!parseSemver(next)) {
-    throw new Error("Usage: node scripts/release-prep.mjs <major.minor.patch>, e.g. 1.0.8");
+    throw new Error("Usage: node scripts/release-prep.mjs <major.minor.patch> (higher than the current version)");
   }
   const { expo } = JSON.parse(appJsonText);
   const current = expo?.ios?.version ?? expo?.version;
@@ -165,10 +165,11 @@ Still to write in this PR (describe what users see, in on-screen words):
   store/google-play.md Testing track notes: Release notes (500 chars)
   store/screenshots/   retake if a pictured screen changed (see store/README.md)
 Then: node store/check-lengths.js --fix
-After merging to main, tag and push to trigger the EAS builds:
-  git tag v${next} && git push origin v${next}
-Once the ${next} build processes: npx eas-cli@latest metadata:push --non-interactive (needs STORE_COPYRIGHT), add the build to
-Friends in TestFlight, and submit for App Review. Full list: docs/release.md "Cutting a release".`);
+Once the release is authorized, verify the merged release commit on origin/main.
+Set RELEASE_SHA to that commit before triggering production builds and submission.
+  git tag v${next} "\${RELEASE_SHA:?Set RELEASE_SHA first}" && git push origin refs/tags/v${next}
+After processing, follow "Cutting a release" in docs/release.md for metadata, screenshots,
+previews, TestFlight Friends, Play notes and App Review. Check STORE_COPYRIGHT before uploading.`);
 }
 
 const isDirectRun =
