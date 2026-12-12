@@ -20,7 +20,7 @@ const resolving = new Map<string, Promise<RoomIdentity>>();
 const identities = new Map<string, RoomIdentity>();
 let pendingWrite = Promise.resolve();
 
-function randomUuid(): string {
+export function randomUuid(): string {
   if (typeof globalThis.crypto?.randomUUID === "function") return Crypto.randomUUID();
   // A phone reaching a dev server over Wi-Fi has getRandomValues but no
   // randomUUID. Set the UUID v4 version and variant bits on 16 random bytes.

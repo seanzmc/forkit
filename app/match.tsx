@@ -34,7 +34,7 @@ import { SuggestedDishLabel } from "@/components/SuggestedDishLabel";
 import { GroundedSource } from "@/components/GroundedSource";
 import { MatchActions } from "@/components/MatchActions";
 import { RecipeDetails } from "@/components/RecipeDetails";
-import { RECIPE_DETAILS } from "@/lib/recipes";
+import { recipeFor } from "@/lib/recipes";
 import { SampleRoomNotice } from "@/components/SampleRoomNotice";
 import { SwipeReview } from "@/components/SwipeReview";
 import { ConfettiCannons } from "@/components/ConfettiCannons";
@@ -86,7 +86,7 @@ function ResultScreen({ result }: { result: ReturnType<typeof resultFor> }) {
   const dish = roomMatch && roomMatch.code === code && roomMatch.dish.placeId === placeId
     ? roomMatch.dish : initialDish ?? null;
   const { image, photoShown, description } = useDishImage(dish, true);
-  const hasRecipe = dish?.mode === "cook-in" && !!RECIPE_DETAILS[dish.id];
+  const hasRecipe = !!dish && !!recipeFor(dish);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const recipeY = useRef(0);
 
@@ -205,11 +205,11 @@ function ResultScreen({ result }: { result: ReturnType<typeof resultFor> }) {
                       </View>
                     )}
                   </View>
-                  <Text style={styles.dishDesc}>{description}</Text>
-                  <View style={styles.priceCard}>
+                  {!!description && <Text style={styles.dishDesc}>{description}</Text>}
+                  {!!dish.price && <View style={styles.priceCard}>
                     <Ionicons name="pricetag" size={16} color={Colors.accentGold} />
                     <Text style={styles.priceText}>~{dish.price}/serving</Text>
-                  </View>
+                  </View>}
                 </>
               ) : dish.placeReference ? (
                 <Text style={styles.dishDesc}>{description}</Text>

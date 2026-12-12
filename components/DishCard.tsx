@@ -215,10 +215,12 @@ export function DishCard({
         )}
         <View style={styles.metaRow}>
           <Text style={styles.metaText}>{dish.cuisine}</Text>
-          <Text style={styles.metaDot}>·</Text>
-          <Text style={[styles.metaText, styles.metaPrice]}>
-            {dish.mode === "cook-in" ? `~${dish.price}/serving` : dish.price}
-          </Text>
+          {!!dish.price && <>
+            <Text style={styles.metaDot}>·</Text>
+            <Text style={[styles.metaText, styles.metaPrice]}>
+              {dish.mode === "cook-in" ? `~${dish.price}/serving` : dish.price}
+            </Text>
+          </>}
           {!!dish.rating && dish.rating > 0 && (
             <>
               <Text style={styles.metaDot}>·</Text>

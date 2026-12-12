@@ -24,7 +24,7 @@ export function dishImagePlan(dish: Dish, failedPhoto?: string) {
   const photo = source === failedPhoto ? undefined : source;
   // The server includes this caption for older clients. A legacy room or
   // failed item photo may also put an illustration on screen.
-  const description = !photo && illustration && !dish.description?.startsWith(ILLUSTRATION_LABEL)
+  const description = dish.notes ? dish.notes.ingredients.slice(0, 3).join(" · ") : !photo && illustration && !dish.description?.startsWith(ILLUSTRATION_LABEL)
     ? [ILLUSTRATION_LABEL, dish.description].filter(Boolean).join(" · ")
     : dish.description;
   return { table, illustration, photo, description };

@@ -13,7 +13,8 @@ import { DishCard, type DishCardHandle } from "./DishCard";
 import { GroundedSource } from "./GroundedSource";
 import { PlacesAttribution } from "./PlacesAttribution";
 import { SuggestedDishLabel } from "./SuggestedDishLabel";
-import { decodeDeck } from "@/shared/menu-deck";
+import { createDeck, shareRecipes } from "@/lib/create-deck";
+import { MyRecipes } from "./MyRecipes";
 import { likesNeeded } from "@/shared/voting";
 import { DineOptions } from "./DineOptions";
 import { HowItWorks, type TourStep } from "./HowItWorks";
@@ -54,7 +55,7 @@ import {
 import { useSwipeRoom } from "@/lib/use-swipe-room";
 import type { SessionState, WsMessage } from "@/lib/websocket";
 
-type Panel = "friends" | "settings" | "round" | "switch" | "likes" | "history" | "detail" | "sample" | null;
+type Panel = "recipes" | "friends" | "settings" | "round" | "switch" | "likes" | "history" | "detail" | "sample" | null;
 type Tour = { step: TourStep; deck: DeckState };
 const LAST_MODE = "lastSoloMode";
 
@@ -78,14 +79,6 @@ function cookDeck(): DeckState {
 function resolveUserId(identity: (RoomIdentity & { code: string }) | null, code?: string): string {
   const normalized = code?.toUpperCase();
   return normalized && identity?.code === normalized ? identity.memberId : "";
-}
-async function createDeck(body: object): Promise<{ code: string; dishes: Dish[]; session: SessionState }> {
-  const res = await apiRequest("POST", "/api/sessions", { ...body, swipeFirst: true, supportsMenuDeck: true });
-  const room = await res.json();
-  if (room.dishes) room.dishes = decodeDeck(room.dishes);
-  if (room.session?.status !== "swiping" || !room.dishes?.length)
-    throw new Error("This server couldn’t open your deck. Try again shortly.");
-  return room;
 }
 
 export function SwipeScreen({ initialCode }: { initialCode?: string }) {
@@ -429,7 +422,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     }
     void run(() => loadPlaces(next));
   }
-  async function invite(expectedCount: number | null) {
+  async function invite(expectedCount: number | null, consent = false) {
     if (deck.shared && connected && deck.code) {
       dispatchRoom({ type: "set_notice", notice: await shareSessionCode(deck.code) });
       return;
@@ -439,11 +432,8 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       const current = roomStateRef.current.deck;
       let createdRoom: { code: string; dishes: Dish[]; session: SessionState } | undefined;
       if (!current.code && current.mode === "cook-in") {
-        const found = await createDeck({ mode: "cook-in", expectedCount, recipeOrder: current.dishes.map((d) => d.id) });
-        if (expectedCount && found.session.expectedCount !== expectedCount)
-          throw new Error("This server doesn’t support planned groups yet. Choose Automatic or try again later.");
+        createdRoom = await shareRecipes(current, expectedCount, consent);
         if (!mounted.current) return;
-        createdRoom = { code: found.code, dishes: found.dishes, session: found.session };
       } else if (roomStateRef.current.lost || !current.code) {
         throw new Error("This restaurant deck expired. Refresh nearby places to start another.");
       }
@@ -578,7 +568,9 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }
   function newRound() {
     if (!deck.code) {
-      switchDeck(cookDeck());
+      switchDeck(deck.shortlist
+        ? { ...deck, dishes: [...deck.dishes].sort(() => Math.random() - 0.5), dishIndex: 0, history: [], round: deck.round + 1 }
+        : cookDeck());
       return;
     }
     if (room.send({ type: "new_round" })) dispatchRoom({ type: "set_loading_round", loading: true });
@@ -605,6 +597,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     cook={cook} shared={deck.shared} onBack={tour.step !== "swipe" && !outgoing ? backInTour : undefined} onClose={closeTutorial} />;
   const practiceCard = !tour || tour.step === "swipe";
   const titles = {
+    recipes: "My Recipes",
     history: "Your swipes",
     friends: deck.shared ? "Your group" : "Swipe together",
     settings: "Nearby restaurants",
@@ -893,12 +886,19 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               {count}/{cards.length} {unit}{cards.length !== 1 && (unit === "dish" ? "es" : "s")}
             </Text>
           )}
+          {!deck.shared && cook && !tour && (
+            <Pressable accessibilityRole="button" accessibilityLabel="My Recipes" style={s.quiet}
+              disabled={busy || !!outgoing} onPress={() => open("recipes")}>
+              <Ionicons name={deck.shortlist ? "bookmark" : "bookmark-outline"} size={tablet ? 23 : 18} color={Colors.accent} />
+              <Text style={s.link} maxFontSizeMultiplier={1.6}>My Recipes{deck.shortlist ? " (" + cards.length + ")" : ""}</Text>
+            </Pressable>
+          )}
           {likes.length ? (
             <Pressable accessibilityRole="button" style={s.quiet} onPress={() => open("likes")}>
-              <Text style={s.link}>Your likes ({likes.length})</Text>
+              <Text style={s.link} maxFontSizeMultiplier={1.6}>Your likes ({likes.length})</Text>
             </Pressable>
           ) : (
-            !deck.shared && !resumeDine && <Text style={s.hint}>{cook ? "Swipe left to pass, right to like." : "Like a dish. Match on the restaurant."}</Text>
+            !deck.shared && !resumeDine && (!cook || tour) && <Text style={s.hint}>{cook ? "Swipe left to pass, right to like." : "Like a dish. Match on the restaurant."}</Text>
           )}
         </View>
         {!panel && guide}
@@ -909,6 +909,10 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               <Text accessibilityLiveRegion="polite" style={sheetStyles.error}>
                 {notice}
               </Text>
+            )}
+            {panel === "recipes" && !deck.shared && (
+              <MyRecipes active={deck.shortlist ? deck.dishes : []} hasVotes={!!count}
+                onStart={dishes => switchDeck(dishes ? { ...cookDeck(), dishes, shortlist: true } : cookDeck())} />
             )}
             {panel === "friends" && (
               <SessionPanel
@@ -925,9 +929,10 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                   if (!tour) rerollAlias();
                 }}
                 onSetSize={(expectedCount) => !tour && send({ type: "set_group_size", expectedCount, round: deck.round })}
-                onInvite={(expectedCount) => {
+                personalNames={!tour && !deck.shared ? deck.dishes.filter(d => d.notes).map(d => d.name) : []}
+                onInvite={(expectedCount, consent) => {
                   if (tour) closeTutorial();
-                  else void invite(expectedCount);
+                  else void invite(expectedCount, consent);
                 }}
                 onJoin={join}
                 onLeave={leaveGroup}
@@ -1098,5 +1103,5 @@ const s = StyleSheet.create({
     alignItems: "center",
   },
   dim: { opacity: 0.4 },
-  footer: { minHeight: 44, flexDirection: "row", justifyContent: "space-evenly", alignItems: "center", gap: 8 },
+  footer: { minHeight: 44, flexWrap: "wrap", flexDirection: "row", justifyContent: "space-evenly", alignItems: "center", gap: 8 },
 });

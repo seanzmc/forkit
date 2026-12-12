@@ -21,6 +21,7 @@ export function SessionPanel({
   busy,
   onRerollAlias,
   onInvite,
+  personalNames,
   onSetSize,
   onJoin,
   onLeave,
@@ -38,7 +39,8 @@ export function SessionPanel({
   count: number;
   busy: boolean;
   onRerollAlias: () => void;
-  onInvite: (expectedCount: number | null) => void;
+  onInvite: (expectedCount: number | null, consent: boolean) => void;
+  personalNames: string[];
   onSetSize: (expectedCount: number | null) => boolean;
   onJoin: (code: string) => void;
   onLeave: () => void;
@@ -48,6 +50,7 @@ export function SessionPanel({
   tourTarget?: React.Ref<React.ComponentRef<typeof View>>;
 }) {
   const tablet = useTabletLayout();
+  const [confirm, setConfirm] = useState(false);
   const [joining, setJoining] = useState(false);
   const [code, setCode] = useState("");
   const [plan, setPlan] = useState<number | null>(null);
@@ -65,6 +68,14 @@ export function SessionPanel({
     if (!session) setPlan(draft);
     setDraft(undefined);
   }
+  if (confirm && !shared && personalNames.length) return <>
+    <Text style={s.label}>Share these personal recipes?</Text>
+    {personalNames.map((name, index) => <Text key={index} style={s.secondary}>• {name}</Text>)}
+    <Text style={s.secondary}>Anyone with the code can join the vote and see the names, servings, ingredients and steps. ForkIt keeps a copy until the room expires. Edits on your device won’t change it.</Text>
+    <Text style={s.secondary}>Only share recipes you can share. Leave out private details.</Text>
+    <SheetButton label="Share recipes and invite" primary disabled={busy} onPress={() => onInvite(expected ?? null, true)} />
+    <SheetButton label="Keep private" disabled={busy} onPress={() => setConfirm(false)} />
+  </>;
   return (
     <>
       {shared && session?.members.some((m) => m.id === userId) && (
@@ -80,7 +91,7 @@ export function SessionPanel({
         cue
         primary
         label={shared ? "Share invite" : "Invite a friend"}
-        onPress={() => onInvite(expected ?? null)}
+        onPress={() => personalNames.length ? setConfirm(true) : onInvite(expected ?? null, false)}
         disabled={busy || (shared && !connected) || (editable && draft !== undefined)}
       /> : <Text style={s.secondary}>Find places first to share a restaurant deck.</Text>}
       <View pointerEvents={tourTarget ? "none" : "auto"} aria-hidden={!!tourTarget}

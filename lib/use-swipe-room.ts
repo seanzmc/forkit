@@ -76,6 +76,7 @@ export function useSwipeRoom(
             reconnectToken,
             supportsSwipeCounts: true,
             supportsMenuDeck: true,
+            supportsPersonalRecipes: true,
             ...sent,
           })
         );
