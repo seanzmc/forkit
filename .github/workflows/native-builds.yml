@@ -41,7 +41,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: package.json
+          node-version: 24
           package-manager-cache: false
 
       - name: Check release versions
@@ -106,7 +106,7 @@ jobs:
         run: |
           : "${EXPO_TOKEN:?Missing EXPO_TOKEN}"
           npx eas-cli@latest build --platform "$PLATFORM" --profile production \
-            --local --non-interactive --output "$RUNNER_TEMP/$BINARY"
+            --local --non-interactive --freeze-credentials --output "$RUNNER_TEMP/$BINARY"
           test -s "$RUNNER_TEMP/$BINARY"
 
       - name: Submit this build
