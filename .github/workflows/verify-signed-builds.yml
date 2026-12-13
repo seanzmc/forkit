@@ -1,0 +1,134 @@
+name: Verify signed builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Build and verify
+        type: choice
+        required: true
+        default: both
+        options: [both, ios, android]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-signed-builds
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'seanzmc/forkit' && github.ref == 'refs/heads/main'
+    name: Verify ${{ matrix.platform }}
+    environment: native-verification
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.platform == 'both' && '["ios","android"]' || inputs.platform == 'ios' && '["ios"]' || '["android"]') }}
+    runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check signing prerequisites
+        env:
+          HAS_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
+          HAS_FIREBASE: ${{ secrets.GOOGLE_SERVICES_JSON != '' }}
+        run: |
+          if [[ "$HAS_TOKEN" != true ]]; then
+            echo "::error::Set EXPO_TOKEN in native-verification."
+            exit 1
+          fi
+          if [[ "$RUNNER_OS" == Linux && "$HAS_FIREBASE" != true ]]; then
+            echo "::error::Set GOOGLE_SERVICES_JSON in native-verification."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check iOS tools
+        if: matrix.platform == 'ios'
+        run: |
+          xcodebuild -version
+          pod --version
+          command -v fastlane || brew install fastlane
+
+      - name: Prepare verification build without advancing remote build numbers
+        run: |
+          npm ci
+          node <<'NODE'
+          const config = require('./eas.json');
+          config.build.production.autoIncrement = false;
+          require('fs').writeFileSync('eas.json', JSON.stringify(config, null, 2));
+          NODE
+
+      - name: Prepare Android Firebase file outside checkout
+        if: matrix.platform == 'android'
+        env:
+          FIREBASE_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          node <<'NODE'
+          try {
+            const data = JSON.parse(process.env.FIREBASE_JSON);
+            const pkg = require('./app.json').expo.android.package;
+            if (!data.client.some(c => c.client_info.android_client_info?.package_name === pkg)) {
+              throw new Error();
+            }
+          } catch {
+            console.error('::error::Expected the Firebase google-services.json for ForkIt Android.');
+            process.exit(1);
+          }
+          NODE
+          umask 077
+          printf '%s' "$FIREBASE_JSON" > "$RUNNER_TEMP/google-services.json"
+          echo "GOOGLE_SERVICES_JSON=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
+
+      - name: Build with existing Expo signing credentials
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          extension=aab
+          if [[ "$PLATFORM" == ios ]]; then extension=ipa; fi
+          npx --yes eas-cli@latest build --platform "$PLATFORM" --profile production \
+            --local --non-interactive --freeze-credentials --output "$RUNNER_TEMP/ForkIt.$extension"
+
+      - name: Verify App Store IPA signature and identity
+        if: matrix.platform == 'ios'
+        run: |
+          ditto -x -k "$RUNNER_TEMP/ForkIt.ipa" "$RUNNER_TEMP/unpacked"
+          apps=("$RUNNER_TEMP"/unpacked/Payload/*.app)
+          [[ ${#apps[@]} == 1 && -d "${apps[0]}" ]]
+          codesign --verify --deep --strict --verbose=2 "${apps[0]}"
+          identity=$(codesign -dv --verbose=4 "${apps[0]}" 2>&1)
+          grep -Fx "Identifier=$(node -p "require('./app.json').expo.ios.bundleIdentifier")" <<< "$identity"
+          grep -Fx "TeamIdentifier=$(node -p "require('./eas.json').submit.production.ios.appleTeamId")" <<< "$identity"
+          grep -E '^Authority=Apple Distribution:' <<< "$identity"
+          echo "Verified iOS distribution signature, bundle ID and team for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify signed Android App Bundle
+        if: matrix.platform == 'android'
+        run: |
+          bundle="$RUNNER_TEMP/ForkIt.aab"
+          unzip -tq "$bundle" base/manifest/AndroidManifest.xml
+          # Android upload keys are usually self-signed. Reject unsigned entries
+          # and signature failures even when jarsigner exits successfully.
+          result=$(jarsigner -J-Duser.language=en -verify "$bundle")
+          grep -Fx 'jar verified.' <<< "$result"
+          if grep -Ei 'unsigned entries|has expired|not yet valid|disabled algorithm' <<< "$result"; then
+            exit 1
+          fi
+          echo "Verified Android bundle signature and manifest presence for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+          keytool -J-Duser.language=en -printcert -jarfile "$bundle" | grep -m1 'SHA256:' >> "$GITHUB_STEP_SUMMARY"

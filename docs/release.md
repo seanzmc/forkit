@@ -29,6 +29,17 @@ How code reaches the server, the stores and testers. Rules every change must fol
 - **Tester guides**: `website/templates/testers-guide.html` (iPhone) and `website/templates/android-testers-guide.html` (Play closed test) are served by the website at https://forkit.seanzmc.com/iphone and https://forkit.seanzmc.com/android, so edits go live on the website service’s next successful deploy. Nothing is republished by hand.
 - **Android tester sign-ups** use the "Get Forkit on Android" Google Form. Its confirmation links to the testers Google Group, then to Play opt-in. The [bound Apps Script](../scripts/android-testers/README.md) checks membership every 15 minutes, emails install instructions on confirmation, and sends one reminder after 24 hours to pending nonmembers. Only overdue signups and delivery exceptions go in the owner summary. "Item not found" happens after opt-in, so the wait and force-stop advice belongs between **Become a tester** and **Install**. Sync script changes to the response Sheet. New testers and referrals use the form.
 
+## Verify signing on GitHub without releasing
+
+In GitHub Settings → Environments, create `native-verification`, restrict deployments to the `main` branch only and add these **environment secrets**:
+
+- `EXPO_TOKEN` — an Expo access token with access to ForkIt's existing signing credentials.
+- `GOOGLE_SERVICES_JSON` — the raw contents of the Android Firebase `google-services.json`. Do not use a service-account key or a path.
+
+Under Actions → [Verify signed builds](../.github/workflows/verify-signed-builds.yml) → Run workflow, choose `main` and `both` (or retry one platform). GitHub runs EAS locally on each runner with the production profile, disables auto-increment in the temporary copy and freezes credentials. It never submits, publishes an update or saves binaries as public artifacts.
+
+Check both job summaries. Compare Android's SHA-256 with the **upload key certificate** in Play Console. The iOS check verifies the signature, distribution identity, team and bundle ID. Passing confirms signing only. Store acceptance, installation and runtime behavior require separate testing.
+
 ## Building and submitting by hand
 
 For a local production-mode server, run `npm run server:build` then `npm run server:prod`. If testing static Expo Go manifests, set `EXPO_PUBLIC_DOMAIN` and run `npm run expo:static:build` first. See [Railway build commands](../.railway/railway.ts) for hosted services.
