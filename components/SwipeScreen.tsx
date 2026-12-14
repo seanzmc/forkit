@@ -594,6 +594,10 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     setDetail(item);
     open("detail");
   }
+  function openFriends() {
+    if (tour) advanceTour("invite");
+    open("friends");
+  }
   const members = deck.session?.members ?? [];
   const complete = !top && cards.length > 0;
   const expected = deck.session ? deck.session.expectedCount : deck.plannedCount;
@@ -845,34 +849,31 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               color={Colors.textSecondary}
             />
           </Pressable>}
-          <View>
-            <CuePressable
-              ref={tour?.step === "friends" ? target : undefined}
-              accessibilityRole="button"
-              accessibilityLabel={groupLabel}
-              disabled={busy || (!!tour && tour.step !== "friends")}
-              style={s.friends}
-              onPress={() => {
-                if (tour) advanceTour("invite");
-                open("friends");
-              }}
-            >
-              <Ionicons name="people-outline" size={tablet ? 24 : 19} color={Colors.accent} />
-              {available >= 350 ? <Text maxFontSizeMultiplier={tablet ? 1.6 : 1.15} style={s.link}>{groupLabel}</Text>
-                : <Text maxFontSizeMultiplier={1.1} style={s.link}>{deck.shared ? members.length : "Friends"}</Text>}
-            </CuePressable>
-            {inviteTip === "visible" && canSuggestInvite && (
-              <View pointerEvents="none" style={s.inviteTipAnchor}>
-                <Text accessibilityLiveRegion="polite" style={s.inviteTip}>{INVITE_TIP}</Text>
-                <View style={s.inviteTipPointer} />
-              </View>
-            )}
-          </View>
+          <CuePressable
+            ref={tour?.step === "friends" ? target : undefined}
+            accessibilityRole="button"
+            accessibilityLabel={groupLabel}
+            disabled={busy || (!!tour && tour.step !== "friends")}
+            style={s.friends}
+            onPress={openFriends}
+          >
+            <Ionicons name="people-outline" size={tablet ? 24 : 19} color={Colors.accent} />
+            {available >= 350 ? <Text maxFontSizeMultiplier={tablet ? 1.6 : 1.15} style={s.link}>{groupLabel}</Text>
+              : <Text maxFontSizeMultiplier={1.1} style={s.link}>{deck.shared ? members.length : "Friends"}</Text>}
+          </CuePressable>
           </View>
         </View>
         <View style={s.stack}>
           {leaving && renderPage(leaving)}
           {renderPage(deck)}
+          {/* Keep the entire tap target within its parent's bounds on native. */}
+          {inviteTip === "visible" && canSuggestInvite && (
+            <Pressable accessibilityRole="button" accessibilityLabel={INVITE_TIP}
+              style={s.inviteTipAnchor} onPress={openFriends}>
+              <Text accessibilityLiveRegion="polite" style={s.inviteTip}>{INVITE_TIP}</Text>
+              <View pointerEvents="none" style={s.inviteTipPointer} />
+            </Pressable>
+          )}
         </View>
         <View style={s.actions}>
           <Pressable
@@ -1072,14 +1073,14 @@ const s = StyleSheet.create({
   headerEnd: { flexDirection: "row", alignItems: "center", gap: 2 },
   sound: { width: 40, minHeight: 44, alignItems: "center", justifyContent: "center" },
   friends: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 },
-  inviteTipAnchor: { position: "absolute", top: "100%", right: 0, left: 0, alignItems: "center", paddingTop: 6 },
+  inviteTipAnchor: { position: "absolute", top: 0, right: 0, paddingTop: 6, zIndex: 1 },
   inviteTip: {
     alignSelf: "flex-end", width: 210, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9,
     backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.accent,
     color: Colors.text, fontFamily: "Poppins_500Medium", fontSize: 14, lineHeight: 20,
   },
   inviteTipPointer: {
-    position: "absolute", top: 1, width: 11, height: 11, transform: [{ rotate: "45deg" }],
+    position: "absolute", top: 1, right: 32, width: 11, height: 11, transform: [{ rotate: "45deg" }],
     backgroundColor: Colors.surfaceElevated, borderColor: Colors.accent, borderTopWidth: 1, borderLeftWidth: 1,
   },
   link: { color: Colors.accent, fontFamily: "Poppins_600SemiBold", fontSize: 14 },
