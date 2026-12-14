@@ -246,7 +246,7 @@ export function DishCard({
         <PlacesAttribution dish={dish} photoShown={photoShown} />
       </View>
       {onViewDetails && (!dining || summary) && (
-        <Pressable style={[styles.recipe, tablet && styles.tabletRecipe, dining && count > 1 && styles.dishDetails]} accessibilityRole="button" disabled={recipeDisabled} onPress={() => onViewDetails(dish)}>
+        <Pressable style={[styles.recipe, tablet && styles.tabletRecipe, count > 1 && styles.dishDetails]} accessibilityRole="button" disabled={recipeDisabled} onPress={() => onViewDetails(dish)}>
           <Text style={styles.recipeText}>{detailsLabel}</Text>
         </Pressable>
       )}
