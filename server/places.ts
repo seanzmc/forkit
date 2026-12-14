@@ -11,6 +11,7 @@ import { isUsAddress, withMenuArtwork } from "../shared/menu-art";
 import { safeGoogleMapsUrl, safeWebUrl } from "../shared/safe-url";
 
 const GOOGLE_API_KEY = process.env.GOOGLE_PLACES_API_KEY || "";
+const DINE_OUT_DIAGNOSTICS = process.env.DINE_OUT_DIAGNOSTICS === "true";
 const PLACES_API_BASE = "https://places.googleapis.com/v1";
 const PLACES_SEARCH_TIMEOUT_MS = 10_000;
 const PLACES_PAGE_SIZE = 20;
@@ -180,25 +181,35 @@ export async function fetchNearbyRestaurants(
     return { dishes: shuffleDishes(meal), sample: "lookup-failed" };
   }
 
+  const startedAt = DINE_OUT_DIAGNOSTICS ? performance.now() : 0;
   const search = { lat, lng, radius: radiusMeters, meal, when };
   const deadline = AbortSignal.timeout(PLACES_SEARCH_TIMEOUT_MS);
   const popular = await searchBatch(search, clientKey, exclude, deadline);
+  const popularDone = DINE_OUT_DIAGNOSTICS ? performance.now() : 0;
   // Only a full page suggests there are more results inside this circle.
   // Count restaurants after menu selection, not dishes or raw Places hits.
   const extra = popular.counts?.returned === PLACES_PAGE_SIZE &&
     popular.counts.kept < TARGET_RESTAURANTS && !deadline.aborted
     ? await searchBatch(search, clientKey, exclude, deadline, popular.dishes)
     : undefined;
-  // Pair the two searches without storing a room identifier or query parameters.
-  console.info(JSON.stringify({
-    event: "dine-out-search",
-    popular: popular.counts ?? popular.sample,
-    fastFood: extra?.counts ?? extra?.sample,
-  }));
+  const extraDone = DINE_OUT_DIAGNOSTICS && extra ? performance.now() : 0;
   const dishes = extra ? popular.dishes.concat(extra.dishes) : popular.dishes;
-  return dishes.length
+  const result = dishes.length
     ? { dishes }
     : { dishes: shuffleDishes(meal), sample: popular.sample };
+  if (DINE_OUT_DIAGNOSTICS) {
+    // Include queueing, filtering and menus in each phase. No query or room identifiers.
+    console.info(JSON.stringify({
+      event: "dine-out-search",
+      popular: popular.counts ?? popular.sample,
+      fastFood: extra?.counts ?? extra?.sample,
+      popularMs: Math.round(popularDone - startedAt),
+      fastFoodMs: extra ? Math.round(extraDone - popularDone) : null,
+      totalMs: Math.round(performance.now() - startedAt),
+      additionalRestaurants: extra?.counts?.kept ?? 0,
+    }));
+  }
+  return result;
 }
 
 function searchCounts(returned: number) {
@@ -315,7 +326,7 @@ async function searchBatch(
         if (menu) grounded.set(pi, menu);
       })
     );
-    if (grounded.size > 0) {
+    if (DINE_OUT_DIAGNOSTICS && grounded.size > 0) {
       console.log(`Grounded dishes for ${grounded.size}/${places.length} places`);
     }
 
@@ -337,7 +348,7 @@ async function searchBatch(
           if (items) chainMenus.set(nameAt(pi), items);
         })
     );
-    if (chainMenusEnabled()) {
+    if (DINE_OUT_DIAGNOSTICS && chainMenusEnabled() && !supplement) {
       console.log(`Chain menu items for ${chainMenus.size}/${places.length} places`);
     }
 

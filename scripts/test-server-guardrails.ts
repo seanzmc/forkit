@@ -726,13 +726,14 @@ describe("queued concurrency gate and async Places slot (N3)", () => {
 
 describe("Dine Out discovery and artwork", () => {
   // Places reads its keys at import. Run each fixture with providers offline.
-  function runFixture(script: string) {
+  function runFixture(script: string, diagnostics?: string) {
     return execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e",
       "const searchLogs = []; console.info = line => searchLogs.push(JSON.parse(line));\n" + script], {
       encoding: "utf8",
       env: {
         ...process.env,
         GOOGLE_PLACES_API_KEY: "test-key",
+        DINE_OUT_DIAGNOSTICS: diagnostics,
         ENABLE_GEMINI_MENU_GROUNDING: "false",
         ENABLE_SPOONACULAR_MENUS: "false",
       },
@@ -742,6 +743,8 @@ describe("Dine Out discovery and artwork", () => {
   it("fills a sparse late dinner within 10 miles and reports each drop without identifying places", () => {
     const out = runFixture(`
       const { fetchNearbyRestaurants } = await import("./server/places.ts");
+      let now = 100;
+      Object.defineProperty(performance, "now", { value: () => now });
       const place = (id, text, close = 1) => ({
         id, displayName: { text }, formattedAddress: "Private Road, FL, USA",
         types: ["fast_food_restaurant"],
@@ -764,12 +767,13 @@ describe("Dine Out discovery and artwork", () => {
       const calls = [];
       globalThis.fetch = async (_, options) => {
         calls.push(JSON.parse(options.body));
+        now += calls.length === 1 ? 125 : 48;
         return Response.json({ places: calls.length === 1 ? popular : nearby });
       };
       const room = await fetchNearbyRestaurants(28.12345, -82.12345, 16093, "dinner",
         { day: 1, minutes: 23*60+43 }, new Set(["old", "already shown"]), "private-client");
       process.stdout.write(JSON.stringify({ calls, room, searchLogs }));
-    `);
+    `, "true");
     const { calls, room, searchLogs } = JSON.parse(out);
     assert.equal(calls.length, 2);
     assert.equal(calls[0].rankPreference, "POPULARITY");
@@ -784,11 +788,28 @@ describe("Dine Out discovery and artwork", () => {
     assert.ok(dishes.filter(d => d.placeId?.startsWith("chain")).every(d => d.menuSource === "curated"));
     assert.deepEqual(searchLogs, [{
       event: "dine-out-search",
+      popularMs: 125, fastFoodMs: 48, totalMs: 173, additionalRestaurants: 7,
       popular: { returned: 20, invalid: 1, seen: 1, closed: 14, duplicate: 0,
         noMenu: 1, kept: 3, fastFoodReturned: 17, fastFoodClosed: 14, fastFoodNoMenu: 1, fastFoodKept: 0 },
       fastFood: { returned: 13, invalid: 0, seen: 1, closed: 1, duplicate: 3,
         noMenu: 1, kept: 7, fastFoodReturned: 13, fastFoodClosed: 1, fastFoodNoMenu: 1, fastFoodKept: 7 },
     }]);
+  });
+
+  it("keeps diagnostics off by default and preserves lookup errors", () => {
+    const script = `
+      const { fetchNearbyRestaurants } = await import("./server/places.ts");
+      const errors = [];
+      console.error = line => errors.push(line);
+      globalThis.fetch = async () => new Response("private", { status: 503 });
+      const room = await fetchNearbyRestaurants(28, -82, 16093, "dinner", null);
+      process.stdout.write(JSON.stringify({ sample: room.sample, searchLogs, errors }));
+    `;
+    for (const flag of [undefined, "false", "1"]) {
+      assert.deepEqual(JSON.parse(runFixture(script, flag)), {
+        sample: "lookup-failed", searchLogs: [], errors: ["Google Places API error: HTTP 503"],
+      });
+    }
   });
 
   it("bounds supplemental work, keeps real results on failure and can rescue an entirely closed page", () => {
@@ -814,14 +835,16 @@ describe("Dine Out discovery and artwork", () => {
           }] });
         };
         const room = await fetchNearbyRestaurants(28, -82, 16093, "dinner", null, undefined, scenario);
+        const log = searchLogs.at(-1);
         results.push([calls, new Set(room.dishes.map(d => d.placeId)).size, room.sample ?? "real",
-          searchLogs.at(-1).fastFood?.kept ?? searchLogs.at(-1).fastFood ?? "skipped", placesConcurrency.inFlight]);
+          log.fastFood?.kept ?? log.fastFood ?? "skipped", placesConcurrency.inFlight,
+          log.fastFoodMs === null, log.additionalRestaurants]);
       }
       process.stdout.write(JSON.stringify(results));
-    `);
+    `, "true");
     assert.deepEqual(JSON.parse(out), [
-      [1, 10, "real", "skipped", 0], [2, 1, "real", 1, 0],
-      [2, 3, "real", "lookup-failed", 0], [1, 1, "real", "busy", 0],
+      [1, 10, "real", "skipped", 0, true, 0], [2, 1, "real", 1, 0, false, 1],
+      [2, 3, "real", "lookup-failed", 0, false, 0], [1, 1, "real", "busy", 0, false, 0],
     ]);
   });
 
