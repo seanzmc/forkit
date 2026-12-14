@@ -48,6 +48,12 @@ const TYPE_TO_CUISINE: Record<string, string> = {
   lebanese_restaurant: "Mediterranean",
   turkish_restaurant: "Turkish",
   american_restaurant: "American",
+  // Bar food (see BAR_FOOD_TYPES): burgers, wings, sandwiches. Without these,
+  // popular grills and pubs (Hattricks, Dave & Buster's) got no cards at all.
+  bar_and_grill: "American",
+  gastropub: "American",
+  pub: "American",
+  sports_bar: "American",
   hamburger_restaurant: "Burgers",
   pizza_restaurant: "Pizza",
   seafood_restaurant: "Seafood",
@@ -94,13 +100,28 @@ function pickSuggestions<T extends { name: string }>(pool: T[], used: Set<string
   return picked;
 }
 
-function suggestedDishesFor(
+// Bar types say little about the food, so they count only when no other
+// type names a cuisine: Bahama Breeze (bar_and_grill, seafood_restaurant)
+// keeps its seafood.
+const BAR_FOOD_TYPES = new Set(["bar_and_grill", "gastropub", "pub", "sports_bar"]);
+
+// The place's primary type goes first: Places doesn't list types in order of
+// importance, and Yard House (primary american_restaurant) lists gastropub,
+// bar_and_grill and vegetarian_restaurant before it, so it got only
+// vegetarian dishes.
+export function suggestedDishesFor(
   types: string[],
   cuisineLabel: string,
-  meal: Meal
+  meal: Meal,
+  primaryType?: string
 ): { name: string; desc: string }[] | null {
-  if (types.includes("fast_food_restaurant")) return null;
-  for (const type of types.filter((t) => typeServes(t, meal))) {
+  if (types.includes("fast_food_restaurant") || primaryType === "fast_food_restaurant") return null;
+  const byPrimary = primaryType ? [primaryType, ...types.filter((t) => t !== primaryType)] : types;
+  const ordered = [
+    ...byPrimary.filter((t) => !BAR_FOOD_TYPES.has(t)),
+    ...byPrimary.filter((t) => BAR_FOOD_TYPES.has(t)),
+  ];
+  for (const type of ordered.filter((t) => typeServes(t, meal))) {
     const dishes = CUISINE_DISHES[TYPE_TO_CUISINE[type]];
     if (dishes) return dishes;
   }
@@ -242,7 +263,7 @@ async function searchBatch(
         "X-Goog-Api-Key": GOOGLE_API_KEY,
         // Only request fields used by discovery and the restaurant cards.
         "X-Goog-FieldMask":
-          "places.id,places.displayName,places.formattedAddress,places.location,places.types,places.rating,places.userRatingCount,places.priceLevel,places.attributions,places.businessStatus,places.primaryTypeDisplayName,places.googleMapsUri,places.nationalPhoneNumber,places.websiteUri,places.regularOpeningHours",
+          "places.id,places.displayName,places.formattedAddress,places.primaryType,places.location,places.types,places.rating,places.userRatingCount,places.priceLevel,places.attributions,places.businessStatus,places.primaryTypeDisplayName,places.googleMapsUri,places.nationalPhoneNumber,places.websiteUri,places.regularOpeningHours",
       },
       body: JSON.stringify({
         ...(supplement
@@ -390,7 +411,7 @@ async function searchBatch(
       const chainItems = menu || !isUsAddress(address) ? undefined
         : chainMenus.get(name) ?? curatedMenu(restaurantName, meal);
 
-      const suggestions = menu || chainItems || supplement ? null : suggestedDishesFor(types, cuisine, meal);
+      const suggestions = menu || chainItems || supplement ? null : suggestedDishesFor(types, cuisine, meal, place.primaryType);
       if (!menu?.dishes.length && !chainItems?.length && !suggestions?.length) {
         counts.noMenu++;
         if (types.includes("fast_food_restaurant")) counts.fastFoodNoMenu++;
