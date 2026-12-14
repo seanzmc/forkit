@@ -19,7 +19,7 @@ ForkIt checks:
 - Server-shared modules (`lib/food-data.ts`, `shared/`) must not import React Native.
 - Sessions live in a process-local Map: flag anything that assumes persistence or multiple replicas.
 - Native fingerprint changes (native dep, SDK, `app.json`, `app.config.js`, plugins, `package.json` scripts) need equal `version` and `ios.version` bumps.
-- `[skip eas]` belongs on non-app commit or squash subjects; flag it missing or misplaced.]`
+- `[skip eas]` belongs on non-app commit or squash subjects; flag it missing or misplaced.
 - Data collection or destination changes must update `website/templates/privacy-policy.html` and `store/review-and-privacy.md` in the same PR.
 - Renamed UI labels quoted in the tester guides need the guides updated.
 - Gemini grounding: never send user location; show Maps source links right after grounded dishes; never persist grounded output.
