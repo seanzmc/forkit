@@ -66,6 +66,7 @@ const LAST_MODE = "lastSoloMode";
 const NUDGE_DELAYS = [7000, 15000];
 const SOLO_INVITE_SWIPES = 5;
 const INVITE_TIP = "Tap Friends to invite someone to this room.";
+const TOUR_LABEL = "How it works";
 
 const INITIAL_SETTINGS: DineSettings = { meal: "dinner", deck: "places", radius: 8047 };
 function diningLabels({ meal, radius }: Pick<DineSettings, "meal" | "radius">) {
@@ -195,6 +196,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     // Keep the current card and group visible. A completed deck needs a card
     // to practice on. Room updates continue to go to the live deck throughout.
     const practice = createPracticeDeck(roomStateRef.current.deck, cookDeck);
+    setCue(null);
     setOutgoing(null);
     dispatchRoom({ type: "set_notice", notice: "" });
     setPanel(null);
@@ -611,9 +613,27 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const unit = cook ? "recipe" : byDish ? "dish" : "place";
   const groupLabel = deck.shared && members.length ? `Friends (${members.length})` : "Friends";
   const available = width - insets.left - insets.right;
-  const compactGroupHeader = available < (deck.shared ? 420 : 380) || fontScale > 1.05;
+  // On small phones and at larger text sizes, keep the full tap target
+  // by putting help in the existing row above the card.
+  const helpBesideSound = !sideBar && available >= (fontScale > 1.05 ? 410 : 375);
+  const headerWidth = available - (helpBesideSound ? 46 : 0);
+  const compactGroupHeader = headerWidth < (deck.shared ? 420 : 380) || fontScale > 1.05;
+  const compactFriends = headerWidth < 360 || (headerWidth < 400 && fontScale > 1);
+  const countOnly = deck.shared && compactFriends && (fontScale > 1 || available < (members.length > 9 ? 400 : 390));
   const narrow = available < 360 || (available < 400 && fontScale > 1.1);
-  const friendsIconOnly = !deck.shared && available < 345 && fontScale > 1.1;
+  const friendsIconOnly = !deck.shared && available < 345 && fontScale > 1.05;
+  const tourDisabled = busy || loadingRound || !!outgoing || !!leaving || waitingForHost || !!tour;
+  const help = !sideBar && (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={TOUR_LABEL}
+      disabled={tourDisabled}
+      style={({ pressed }) => [s.headerIcon, !helpBesideSound && s.deckHelp, pressed && s.pressed]}
+      onPress={startTour}
+    >
+      <Ionicons name="help-circle-outline" size={tablet ? 28 : 24} color={Colors.textSecondary} />
+    </Pressable>
+  );
   const guide = focused && tour && <HowItWorks key={tour.step} step={tour.step} target={target} modeTabs={modeTabs}
     cook={cook} shared={deck.shared} sideBar={sideBar} onBack={tour.step !== "swipe" && !outgoing ? backInTour : undefined} onClose={closeTutorial} />;
   const practiceCard = !tour || tour.step === "swipe";
@@ -636,8 +656,8 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     return (
       <View pointerEvents={tour ? "none" : "auto"} aria-hidden={!!tour} style={s.deckBar}>
         {recipes ? (
-          <Text style={s.source} numberOfLines={1} adjustsFontSizeToFit>
-            {page.dishes.length ? recipeSource(page.dishes) + " · " + page.dishes.length : "Recipes"}
+          <Text style={s.source} numberOfLines={narrow ? 2 : 1} adjustsFontSizeToFit>
+            {page.dishes.length ? recipeSource(page.dishes) + "\u00a0·\u00a0" + page.dishes.length : "Recipes"}
           </Text>
         ) : page.session?.sample || (tour && !page.code) ? (
           <Pressable accessibilityRole="button" onPress={() => open("sample")} style={s.sampleLink}>
@@ -646,12 +666,13 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
         ) : (
           <Text style={s.source} numberOfLines={1} adjustsFontSizeToFit>Nearby places</Text>
         )}
+        {!helpBesideSound && help}
         {(!recipes || !page.shared) && <Pressable
           accessibilityRole="button"
           accessibilityLabel={recipes ? "My Recipes" : mealLabel + " · " + radiusLabel}
           disabled={recipes && (busy || !!outgoing)}
           hitSlop={{ top: 4, bottom: 4 }}
-          style={({ pressed }) => [s.control, s.deckControl, tablet && s.tabletControl, pressed && s.pressed]}
+          style={({ pressed }) => [s.control, s.deckControl, tablet && s.tabletControl, narrow && s.narrowControl, pressed && s.pressed]}
           onPress={() => open(recipes ? "recipes" : page.shared ? "round" : "settings")}
         >
           <Ionicons name={recipes ? (page.shortlist ? "bookmark" : "bookmark-outline") : "options-outline"}
@@ -830,6 +851,8 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
         <Stack.Toolbar placement="bottom" tintColor={Colors.accent}>
           <Stack.Toolbar.Spacer />
           {/* Only SF Symbol buttons stay in the Duo's vertical toolbar. */}
+          <Stack.Toolbar.Button icon="questionmark.circle" accessibilityLabel={TOUR_LABEL}
+            disabled={tourDisabled} onPress={startTour} />
           <Stack.Toolbar.Button icon={muted ? "speaker.slash" : "speaker.wave.2"}
             accessibilityLabel={muted ? "Unmute sounds" : "Mute sounds"} onPress={toggleSounds} />
           {likes.length > 0 && <Stack.Toolbar.Button icon="heart.fill"
@@ -844,12 +867,12 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
             disabled={busy || !!outgoing || (!!tour && tour.step !== "mode")}
             compact={compactGroupHeader} onSelect={selectMode} />
           <View style={s.headerEnd}>
+          {helpBesideSound && help}
           {!sideBar && <Pressable
             accessibilityRole="button"
             accessibilityLabel={muted ? "Unmute sounds" : "Mute sounds"}
             disabled={!!tour}
-            hitSlop={4}
-            style={({ pressed }) => [s.sound, pressed && s.pressed]}
+            style={({ pressed }) => [s.headerIcon, pressed && s.pressed]}
             onPress={toggleSounds}
           >
             <Ionicons
@@ -864,12 +887,12 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
             accessibilityLabel={groupLabel}
             disabled={busy || (!!tour && tour.step !== "friends")}
             hitSlop={{ top: 4, bottom: 4 }}
-            style={({ pressed }) => [s.control, tablet && s.tabletControl, narrow && s.narrowControl, pressed && s.pressed]}
+            style={({ pressed }) => [s.control, tablet && s.tabletControl, compactFriends && s.narrowControl, pressed && s.pressed]}
             onPress={openFriends}
           >
             <Ionicons name="people-outline" size={tablet ? 24 : 19} color={Colors.accent} />
-            {!friendsIconOnly && <Text maxFontSizeMultiplier={tablet ? 1.6 : narrow ? 1.1 : 1.15} style={s.controlText}>
-              {narrow && deck.shared ? members.length : groupLabel}
+            {!friendsIconOnly && <Text maxFontSizeMultiplier={tablet ? 1.6 : compactFriends ? 1.1 : 1.15} style={s.controlText}>
+              {countOnly ? members.length : groupLabel}
             </Text>}
           </CuePressable>
           </View>
@@ -972,7 +995,6 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
                 }}
                 onJoin={join}
                 onLeave={leaveGroup}
-                onHelp={() => { open(null); startTour(); }}
                 onHistory={() => open("history")}
                 onClose={() => open(null)}
               />
@@ -1075,7 +1097,8 @@ const s = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, zIndex: 1 },
   switchCopy: { color: "#E8E4DE", fontFamily: "Poppins_400Regular", fontSize: 15, lineHeight: 22 },
   headerEnd: { flexDirection: "row", alignItems: "center", gap: 2, minHeight: 44 },
-  sound: { width: 40, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  headerIcon: { width: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  deckHelp: { marginLeft: "auto" },
   control: {
     minHeight: 36, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12,
     backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border,
