@@ -616,6 +616,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   // On small phones and at larger text sizes, keep the full tap target
   // by putting help in the existing row above the card.
   const helpBesideSound = !sideBar && available >= (fontScale > 1.05 ? 410 : 375);
+  const helpInDeckBar = !sideBar && !helpBesideSound;
   const headerWidth = available - (helpBesideSound ? 46 : 0);
   const compactGroupHeader = headerWidth < (deck.shared ? 420 : 380) || fontScale > 1.05;
   const compactFriends = headerWidth < 360 || (headerWidth < 400 && fontScale > 1);
@@ -628,7 +629,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       accessibilityRole="button"
       accessibilityLabel={TOUR_LABEL}
       disabled={tourDisabled}
-      style={({ pressed }) => [s.headerIcon, !helpBesideSound && s.deckHelp, pressed && s.pressed]}
+      style={({ pressed }) => [s.headerIcon, helpInDeckBar && s.deckHelp, pressed && s.pressed]}
       onPress={startTour}
     >
       <Ionicons name="help-circle-outline" size={tablet ? 28 : 24} color={Colors.textSecondary} />
@@ -650,29 +651,30 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   };
   function deckBar(page: DeckState) {
     const recipes = page.mode === "cook-in";
+    const sourceLines = helpInDeckBar ? 2 : 1;
     const meal = page.session?.meal ?? page.settings?.meal ?? settings.meal;
     const radius = page.session?.radius ?? page.settings?.radius ?? settings.radius;
     const { mealLabel, radiusLabel } = diningLabels({ meal, radius });
     return (
       <View pointerEvents={tour ? "none" : "auto"} aria-hidden={!!tour} style={s.deckBar}>
         {recipes ? (
-          <Text style={s.source} numberOfLines={narrow ? 2 : 1} adjustsFontSizeToFit>
+          <Text style={s.source} numberOfLines={sourceLines} adjustsFontSizeToFit>
             {page.dishes.length ? recipeSource(page.dishes) + "\u00a0·\u00a0" + page.dishes.length : "Recipes"}
           </Text>
         ) : page.session?.sample || (tour && !page.code) ? (
           <Pressable accessibilityRole="button" onPress={() => open("sample")} style={s.sampleLink}>
-            <Text style={s.sample} numberOfLines={1} adjustsFontSizeToFit>Sample places</Text>
+            <Text style={s.sample} numberOfLines={sourceLines} adjustsFontSizeToFit>Sample places</Text>
           </Pressable>
         ) : (
-          <Text style={s.source} numberOfLines={1} adjustsFontSizeToFit>Nearby places</Text>
+          <Text style={s.source} numberOfLines={sourceLines} adjustsFontSizeToFit>Nearby places</Text>
         )}
-        {!helpBesideSound && help}
+        {helpInDeckBar && help}
         {(!recipes || !page.shared) && <Pressable
           accessibilityRole="button"
           accessibilityLabel={recipes ? "My Recipes" : mealLabel + " · " + radiusLabel}
           disabled={recipes && (busy || !!outgoing)}
           hitSlop={{ top: 4, bottom: 4 }}
-          style={({ pressed }) => [s.control, s.deckControl, tablet && s.tabletControl, narrow && s.narrowControl, pressed && s.pressed]}
+          style={({ pressed }) => [s.control, s.deckControl, tablet && s.tabletControl, helpInDeckBar && narrow && s.narrowControl, pressed && s.pressed]}
           onPress={() => open(recipes ? "recipes" : page.shared ? "round" : "settings")}
         >
           <Ionicons name={recipes ? (page.shortlist ? "bookmark" : "bookmark-outline") : "options-outline"}
