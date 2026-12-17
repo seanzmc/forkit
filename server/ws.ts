@@ -144,8 +144,7 @@ export function attachWebSocket(
           }
 
           if (session.shortlist && session.dishes.some(dish => dish.notes)) {
-            if (msg.supportsPersonalRecipes !== true || msg.supportsRecipeSafety !== true ||
-                !isValidReconnectToken(msg.reconnectToken)) {
+            if (msg.supportsRecipeSafety !== true || !isValidReconnectToken(msg.reconnectToken)) {
               ws.send(JSON.stringify({ type: "error", message: "Update ForkIt or use the browser invite for personal recipes." }));
               return;
             }

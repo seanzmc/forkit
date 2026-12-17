@@ -39,8 +39,9 @@ export type SessionState = {
 
 // On join the client sends its code, room-scoped userId, private reconnectToken
 // (never broadcast; required to reclaim a protected member slot),
-// supportsSwipeCounts, supportsMenuDeck, supportsPersonalRecipes and optional pushToken / swipes / round.
-// Personal decks require supportsRecipeSafety and check optional recipeBlocks
+// supportsSwipeCounts, supportsMenuDeck and optional pushToken / swipes / round.
+// supportsRecipeSafety replaces supportsPersonalRecipes. Never send the legacy
+// flag to servers that cannot enforce blocks. Personal decks check recipeBlocks
 // (up to 128 SHA-256 room digests) before returning any shared text or replay.
 // The server assigns a unique preset food alias per room (shown in members[].name) and
 // ignores any free-text name from older clients. Older clients that omit

@@ -160,7 +160,9 @@ async function checkRecipeSelection() {
     return reply.message;
   }
   assert.match(await rejected({}), /Update ForkIt/);
-  const credentials = { supportsPersonalRecipes: true, supportsRecipeSafety: true, reconnectToken: randomUUID() };
+  assert.match(await rejected({ supportsPersonalRecipes: true, reconnectToken: randomUUID() }), /Update ForkIt/);
+  assert.match(await rejected({ supportsRecipeSafety: true }), /Update ForkIt/);
+  const credentials = { supportsRecipeSafety: true, recipeBlocks: [], reconnectToken: randomUUID() };
   assert.match(await rejected({ ...credentials, supportsRecipeSafety: false }), /Update ForkIt/);
   const host = await join(code, "Host", credentials);
   const token = randomUUID();
