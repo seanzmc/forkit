@@ -2,10 +2,10 @@
 
 ## Browser guests and invite pages
 
-The repository can build a same-origin browser guest alongside the room server. CI builds and checks it locally. Activation is a separate hosting change and needs a quiet window as a server restart clears rooms.
+Both room services in [Railway configuration](../.railway/railway.ts) build the API and same-origin browser guest together. CI runs the same two steps and checks the invite, guest entry and assets. Merging the configuration alone does not update Railway. A room server restart clears rooms, so use a quiet window.
 
-1. After approval, use `npm run server:build && node scripts/build-guest.mjs` on the room service, first on staging. Keep one replica. The public website service needs no guest build. Existing app links and `/get` keep their current hosts.
-2. Verify that `dist/guest` is present in the running image. Follow a staging invitation in a new browser, check both devices agree on the deck, refresh, vote and open a result. Verify installed apps still receive universal links. The link page falls back to app and download options without a guest export.
+1. Review `railway config plan`. For first activation, change only the **staging** service's build command to `npm run server:build && node scripts/build-guest.mjs` in Railway after approval. A project-wide apply can change both services at once. Keep one replica and the [staging origin](environment.md#staging-railway-service-forkit-server-staging). The public website service needs no guest build.
+2. Check the deployed commit at `/api/health`. A GET of `/join/DEMO42` must include `href="/swipe/DEMO42"` in the HTML and `/swipe/DEMO42` must serve the app. These route checks do not create a room. Follow a real staging invitation in a new browser, check both devices agree on the deck, refresh, vote and open a result. Verify installed apps still receive universal links. After staging passes, review the plan again before an authorized production rollout and repeat the checks. Without an export the link page falls back to app and download options.
 3. Ship guest changes with a planned room server rollout. The existing watch list deliberately skips client-only edits. Rebuild the guest when its app revision changes and record the served revision, or explicitly widen those watches and the paired sync and deploy checks after reviewing room loss.
 4. To roll back, restore the prior server image and build command. Verify native entry and manual code entry, then the public site. No browser votes or rooms survive a server restart.
 
@@ -70,6 +70,14 @@ The server runs on Railway in project `forkit`: production service `forkit-serve
 Its settings (builder, build and start commands, healthcheck, restart policy, replicas, deploy trigger with "Wait for CI" off, variables left to the dashboard) live in [.railway/railway.ts](../.railway/railway.ts), Railway's Infrastructure as Code; it imports the `railway` dev dependency. Railway never reads that file on deploy: after changing it, run `railway config plan`, check that only the settings you meant to change appear, then `railway config apply`. Settings changed in the dashboard drift from the file, and the next plan shows them. Don't add a `railway.json` or `railway.toml` back: Config as Code is deprecated and would override these settings on every deploy. `railway config plan` always lists the restart policy as changing from `null` to `ON_FAILURE`/10; Railway stores no value when it equals the default, so this is cosmetic.
 
 **Replicas must stay 1.** Session state is an in-memory `Map`, so a second replica would split members of one session across servers. Any deploy of the app server also drops every live session.
+
+### Room service checks for 1.0.9
+
+Run `npm run sync:status -- --rooms` before a rollout and after each service deploys. It fetches `origin/main` and checks staging and production separately. It reads public health, invitation HTML, the browser entry and JavaScript headers without creating or joining a room. It does not call EAS or change Railway.
+
+- A healthy server can still lack a merged fix. Compare the reported revision and changed paths with the intended build. A client-only change may leave the guest bundle behind because it does not trigger a room service deploy. Unrelated documentation changes do not count.
+- The check exits 1 while either service is behind, cannot be verified, lacks the browser invitation or assets, or reports no recipe moderation store. During staged rollout, check the staging line first. A passing line cannot confirm the contents of a cached bundle, private volume durability or human review coverage.
+- Before enabling production, exercise a real staging invitation with the candidate builds. Check browser reload and matching, native link entry, a sparse Dine Out search, and reporting and blocking with fictional recipes. Check the private queue and verify the website and store disclosures. Use the same approved revision for production and repeat the public checks.
 
 ## Website
 

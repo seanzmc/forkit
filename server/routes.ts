@@ -7,11 +7,13 @@ import {
   failedLookupLimiter,
   isValidCoords,
   MAX_ACTIVE_SESSIONS,
+  recipeSafetyLimiter,
   sessionCreateLimiter,
 } from "./limits";
 import { dealDeck, mealTime } from "./matching";
 import { fetchNearbyRestaurants, logIntegrations, MAX_RADIUS_METERS } from "./places";
 import {
+  canReopenPersonalMatch,
   cleanupStaleSessions,
   generateCode,
   getPublicSessionSummary,
@@ -24,6 +26,8 @@ import {
   type Session,
 } from "./sessions";
 import { selectedRecipes } from "../shared/recipe-selection";
+import { RECIPE_TERMS } from "../shared/recipe-safety";
+import { blockKey, publisherKey, RecipeModeration, unsafeRecipe } from "./recipe-moderation";
 import { validGroupSize } from "../shared/voting";
 import { encodeDeck } from "../shared/menu-deck";
 import { attachWebSocket } from "./ws";
@@ -35,13 +39,45 @@ export async function registerRoutes(
   logIntegrations();
 
   const httpServer = createServer(app);
-  attachWebSocket(httpServer, options);
+  const file = (options?.env ?? process.env).RECIPE_MODERATION_DB;
+  let moderation: RecipeModeration | undefined;
+  if (file) {
+    try {
+      moderation = new RecipeModeration(file);
+    } catch {
+      console.error("Recipe moderation unavailable. Personal sharing is paused.");
+    }
+  }
+  attachWebSocket(httpServer, { ...options, moderation });
+
+  if (moderation) {
+    const store = moderation;
+    const sweep = setInterval(() => {
+      try {
+        store.purge();
+        for (const [code, room] of sessions) {
+          if (!room.recipeAuthor || !store.banned(room.recipeAuthor)) continue;
+          sessions.delete(code);
+          for (const member of room.members.values()) {
+            clearTimeout(member.awayTimer);
+            member.ws.send(JSON.stringify({ type: "error", message: "Session not found" }));
+            member.ws.close();
+          }
+        }
+      } catch {
+        console.error("Recipe moderation cleanup failed.");
+      }
+    }, 60_000);
+    sweep.unref();
+    httpServer.once("close", () => { clearInterval(sweep); store.close(); });
+  }
 
   setInterval(cleanupStaleSessions, 300000).unref();
 
   app.get("/api/health", (_req, res) => {
     res.json({
       status: "ok",
+      recipeModeration: !!moderation,
       sessions: sessions.size,
       uptime: Math.round(process.uptime()),
       // Set by Railway for deploys from GitHub. The verify-deploy workflow
@@ -100,11 +136,22 @@ export async function registerRoutes(
     let dishes: Dish[];
     let sample: SampleReason | undefined;
     let search: Session["search"];
+    let recipeAuthor: string | undefined;
 
     if (recipeSelection !== undefined) {
       const selected = selectedRecipes(recipeSelection, req.body.sharePersonalRecipes === true);
       if (!selected || recipeOrder !== undefined || mode !== "cook-in" || swipeFirst !== true) {
         return res.status(400).json({ error: "This shortlist cannot be shared." });
+      }
+      if (selected.some(dish => dish.notes)) {
+        recipeAuthor = publisherKey(req.body.recipePublisher);
+        if (!recipeAuthor || req.body.recipeTerms !== RECIPE_TERMS)
+          return res.status(400).json({ error: "Update ForkIt and accept the recipe sharing rules first." });
+        if (!moderation) return res.status(503).json({ error: "Personal recipe sharing is paused." });
+        if (moderation.banned(recipeAuthor))
+          return res.status(403).json({ error: "Personal recipe sharing is disabled for this device." });
+        if (selected.some(unsafeRecipe))
+          return res.status(422).json({ error: "Remove unsafe language, links or contact details before sharing." });
       }
       dishes = selected;
     } else if (mode === "cook-in") {
@@ -163,6 +210,7 @@ export async function registerRoutes(
       hostId: "",
       expectedCount: expectedCount ?? undefined,
       ...(recipeSelection !== undefined ? { shortlist: true } : {}),
+      recipeAuthor,
       members: new Map(),
       dishes,
       status: swipeFirst === true ? "swiping" : "lobby",
@@ -206,6 +254,25 @@ export async function registerRoutes(
       return res.status(404).json({ error: "Session not found" });
     }
     res.json(getPublicSessionSummary(session));
+  });
+
+  app.post("/api/sessions/:code/recipe-safety", (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const ip = clientIpFromIncoming(req);
+    if (!recipeSafetyLimiter.allow(ip) || !failedLookupLimiter.canAllow(ip)) return res.sendStatus(429);
+    const room = sessions.get(req.params.code.toUpperCase());
+    const { userId, reconnectToken, action, dishId, reason } = req.body ?? {};
+    if (!room?.recipeAuthor || typeof userId !== "string" ||
+        !canReopenPersonalMatch(room, userId, reconnectToken)) {
+      failedLookupLimiter.record(ip);
+      return res.sendStatus(403);
+    }
+    if (action === "block") return res.json({ blockKey: blockKey(room.recipeAuthor) });
+    const dish = room.dishes.find(d => d.id === dishId);
+    if (!moderation) return res.sendStatus(503);
+    if (action !== "report" || !dish || !moderation.report(room.recipeAuthor, dish, reason))
+      return res.sendStatus(400);
+    return res.json({ ok: true });
   });
 
   app.post("/api/sessions/:code/leave", (req, res) => {
