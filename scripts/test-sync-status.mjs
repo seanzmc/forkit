@@ -393,6 +393,13 @@ describe("room release check", () => {
     assert.equal((await check({ files: ["store/app-store.md"] })).ok, true);
   });
 
+  it("flags a public template change as a stale browser export", async () => {
+    const result = await check({ files: ["public/index.html"] });
+    assert.equal(result.ok, false);
+    assert.match(result.detail, /browser app changed \(public\/index\.html\)/);
+    assert.doesNotMatch(result.detail, /server changed/);
+  });
+
   it("finds stale server and guest code independently of the deploy triggers", async () => {
     const result = await check({ files: ["server/places.ts", "components/SwipeScreen.tsx"] });
     assert.equal(result.ok, false);

@@ -189,7 +189,7 @@ export async function checkRoomRelease({ url, main, git, request = fetch }) {
     git(["merge-base", "--is-ancestor", sha, main]);
     for (const [areaLabel, paths] of [
       ["server", [...SERVER_PATHS, "scripts/moderate-recipes.mjs"]],
-      ["browser app", [...CLIENT_PATHS, "scripts/build-guest.mjs"]],
+      ["browser app", [...CLIENT_PATHS, "public", "scripts/build-guest.mjs"]],
     ]) {
       const lag = evaluateLag({ sha, main, paths, areaLabel, git });
       if (lag) problems.push(lag.text);
