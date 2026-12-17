@@ -29,6 +29,7 @@ import { SwipeReview } from "./SwipeReview";
 import { dineRequest, preferredDineSettings, rememberDineSettings, type DineSettings } from "@/lib/dine-out";
 import { mealForTime, shuffleDishes, shuffleRecipes, type Dish, type SessionMode } from "@/lib/food-data";
 import { getRoomIdentity, type RoomIdentity } from "@/lib/member-id";
+import { RecipeSafety } from "./RecipeSafety";
 import { getMatchPushRegistration } from "@/lib/push";
 import { flushPendingLeaves, usePendingLeaveCount } from "@/lib/pending-leaves";
 import { playCue, ringForMatch, setSoundsMuted, useSoundsMuted } from "@/lib/sounds";
@@ -491,6 +492,10 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       delete personal.current["dine-out"];
       switchDeck(personal.current["cook-in"] ?? cookDeck());
     }
+  }
+  function leaveBlockedRoom() {
+    // A block may finish after the voter has moved to a different room.
+    if (mounted.current && roomStateRef.current.deck.code === deck.code) leaveGroup();
   }
   function rerollAlias() {
     if (deck.code) room.send({ type: "reroll_alias" });
@@ -977,6 +982,9 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               <MyRecipes active={deck.shortlist ? deck.dishes : []} hasVotes={!!count}
                 onStart={dishes => switchDeck(dishes ? { ...cookDeck(), dishes, shortlist: true } : cookDeck())} />
             )}
+            {panel === "friends" && !tour && deck.shared && deck.code && (
+              <RecipeSafety key={deck.code} code={deck.code} dishes={deck.dishes} onBlock={leaveBlockedRoom} />
+            )}
             {panel === "friends" && (
               <SessionPanel
                 canInvite={!resumeDine}
@@ -1058,6 +1066,9 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               (detail.mode === "cook-in" ? (
                 <>
                   <RecipeDetails dish={detail} />
+                  {!tour && deck.shared && deck.code && detail.notes && (
+                    <RecipeSafety key={detail.id} code={deck.code} dishes={[detail]} onBlock={leaveBlockedRoom} />
+                  )}
                   {fontScale > 1.4 && !detail.notes && <>
                     <Text style={sheetStyles.label}>{[detail.cuisine, detail.cookTime, detail.difficulty, detail.price && "~" + detail.price + "/serving"].filter(Boolean).join(" · ")}</Text>
                     <Text style={sheetStyles.secondary}>{detail.description}</Text>

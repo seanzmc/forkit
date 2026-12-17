@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { AppState } from "react-native";
 import { getWsUrl, readRoomMessage, type WsMessage } from "./websocket";
 import { clearRoomIdentity } from "./member-id";
+import { recipeJoinOptions } from "./recipe-safety";
 import { flushPendingLeaves, queuePendingLeave } from "./pending-leaves";
 import { forgetSwipes, ownVotesFor, type OwnVotes } from "./swipe-review";
 
@@ -49,6 +50,7 @@ export function useSwipeRoom(
       clearTimeout(timer);
       connecting = true;
       const saved = handlers.current.getJoin().votes ?? (await ownVotesFor(code, userId));
+      const safety = await recipeJoinOptions(code);
       connecting = false;
       if (closed) return;
       // A socket that was closing when this reconnect began never reaches
@@ -77,6 +79,7 @@ export function useSwipeRoom(
             supportsSwipeCounts: true,
             supportsMenuDeck: true,
             supportsPersonalRecipes: true,
+            ...safety,
             ...sent,
           })
         );
