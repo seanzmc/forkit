@@ -32,7 +32,8 @@ app.get("/join/:code", (req, res) => {
   res.redirect(302, `${DEFAULT_PRODUCTION_ORIGIN}/join/${encodeURIComponent(req.params.code)}`);
 });
 
-registerWebsite(app, publicOrigin);
+// Send typed codes straight to the room server, bypassing the website's access logs.
+registerWebsite(app, publicOrigin, DEFAULT_PRODUCTION_ORIGIN);
 
 // The pages use a few of the app's own icons and sounds.
 app.use("/assets", express.static(path.resolve(process.cwd(), "assets"), { maxAge: "7d" }));
