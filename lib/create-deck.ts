@@ -9,7 +9,7 @@ import type { Dish } from "./food-data";
 import type { SessionState } from "./websocket";
 import type { DeckState } from "./swipe-deck-reducer";
 
-export async function createDeck(body: object): Promise<{ code: string; dishes: Dish[]; session: SessionState }> {
+export async function createDeck(body: object): Promise<{ code: string; dishes: Dish[]; session: SessionState; inviteOrigin?: string }> {
   const res = await apiRequest("POST", "/api/sessions", { ...body, swipeFirst: true, supportsMenuDeck: true });
   const room = await res.json();
   if (room.dishes) room.dishes = decodeDeck(room.dishes);
@@ -41,7 +41,8 @@ export async function shareRecipes(deck: DeckState, consent: boolean) {
   const safety = privateCards.length ? { recipeTerms: RECIPE_TERMS, recipePublisher: await recipePublisher() } : {};
   const room = await createDeck({ mode: "cook-in", expectedCount, ...selection, ...safety }).catch(error => {
     if (privateCards.length && error instanceof Error) {
-      if (error.message.startsWith("422:")) throw new Error("Remove unsafe language, links or contact details before sharing.");
+      // The server names the recipe and the part to edit.
+      if (error.message.startsWith("422:")) throw new Error(JSON.parse(error.message.slice(4)).error);
       if (error.message.startsWith("403:")) throw new Error("Recipe sharing is disabled for this device. See Terms and privacy for support.");
     }
     throw error;

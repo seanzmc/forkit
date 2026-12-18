@@ -35,6 +35,7 @@ import { flushPendingLeaves, usePendingLeaveCount } from "@/lib/pending-leaves";
 import { playCue, ringForMatch, setSoundsMuted, useSoundsMuted } from "@/lib/sounds";
 import { apiRequest } from "@/lib/query-client";
 import { shareSessionCode } from "@/lib/share-session";
+import { clearTabHostedRoomCode, forgetTabRoom, setTabHostedRoomCode, setTabRoomCode } from "@/lib/tab-storage";
 import { rememberSwipes, type OwnVotes, type SwipeVote } from "@/lib/swipe-review";
 import {
   applyUndo,
@@ -84,7 +85,15 @@ function resolveUserId(identity: (RoomIdentity & { code: string }) | null, code?
   return normalized && identity?.code === normalized ? identity.memberId : "";
 }
 
-export function SwipeScreen({ initialCode }: { initialCode?: string }) {
+export function SwipeScreen({
+  initialCode,
+  hosted,
+  onLeaveHosted,
+}: {
+  initialCode?: string;
+  hosted?: boolean;
+  onLeaveHosted?: () => void;
+}) {
   const focused = useIsFocused();
   const [roomState, setRoomState] = useState<SwipeRoomState>(() =>
     createSwipeRoomState(initialCode ? guestDeck(initialCode) : cookDeck())
@@ -105,6 +114,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const mounted = useRef(true);
   const locked = useRef(false);
   const sharePending = useRef(false);
+  const hostedCodeRef = useRef<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const [detail, setDetail] = useState<Dish | null>(null);
@@ -299,16 +309,42 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     if (touring || !liveDeck.code || !liveDeck.shared || !connected || !sharePending.current || panel !== "friends") return;
     sharePending.current = false;
     const code = liveDeck.code;
-    void shareSessionCode(code).then((hint) => {
+    void shareSessionCode(code, liveDeck.inviteOrigin).then((hint) => {
       if (mounted.current && roomStateRef.current.deck.code === code) {
         dispatchRoom({ type: "set_notice", notice: hint });
       }
     });
-  }, [connected, dispatchRoom, liveDeck.code, liveDeck.shared, panel, touring]);
+  }, [connected, dispatchRoom, liveDeck.code, liveDeck.inviteOrigin, liveDeck.shared, panel, touring]);
   useEffect(() => {
-    if (Platform.OS !== "web" || initialCode || !focused) return;
-    router.setParams({ room: liveDeck.shared ? liveDeck.code : undefined });
-  }, [focused, initialCode, liveDeck.shared, liveDeck.code]);
+    if (Platform.OS !== "web" || !focused) return;
+    if (initialCode) {
+      if (hosted) {
+        if (liveDeck.shared && liveDeck.code) {
+          hostedCodeRef.current = liveDeck.code;
+          setTabHostedRoomCode(liveDeck.code);
+        } else {
+          if (hostedCodeRef.current) {
+            clearTabHostedRoomCode(hostedCodeRef.current);
+            hostedCodeRef.current = undefined;
+          }
+          router.setParams({ room: undefined });
+        }
+      }
+      return;
+    }
+    if (liveDeck.shared && liveDeck.code) {
+      hostedCodeRef.current = liveDeck.code;
+      if (setTabHostedRoomCode(liveDeck.code)) {
+        router.setParams({ room: "1" });
+      }
+    } else {
+      if (hostedCodeRef.current) {
+        clearTabHostedRoomCode(hostedCodeRef.current);
+        hostedCodeRef.current = undefined;
+      }
+      router.setParams({ room: undefined });
+    }
+  }, [focused, hosted, initialCode, liveDeck.shared, liveDeck.code]);
   const hasVotes = liveDeck.history.length > 0;
   useEffect(() => {
     if (touring || !liveDeck.shared || !connected || !hasVotes || panel) return;
@@ -386,6 +422,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       dishes: found.dishes,
       settings,
       code: found.code,
+      inviteOrigin: found.inviteOrigin,
       session: found.session,
       history: [],
       dishIndex: 0,
@@ -442,13 +479,13 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }
   async function invite(consent: boolean) {
     if (deck.shared && connected && deck.code) {
-      dispatchRoom({ type: "set_notice", notice: await shareSessionCode(deck.code) });
+      dispatchRoom({ type: "set_notice", notice: await shareSessionCode(deck.code, deck.inviteOrigin) });
       return;
     }
     await run(async () => {
       sharePending.current = true;
       const current = roomStateRef.current.deck;
-      let createdRoom: { code: string; dishes: Dish[]; session: SessionState } | undefined;
+      let createdRoom: { code: string; dishes: Dish[]; session: SessionState; inviteOrigin?: string } | undefined;
       if (!current.code && current.mode === "cook-in") {
         createdRoom = await shareRecipes(current, consent);
         if (!mounted.current) return;
@@ -462,7 +499,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   function join(input: string) {
     const code = input.trim().toUpperCase();
     void run(async () => {
-      await apiRequest("GET", "/api/sessions/" + encodeURIComponent(code));
+      await apiRequest("POST", "/api/sessions/lookup", { code });
       if (!mounted.current) return;
       const current = roomStateRef.current.deck;
       if (current.code === code) {
@@ -471,15 +508,30 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
         return;
       }
       personal.current[current.mode] = current;
-      router.push({ pathname: "/swipe/[code]", params: { code } });
+      if (Platform.OS === "web") {
+        if (setTabRoomCode(code)) {
+          router.push("/swipe");
+        } else if (typeof window !== "undefined") {
+          window.location.assign(`/swipe#${code}`);
+        }
+      } else {
+        router.push({ pathname: "/swipe/[code]", params: { code } });
+      }
       open(null);
     });
   }
   function leaveGroup() {
+    forgetTabRoom(roomStateRef.current.deck.code ?? initialCode);
+    hostedCodeRef.current = undefined;
     room.leave();
     identityRef.current = null;
     setRoomIdentityState(null);
     sharePending.current = false;
+    if (hosted) {
+      if (onLeaveHosted) onLeaveHosted();
+      else router.replace("/");
+      return;
+    }
     if (initialCode) {
       if (router.canGoBack()) router.back();
       else router.replace("/");

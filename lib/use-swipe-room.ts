@@ -5,6 +5,7 @@ import { clearRoomIdentity } from "./member-id";
 import { recipeJoinOptions } from "./recipe-safety";
 import { flushPendingLeaves, queuePendingLeave } from "./pending-leaves";
 import { forgetSwipes, ownVotesFor, type OwnVotes } from "./swipe-review";
+import { forgetTabRoom } from "./tab-storage";
 
 type Status = "connecting" | "connected" | "reconnecting" | "offline";
 const DELAYS = [1000, 2000, 4000, 8000, 8000];
@@ -118,6 +119,7 @@ export function useSwipeRoom(
         }
         if (msg.type === "error" && msg.message === "Session not found") {
           clearRoomIdentity(code);
+          forgetTabRoom(code);
           forgetSwipes(code);
         }
         if (msg.type === "match" || msg.type === "error") disconnect();
@@ -179,6 +181,7 @@ export function useSwipeRoom(
       void queuePendingLeave({ code, memberId: userId, reconnectToken });
     }
     clearRoomIdentity(code);
+    forgetTabRoom(code);
     if (code) forgetSwipes(code);
     stop.current();
   }, [code, reconnectToken, send, userId]);

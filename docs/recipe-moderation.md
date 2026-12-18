@@ -1,6 +1,6 @@
 # Reviewing shared recipes
 
-Only the original organizer supplies free text to a vote. The app requires acceptance of the [sharing terms](../website/templates/terms.html) before sending it. Private drafts stay local. The API checks consent, the publisher credential, the ban list and the selected text before creating the room. The filter checks for common abuse, threats, links and contact details. It can miss other languages or disguised abuse and may flag safe text. Review reports even when a recipe passed the filter.
+Only the original organizer supplies free text to a vote. The app requires acceptance of the [sharing terms](../website/templates/terms.html) before sending it. Private drafts stay local. The API checks consent, the publisher credential, the ban list and the selected text before creating the room. The filter checks for common abuse, threats, links and contact details. It allows known food phrases such as “broccoli rape” and tells the organizer which recipe and line to edit. It can miss other languages or disguised abuse and may flag safe text. Review reports even when a recipe passed the filter.
 
 ## Before enabling sharing
 

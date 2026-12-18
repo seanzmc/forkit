@@ -26,11 +26,18 @@ export function blocksPublisher(blocks: unknown, code: string, author: string) {
   return blocks.includes(digest(code + ":" + blockKey(author)));
 }
 
-// Check the actual outgoing text, including each ingredient and instruction.
-// Do not apply this to private imports or send them to a filtering provider.
-export function unsafeRecipe(dish: Dish) {
-  if (!dish.notes) return false;
-  const fields = [dish.name, ...dish.notes.ingredients, ...dish.notes.steps];
+// Dish names that contain a blocked word. Match whole phrases so the word alone
+// stays blocked.
+const FOOD_TERMS = new RegExp("\\b(?:" + [
+  "shit+ak[ei]s?",
+  "porn ?stars? martinis?",
+  "(?:pork|liver|welsh) faggots?",
+  "faggots? (?:(?:and|with|in) )?(?:(?:mushy|garden|onion) )?(?:peas|mash|gravy)",
+  "(?:broccoli|cim[ae] di) rape",
+  "rape (?:seeds?|greens|oil)",
+].join("|") + ")\\b", "g");
+
+function unsafeText(fields: string[]) {
   const text = fields.join(" ").normalize("NFKD").toLowerCase()
     .replace(/[\p{M}\p{Cf}]/gu, "");
   if (/https?:|www\.|\S@[^\s@]+\.|(?:\d[ ().+-]*){10}/u.test(text)) return true;
@@ -40,8 +47,21 @@ export function unsafeRecipe(dish: Dish) {
   const words = text.replace(/[013457@$]/g, c => substitutions[c])
     .replace(/[^a-z]+/g, " ");
   const compact = words.replaceAll(" ", "");
-  return /\b(?:fuck\w*|shit\w*|bitch\w*|cunt|nigg(?:a|er)s?|faggots?|rap(?:e|ing)|porn\w*|nudes?|kys)\b/.test(words)
+  return /\b(?:fuck\w*|shit\w*|bitch\w*|cunt|nigg(?:a|er)s?|faggots?|rap(?:e|ing)|porn\w*|nudes?|kys)\b/.test(words.replace(FOOD_TERMS, " "))
     || /killyourself|killmyself|iwillkillyou|godieslowly|sendnudes|childporn|fuckyou|gofuckyourself|suckmydick|heilhitler/.test(compact);
+}
+
+// Check the actual outgoing text, including each ingredient and instruction.
+// Do not apply this to private imports or send them to a filtering provider.
+// Returns where to look, so an author can fix a false match, or undefined if safe.
+export function unsafeRecipe({ name, notes }: Dish): string | undefined {
+  if (!notes || !unsafeText([name, ...notes.ingredients, ...notes.steps])) return undefined;
+  if (unsafeText([name])) return "the name";
+  const ingredient = notes.ingredients.findIndex(line => unsafeText([line]));
+  if (ingredient >= 0) return "ingredient " + (ingredient + 1);
+  const step = notes.steps.findIndex(line => unsafeText([line]));
+  // Text split across lines only matches as a whole.
+  return step >= 0 ? "step " + (step + 1) : "the wording";
 }
 
 export class RecipeModeration {

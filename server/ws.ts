@@ -16,7 +16,7 @@ import {
   WS_WINDOW_MS,
 } from "./limits";
 import { checkForMatch, dealDeck, mayVoteOn, replayedSwipes, roundFinished } from "./matching";
-import { isAllowedWebSocketOrigin, resolveAllowedOrigins, resolvePublicOrigin } from "./origin";
+import { isAllowedWebSocketOrigin, resolveAllowedOrigins, resolvePublicOrigin, type PublicOrigin } from "./origin";
 import { dealNextRound } from "./places";
 import { matchPushTarget } from "./push";
 import {
@@ -40,11 +40,17 @@ import {
 
 export function attachWebSocket(
   httpServer: Server,
-  options?: { allowedOrigins?: ReadonlySet<string>; env?: Record<string, string | undefined>; moderation?: RecipeModeration }
+  options?: {
+    allowedOrigins?: ReadonlySet<string>;
+    env?: Record<string, string | undefined>;
+    publicOrigin?: PublicOrigin;
+    moderation?: RecipeModeration;
+  }
 ): WebSocketServer {
   const env = options?.env ?? process.env;
+  const publicOrigin = options?.publicOrigin ?? resolvePublicOrigin(env);
   const allowedOrigins =
-    options?.allowedOrigins ?? resolveAllowedOrigins(env, resolvePublicOrigin(env));
+    options?.allowedOrigins ?? resolveAllowedOrigins(env, publicOrigin);
 
   const wss = new WebSocketServer({
     server: httpServer,
@@ -272,6 +278,7 @@ export function attachWebSocket(
               session: getSessionState(session),
               dishes: encodeDeck(session.dishes, msg.supportsMenuDeck === true),
               isHost: session.hostId === memberId,
+              inviteOrigin: publicOrigin.origin,
             })
           );
 
