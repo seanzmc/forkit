@@ -912,18 +912,23 @@ describe("App config, dependencies, and CORS hardening (#4 #5 #9 #11 #16 #20 #24
   });
 });
 
-describe("fragment invite links (#1 room-code privacy)", () => {
-  it("puts the room code in the URL fragment rather than the path", async () => {
+describe("fragment invite links (#1 room-code privacy & #2 branded domain)", () => {
+  it("puts the room code in the URL fragment and uses trusted branded invite origins only on production", async () => {
     const bundle = esbuild.buildSync({
       stdin: {
-        contents: 'export { joinLink } from "./lib/share-session";',
+        contents: 'export { joinLink } from "./lib/share-session"; export { resolveInviteBaseUrl } from "./shared/invite-url";',
         resolveDir: process.cwd(),
       },
       bundle: true, platform: "node", format: "cjs", write: false, packages: "external",
     });
-    const mod = { exports: {} as { joinLink: (code: string) => string } };
+    const mod = {
+      exports: {} as {
+        joinLink: (code: string, inviteOrigin?: string) => string;
+        resolveInviteBaseUrl: (apiUrl: string, candidateOrigin?: string) => string;
+      },
+    };
     const prevDomain = process.env.EXPO_PUBLIC_DOMAIN;
-    process.env.EXPO_PUBLIC_DOMAIN = "rooms.example.test";
+    process.env.EXPO_PUBLIC_DOMAIN = "forkit-server-production.up.railway.app";
     try {
       const run = new Function("module", "require", bundle.outputFiles[0].text);
       run(mod, (name: string) => {
@@ -931,7 +936,27 @@ describe("fragment invite links (#1 room-code privacy)", () => {
         if (name === "expo/fetch") return { fetch: globalThis.fetch };
         throw Error("Unexpected dependency " + name);
       });
-      assert.equal(mod.exports.joinLink("abc234"), "https://rooms.example.test/join#ABC234");
+      assert.equal(
+        mod.exports.joinLink("abc234"),
+        "https://forkit-server-production.up.railway.app/join#ABC234"
+      );
+      assert.equal(
+        mod.exports.joinLink("abc234", "https://play.forkit.seanzmc.com"),
+        "https://play.forkit.seanzmc.com/join#ABC234"
+      );
+      assert.equal(
+        mod.exports.joinLink("abc234", "https://evil.example"),
+        "https://forkit-server-production.up.railway.app/join#ABC234"
+      );
+      // Staging and local development never redirect invites to production.
+      assert.equal(
+        mod.exports.resolveInviteBaseUrl("https://forkit-server-staging.up.railway.app/", "https://play.forkit.seanzmc.com"),
+        "https://forkit-server-staging.up.railway.app/"
+      );
+      assert.equal(
+        mod.exports.resolveInviteBaseUrl("http://localhost:5000/", "https://play.forkit.seanzmc.com"),
+        "http://localhost:5000/"
+      );
     } finally {
       if (prevDomain === undefined) delete process.env.EXPO_PUBLIC_DOMAIN;
       else process.env.EXPO_PUBLIC_DOMAIN = prevDomain;

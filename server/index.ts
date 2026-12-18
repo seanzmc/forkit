@@ -4,6 +4,7 @@ import { getAppName, registerWebsite } from "../website/site";
 import { describeRequestError } from "./error-log";
 import { TRUST_PROXY_HOPS } from "./limits";
 import {
+  canonicalBrowserRedirect,
   escapeHtml,
   escapeJsString,
   isAllowedBrowserOrigin,
@@ -144,6 +145,17 @@ function configureExpoAndLanding(
 
   app.get("/preview", (_req: Request, res: Response) => {
     serveLandingPage({ res, landingPageTemplate, appName, publicOrigin });
+  });
+
+  // Once PUBLIC_BASE_URL moves to the branded browser origin, redirect
+  // browser voting/invite hits on the legacy Railway host to that single
+  // origin so browser storage and author blocks never split across hosts.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== "GET" && req.method !== "HEAD") return next();
+    const target = canonicalBrowserRedirect(req.header("host"), publicOrigin, req.url);
+    if (!target) return next();
+    res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+    return res.redirect(302, target);
   });
 
   // Only offer browser participation with a complete, same-origin guest
@@ -298,7 +310,7 @@ function setupErrorHandler(app: express.Application) {
 
   configureExpoAndLanding(app, publicOrigin, resolveWebsiteOrigin(process.env));
 
-  const server = await registerRoutes(app, { allowedOrigins });
+  const server = await registerRoutes(app, { allowedOrigins, publicOrigin });
 
   setupErrorHandler(app);
 

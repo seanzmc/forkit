@@ -26,6 +26,7 @@ import {
 import { describeRequestError } from "../server/error-log";
 import { extractGroundedSources, menuGroundingEnabled } from "../server/menu-grounding";
 import {
+  canonicalBrowserRedirect,
   escapeHtml,
   escapeJsString,
   isAllowedBrowserOrigin,
@@ -33,6 +34,7 @@ import {
   isLocalDevOrigin,
   resolveAllowedOrigins,
   resolvePublicOrigin,
+  resolveRoomOrigin,
   resolveWebsiteOrigin,
   websiteRedirect,
 } from "../server/origin";
@@ -126,6 +128,54 @@ describe("website redirects from the app server", () => {
     ]) {
       assert.equal(websiteRedirect(site, url), null, url);
     }
+  });
+});
+
+describe("room origin resolution and canonical browser redirects", () => {
+  const branded = { origin: "https://play.forkit.seanzmc.com", host: "play.forkit.seanzmc.com" };
+  const legacyHost = "forkit-server-production.up.railway.app";
+
+  it("validates ROOM_ORIGIN and falls back to DEFAULT_PRODUCTION_ORIGIN", () => {
+    assert.equal(resolveRoomOrigin({}), "https://forkit-server-production.up.railway.app");
+    assert.equal(
+      resolveRoomOrigin({ ROOM_ORIGIN: "https://play.forkit.seanzmc.com/" }),
+      "https://play.forkit.seanzmc.com"
+    );
+    assert.equal(
+      resolveRoomOrigin({ ROOM_ORIGIN: "https://evil.example/path" }),
+      "https://forkit-server-production.up.railway.app"
+    );
+  });
+
+  it("redirects legacy production browser routes to the branded origin while keeping API, WS, and well-known routes intact", () => {
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/join"), "https://play.forkit.seanzmc.com/join");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/join/abc234"), "https://play.forkit.seanzmc.com/join#ABC234");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/join/invalid-code"), null);
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/swipe"), "https://play.forkit.seanzmc.com/swipe");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/swipe/abc234"), "https://play.forkit.seanzmc.com/swipe#ABC234");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/session/abc234"), "https://play.forkit.seanzmc.com/swipe#ABC234");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/match"), "https://play.forkit.seanzmc.com/match");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/match?code=abc234"), "https://play.forkit.seanzmc.com/swipe#ABC234");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/?room=1"), "https://play.forkit.seanzmc.com/home");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/?room=abc234"), "https://play.forkit.seanzmc.com/swipe#ABC234");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/home"), "https://play.forkit.seanzmc.com/home");
+
+    for (const untouched of [
+      "/", "/api/health", "/api/sessions/lookup", "/ws",
+      "/.well-known/apple-app-site-association", "/.well-known/assetlinks.json",
+      "/assets/images/icon.svg", "/_expo/static/js/web/entry.js", "/manifest", "/preview", "/privacy",
+    ]) {
+      assert.equal(canonicalBrowserRedirect(legacyHost, branded, untouched), null, untouched);
+    }
+
+    // Never redirect staging, local dev, already-branded requests, or pre-cutover production.
+    assert.equal(canonicalBrowserRedirect("play.forkit.seanzmc.com", branded, "/join"), null);
+    assert.equal(canonicalBrowserRedirect("forkit-server-staging.up.railway.app", branded, "/join"), null);
+    assert.equal(canonicalBrowserRedirect("localhost:5000", branded, "/join"), null);
+    assert.equal(
+      canonicalBrowserRedirect(legacyHost, { origin: "https://" + legacyHost, host: legacyHost }, "/join"),
+      null
+    );
   });
 });
 
