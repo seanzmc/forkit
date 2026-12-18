@@ -963,31 +963,52 @@ describe("fragment invite links (#1 room-code privacy & #2 branded domain)", () 
     }
   });
 
-  it("keeps shipped app-link filters intact and documents actual /join#CODE handoff accurately", () => {
-    // Review comment #1: shipped v1.0.7/v1.0.8 native builds only parse /join/<CODE> paths,
-    // so AASA stays on /join/* and Android keeps pathPrefix /join/ until a product decision
-    // ships a new native release or claims /join on a new host.
+  it("claims play.forkit.seanzmc.com /join for 1.0.9+ while preserving legacy /join/ links and docs", () => {
     const serverIndexSrc = fs.readFileSync(path.resolve("server/index.ts"), "utf8");
-    assert.ok(serverIndexSrc.includes('components: [{ "/": "/join/*" }]'));
-    const appJson = JSON.parse(fs.readFileSync(path.resolve("app.json"), "utf8"));
-    const joinFilter = appJson.expo.android.intentFilters.find(
-      (f: { autoVerify?: boolean; data?: { scheme?: string; pathPrefix?: string }[] }) =>
-        f.autoVerify && f.data?.some((d) => d.scheme === "https" && d.pathPrefix === "/join/"),
-    );
-    assert.ok(joinFilter);
+    assert.ok(serverIndexSrc.includes("appleAppSiteAssociationComponents(publicOrigin"));
+    assert.ok(serverIndexSrc.includes('res.set("Vary", "Host")'));
 
-    const archDoc = fs.readFileSync(path.resolve("docs/architecture.md"), "utf8");
-    const releaseDoc = fs.readFileSync(path.resolve("docs/release.md"), "utf8");
-    assert.equal(
-      releaseDoc.includes("still receive legacy universal links and new fragment invites"),
-      false,
-      "docs/release.md must not claim installed apps directly receive /join#CODE via Universal Links",
+    const appJson = JSON.parse(fs.readFileSync(path.resolve("app.json"), "utf8"));
+    assert.equal(appJson.expo.version, "1.0.9");
+    assert.equal(appJson.expo.ios.version, "1.0.9");
+    assert.deepEqual(appJson.expo.ios.associatedDomains, [
+      "applinks:forkit-server-production.up.railway.app",
+      "applinks:play.forkit.seanzmc.com",
+    ]);
+
+    const filters = appJson.expo.android.intentFilters as {
+      autoVerify?: boolean;
+      data?: { scheme?: string; host?: string; pathPrefix?: string; path?: string }[];
+    }[];
+    const legacyFilter = filters.find(
+      (f) =>
+        f.autoVerify &&
+        f.data?.some(
+          (d) =>
+            d.scheme === "https" &&
+            d.host === "forkit-server-production.up.railway.app" &&
+            d.pathPrefix === "/join/",
+        ),
     );
+    const playFilter = filters.find(
+      (f) =>
+        f.autoVerify &&
+        f.data?.some(
+          (d) => d.scheme === "https" && d.host === "play.forkit.seanzmc.com" && d.path === "/join",
+        ),
+    );
+    assert.ok(legacyFilter, "app.json must retain legacy Railway /join/ filter");
+    assert.ok(playFilter, "app.json must add play.forkit.seanzmc.com /join filter");
+
+    const archDoc = fs.readFileSync(path.resolve("docs/architecture.md"), "utf8").replace(/`/g, "");
+    const releaseDoc = fs.readFileSync(path.resolve("docs/release.md"), "utf8").replace(/`/g, "");
+    const envDoc = fs.readFileSync(path.resolve("docs/environment.md"), "utf8").replace(/`/g, "");
+    assert.ok(archDoc.includes("1.0.9+"));
+    assert.ok(archDoc.includes("builds before 1.0.9"));
+    assert.ok(releaseDoc.includes("1.0.9+"));
+    assert.ok(releaseDoc.includes("builds before 1.0.9"));
     assert.ok(releaseDoc.includes("forkit://join/CODE"));
-    assert.ok(
-      archDoc.includes("open the web invite page"),
-      "docs/architecture.md must document that /join#CODE opens the web invite page first",
-    );
+    assert.ok(envDoc.includes("1.0.9+"));
 
     const nativeIntentBundle = esbuild.buildSync({
       entryPoints: [path.resolve("app/+native-intent.tsx")],
@@ -1002,8 +1023,27 @@ describe("fragment invite links (#1 room-code privacy & #2 branded domain)", () 
     };
     new Function("module", "require", nativeIntentBundle.outputFiles[0].text)(intentMod, () => ({}));
     assert.equal(intentMod.exports.redirectSystemPath({ path: "forkit://join/abc234", initial: true }), "/swipe/ABC234");
-    assert.equal(intentMod.exports.redirectSystemPath({ path: "https://forkit.example/join/abc234", initial: true }), "/swipe/ABC234");
-    assert.equal(intentMod.exports.redirectSystemPath({ path: "https://forkit.example/join#abc234", initial: true }), "/swipe/ABC234");
-    assert.equal(intentMod.exports.redirectSystemPath({ path: "https://forkit.example/join", initial: true }), "/");
+    assert.equal(
+      intentMod.exports.redirectSystemPath({
+        path: "https://forkit-server-production.up.railway.app/join/abc234",
+        initial: true,
+      }),
+      "/swipe/ABC234",
+    );
+    assert.equal(
+      intentMod.exports.redirectSystemPath({ path: "https://play.forkit.seanzmc.com/join#abc234", initial: true }),
+      "/swipe/ABC234",
+    );
+    assert.equal(
+      intentMod.exports.redirectSystemPath({
+        path: "https://forkit-server-staging.up.railway.app/join#abc234",
+        initial: true,
+      }),
+      "/swipe/ABC234",
+    );
+    assert.equal(
+      intentMod.exports.redirectSystemPath({ path: "https://play.forkit.seanzmc.com/join", initial: true }),
+      "/",
+    );
   });
 });

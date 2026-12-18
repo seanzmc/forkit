@@ -26,16 +26,20 @@ import {
 import { describeRequestError } from "../server/error-log";
 import { extractGroundedSources, menuGroundingEnabled } from "../server/menu-grounding";
 import {
+  appleAppSiteAssociationComponents,
   canonicalBrowserRedirect,
+  DEFAULT_PRODUCTION_HOST,
   escapeHtml,
   escapeJsString,
   isAllowedBrowserOrigin,
   isAllowedWebSocketOrigin,
   isLocalDevOrigin,
+  PRODUCTION_BROWSER_HOST,
   resolveAllowedOrigins,
   resolvePublicOrigin,
   resolveRoomOrigin,
   resolveWebsiteOrigin,
+  STAGING_HOST,
   websiteRedirect,
 } from "../server/origin";
 import { sanitizePlaceAttributions, suggestedDishesFor } from "../server/places";
@@ -176,6 +180,32 @@ describe("room origin resolution and canonical browser redirects", () => {
       canonicalBrowserRedirect(legacyHost, { origin: "https://" + legacyHost, host: legacyHost }, "/join"),
       null
     );
+  });
+
+  it("serves per-host AASA components without breaking builds before 1.0.9", () => {
+    const legacyOrigin = { origin: "https://" + DEFAULT_PRODUCTION_HOST, host: DEFAULT_PRODUCTION_HOST };
+    const playOrigin = { origin: "https://" + PRODUCTION_BROWSER_HOST, host: PRODUCTION_BROWSER_HOST };
+    const stagingOrigin = { origin: "https://" + STAGING_HOST, host: STAGING_HOST };
+    const onlyLegacy = [{ "/": "/join/*" }];
+    const withBareJoin = [{ "/": "/join" }, { "/": "/join/*" }];
+
+    // Legacy production Railway host stays strictly on /join/* before and after cutover.
+    assert.deepEqual(appleAppSiteAssociationComponents(legacyOrigin, DEFAULT_PRODUCTION_HOST), onlyLegacy);
+    assert.deepEqual(appleAppSiteAssociationComponents(playOrigin, DEFAULT_PRODUCTION_HOST), onlyLegacy);
+
+    // Branded production browser host claims bare /join (plus /join/*) for 1.0.9+.
+    assert.deepEqual(appleAppSiteAssociationComponents(legacyOrigin, PRODUCTION_BROWSER_HOST), withBareJoin);
+    assert.deepEqual(appleAppSiteAssociationComponents(playOrigin, PRODUCTION_BROWSER_HOST), withBareJoin);
+    assert.deepEqual(appleAppSiteAssociationComponents(playOrigin, `${PRODUCTION_BROWSER_HOST}:443`), withBareJoin);
+
+    // Staging serves /join + /join/* based on its own configured PUBLIC_BASE_URL.
+    assert.deepEqual(appleAppSiteAssociationComponents(stagingOrigin), withBareJoin);
+    assert.deepEqual(appleAppSiteAssociationComponents(stagingOrigin, STAGING_HOST), withBareJoin);
+
+    // Missing or untrusted request hosts fail closed to /join/*.
+    assert.deepEqual(appleAppSiteAssociationComponents(playOrigin), onlyLegacy);
+    assert.deepEqual(appleAppSiteAssociationComponents(playOrigin, "evil.example"), onlyLegacy);
+    assert.deepEqual(appleAppSiteAssociationComponents(legacyOrigin, "localhost:5000"), onlyLegacy);
   });
 });
 

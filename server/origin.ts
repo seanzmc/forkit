@@ -4,6 +4,8 @@ import { normalizeRoomCode } from "../shared/room-code";
 export const DEFAULT_PRODUCTION_ORIGIN = "https://forkit-server-production.up.railway.app";
 export const DEFAULT_PRODUCTION_HOST = "forkit-server-production.up.railway.app";
 export const PRODUCTION_BROWSER_ORIGIN = "https://play.forkit.seanzmc.com";
+export const PRODUCTION_BROWSER_HOST = "play.forkit.seanzmc.com";
+export const STAGING_HOST = "forkit-server-staging.up.railway.app";
 
 export interface PublicOrigin {
   origin: string;
@@ -69,6 +71,36 @@ function normalizeRequestHost(hostHeader: string | undefined): string | null {
   const trimmed = hostHeader.trim().toLowerCase();
   if (!trimmed || /[\s,@/]/.test(trimmed)) return null;
   return trimmed.replace(/:\d+$/, "");
+}
+
+const LEGACY_AASA_COMPONENTS = [{ "/": "/join/*" }];
+const PLAY_AASA_COMPONENTS = [{ "/": "/join" }, { "/": "/join/*" }];
+
+/**
+ * Returns Apple App Site Association path components per configured/requested
+ * host without trusting arbitrary request headers:
+ * - Staging (`PUBLIC_BASE_URL` = `forkit-server-staging.up.railway.app`) serves
+ *   `/join` and `/join/*` for internal preview builds.
+ * - Legacy production Railway host (`forkit-server-production.up.railway.app`)
+ *   always serves only `/join/*` so builds before 1.0.9 do not break on `/join#CODE`.
+ * - Branded browser host (`play.forkit.seanzmc.com`) on the shared production
+ *   service serves `/join` and `/join/*` for 1.0.9+ builds (both before and after
+ *   `PUBLIC_BASE_URL` cutover).
+ */
+export function appleAppSiteAssociationComponents(
+  publicOrigin: PublicOrigin,
+  hostHeader?: string
+): { "/": string }[] {
+  if (publicOrigin.host === STAGING_HOST) return PLAY_AASA_COMPONENTS;
+  const reqHost = normalizeRequestHost(hostHeader);
+  if (reqHost === DEFAULT_PRODUCTION_HOST) return LEGACY_AASA_COMPONENTS;
+  if (
+    reqHost === PRODUCTION_BROWSER_HOST &&
+    (publicOrigin.host === PRODUCTION_BROWSER_HOST || publicOrigin.host === DEFAULT_PRODUCTION_HOST)
+  ) {
+    return PLAY_AASA_COMPONENTS;
+  }
+  return LEGACY_AASA_COMPONENTS;
 }
 
 /**
