@@ -1,3 +1,8 @@
+import { normalizeRoomCode } from "../shared/room-code";
+
+export const TAB_ACTIVE_ROOM_KEY = "forkit:active-room";
+export const TAB_INVITE_CODE_KEY = "forkit:invite";
+
 // sessionStorage survives a reload and is isolated to an origin and tab.
 // Some embedded browsers deny access, so keep the existing in-memory path.
 export function tabGet(key: string): string | null {
@@ -15,6 +20,33 @@ export function tabSet(key: string, value: string | null) {
   } catch {
     // Storage can also become unavailable after the initial read.
   }
+}
+
+export function getTabRoomCode(): string | undefined {
+  return normalizeRoomCode(tabGet(TAB_ACTIVE_ROOM_KEY));
+}
+
+export function setTabRoomCode(code: string): boolean {
+  const normalized = normalizeRoomCode(code);
+  if (!normalized) return false;
+  try {
+    window.sessionStorage.setItem(TAB_ACTIVE_ROOM_KEY, normalized);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearTabRoomCode(expectedCode?: string): void {
+  if (expectedCode !== undefined) {
+    const normalized = normalizeRoomCode(expectedCode);
+    if (!normalized || getTabRoomCode() !== normalized) return;
+  }
+  tabSet(TAB_ACTIVE_ROOM_KEY, null);
+}
+
+export function clearTabInviteCode(): void {
+  tabSet(TAB_INVITE_CODE_KEY, null);
 }
 
 const release = new Map<string, () => void>();

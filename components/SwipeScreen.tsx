@@ -34,6 +34,7 @@ import { flushPendingLeaves, usePendingLeaveCount } from "@/lib/pending-leaves";
 import { playCue, ringForMatch, setSoundsMuted, useSoundsMuted } from "@/lib/sounds";
 import { apiRequest } from "@/lib/query-client";
 import { shareSessionCode } from "@/lib/share-session";
+import { clearTabRoomCode, setTabRoomCode } from "@/lib/tab-storage";
 import { rememberSwipes, type OwnVotes, type SwipeVote } from "@/lib/swipe-review";
 import {
   applyUndo,
@@ -104,6 +105,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const mounted = useRef(true);
   const locked = useRef(false);
   const sharePending = useRef(false);
+  const hostedCodeRef = useRef<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const [detail, setDetail] = useState<Dish | null>(null);
@@ -306,7 +308,17 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }, [connected, dispatchRoom, liveDeck.code, liveDeck.shared, panel, touring]);
   useEffect(() => {
     if (Platform.OS !== "web" || initialCode || !focused) return;
-    router.setParams({ room: liveDeck.shared ? liveDeck.code : undefined });
+    if (liveDeck.shared && liveDeck.code) {
+      hostedCodeRef.current = liveDeck.code;
+      setTabRoomCode(liveDeck.code);
+      router.setParams({ room: "1" });
+    } else {
+      if (hostedCodeRef.current) {
+        clearTabRoomCode(hostedCodeRef.current);
+        hostedCodeRef.current = undefined;
+      }
+      router.setParams({ room: undefined });
+    }
   }, [focused, initialCode, liveDeck.shared, liveDeck.code]);
   const hasVotes = liveDeck.history.length > 0;
   useEffect(() => {
@@ -461,7 +473,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   function join(input: string) {
     const code = input.trim().toUpperCase();
     void run(async () => {
-      await apiRequest("GET", "/api/sessions/" + encodeURIComponent(code));
+      await apiRequest("POST", "/api/sessions/lookup", { code });
       if (!mounted.current) return;
       const current = roomStateRef.current.deck;
       if (current.code === code) {
@@ -470,11 +482,21 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
         return;
       }
       personal.current[current.mode] = current;
-      router.push({ pathname: "/swipe/[code]", params: { code } });
+      if (Platform.OS === "web") {
+        if (setTabRoomCode(code)) {
+          router.push("/swipe");
+        } else if (typeof window !== "undefined") {
+          window.location.assign(`/swipe#${code}`);
+        }
+      } else {
+        router.push({ pathname: "/swipe/[code]", params: { code } });
+      }
       open(null);
     });
   }
   function leaveGroup() {
+    clearTabRoomCode(roomStateRef.current.deck.code ?? initialCode);
+    hostedCodeRef.current = undefined;
     room.leave();
     identityRef.current = null;
     setRoomIdentityState(null);

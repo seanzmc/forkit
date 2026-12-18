@@ -98,7 +98,7 @@ describe("tab-scoped room recovery", () => {
   it("restores the seat and votes together on reload, isolates rooms and clears a leave", async () => {
     const bundle = esbuild.buildSync({
       stdin: {
-        contents: 'export * from "./lib/member-id"; export * from "./lib/swipe-review";',
+        contents: 'export * from "./lib/member-id"; export * from "./lib/swipe-review"; export * from "./lib/tab-storage"; export * from "./shared/room-code";',
         resolveDir: process.cwd(),
       },
       bundle: true, platform: "node", format: "cjs", write: false, packages: "external",
@@ -121,9 +121,25 @@ describe("tab-scoped room recovery", () => {
         if (name === "expo-secure-store" || name === "@react-native-async-storage/async-storage") return {};
         throw Error("Unexpected dependency " + name);
       }, { sessionStorage: storage }, navigator, { getEntriesByType: () => [{ type: navigation }] });
-      return mod.exports as typeof import("../lib/member-id") & typeof import("../lib/swipe-review");
+      return mod.exports as typeof import("../lib/member-id") &
+        typeof import("../lib/swipe-review") &
+        typeof import("../lib/tab-storage") &
+        typeof import("../shared/room-code");
     }
     const first = load();
+    assert.equal(first.setTabRoomCode("abc234"), true);
+    assert.equal(first.getTabRoomCode(), "ABC234");
+    first.clearTabRoomCode("OTHER9");
+    assert.equal(first.getTabRoomCode(), "ABC234");
+    first.clearTabRoomCode("abc234");
+    assert.equal(first.getTabRoomCode(), undefined);
+    assert.equal(first.extractRoomCodeFromUrlPath("https://forkit.example/join#abc234"), "ABC234");
+    assert.equal(first.extractRoomCodeFromUrlPath("https://forkit.example/join/#abc234"), "ABC234");
+    assert.equal(first.extractRoomCodeFromUrlPath("https://forkit.example/join/abc234"), "ABC234");
+    assert.equal(first.extractRoomCodeFromUrlPath("forkit://join/abc234"), "ABC234");
+    assert.equal(first.extractRoomCodeFromUrlPath("/swipe#abc234"), "ABC234");
+    assert.equal(first.extractRoomCodeFromUrlPath("/join#bad!"), undefined);
+    assert.equal(first.extractRoomCodeFromUrlPath("/join"), undefined);
     const seat = await first.getRoomIdentity("ABC123");
     first.rememberSwipes("ABC123", seat.memberId, 2, [
       { dish: { id: "r1", name: "Private meal" } as Dish, vote: "like" },
@@ -501,7 +517,7 @@ describe("offline leave queue logic (#22 client)", () => {
 
   it("schedules bounded foreground retries, pauses in background, and cleans up once delivered", async () => {
     const store = new Map<string, string>();
-    const fetchCalls: string[] = [];
+    const fetchCalls: { url: string; body?: string }[] = [];
     let fetchMode: "reject" | "503" | "hang" | "200" = "reject";
     const appState = { currentState: "active" };
 
@@ -524,8 +540,8 @@ describe("offline leave queue logic (#22 client)", () => {
         AppState: appState,
       },
       "expo/fetch": {
-        fetch: async (url: string, init?: { signal?: AbortSignal }) => {
-          fetchCalls.push(url);
+        fetch: async (url: string, init?: { signal?: AbortSignal; body?: string }) => {
+          fetchCalls.push({ url, body: init?.body });
           assert.ok(init?.signal, "leave request must carry an abort signal");
           if (fetchMode === "reject") throw new Error("network down");
           if (fetchMode === "hang") {
@@ -679,7 +695,12 @@ describe("offline leave queue logic (#22 client)", () => {
       hungRetryTimer.fn();
       await drainMicrotasks();
       assert.equal(fetchCalls.length, 7);
-      assert.equal(fetchCalls[6], "https://api.example.test/api/sessions/ABC123/leave");
+      assert.equal(fetchCalls[6].url, "https://api.example.test/api/sessions/leave");
+      assert.deepEqual(JSON.parse(fetchCalls[6].body!), {
+        code: "ABC123",
+        userId: "u1",
+        reconnectToken: "tok1",
+      });
       assert.equal(store.has("forkit_pending_leaves"), false);
       assert.equal(scheduled.size, 0);
     } finally {
@@ -754,5 +775,32 @@ describe("App config, dependencies, and CORS hardening (#4 #5 #9 #11 #16 #20 #24
 
     const serverIndexSrc = fs.readFileSync(path.resolve("server/index.ts"), "utf8");
     assert.equal(serverIndexSrc.includes("Access-Control-Allow-Credentials"), false);
+  });
+});
+
+describe("fragment invite links (#1 room-code privacy)", () => {
+  it("puts the room code in the URL fragment rather than the path", async () => {
+    const bundle = esbuild.buildSync({
+      stdin: {
+        contents: 'export { joinLink } from "./lib/share-session";',
+        resolveDir: process.cwd(),
+      },
+      bundle: true, platform: "node", format: "cjs", write: false, packages: "external",
+    });
+    const mod = { exports: {} as { joinLink: (code: string) => string } };
+    const prevDomain = process.env.EXPO_PUBLIC_DOMAIN;
+    process.env.EXPO_PUBLIC_DOMAIN = "rooms.example.test";
+    try {
+      const run = new Function("module", "require", bundle.outputFiles[0].text);
+      run(mod, (name: string) => {
+        if (name === "react-native") return { Platform: { OS: "ios" }, Share: { share: async () => {} } };
+        if (name === "expo/fetch") return { fetch: globalThis.fetch };
+        throw Error("Unexpected dependency " + name);
+      });
+      assert.equal(mod.exports.joinLink("abc234"), "https://rooms.example.test/join#ABC234");
+    } finally {
+      if (prevDomain === undefined) delete process.env.EXPO_PUBLIC_DOMAIN;
+      else process.env.EXPO_PUBLIC_DOMAIN = prevDomain;
+    }
   });
 });
