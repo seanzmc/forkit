@@ -1,4 +1,5 @@
 import { cardKey, groupCards } from "../shared/voting";
+import { BLOCKED_RECIPE_MESSAGE } from "../shared/recipe-safety";
 import type { DineSettings } from "./dine-out";
 import type { Dish, SessionMode } from "./food-data";
 import type { OwnVotes, ReviewedSwipe, SwipeVote } from "./swipe-review";
@@ -12,6 +13,7 @@ export type DeckState = {
   history: ReviewedSwipe[];
   dishIndex: number;
   code?: string;
+  inviteOrigin?: string;
   shared: boolean;
   shortlist?: boolean;
   plannedCount?: number;
@@ -54,7 +56,7 @@ export type SwipeRoomAction =
   | { type: "undo" }
   | { type: "switch_deck"; deck: DeckState }
   | { type: "plan_group"; count: number | null }
-  | { type: "share_room"; room?: { code: string; dishes: Dish[]; session: SessionState } }
+  | { type: "share_room"; room?: { code: string; dishes: Dish[]; session: SessionState; inviteOrigin?: string } }
   | { type: "mark_shared" }
   | { type: "set_dish_index"; dishIndex: number }
   | { type: "set_loading_round"; loading: boolean }
@@ -189,6 +191,7 @@ function reduceWsMessage(
       ...previous,
       mode: session.mode,
       ...(session.shortlist ? { shortlist: true } : {}),
+      ...(msg.type === "joined" && msg.inviteOrigin ? { inviteOrigin: msg.inviteOrigin } : {}),
       session,
       history,
       round,
@@ -265,12 +268,12 @@ function reduceWsMessage(
   }
 
   if (msg.type === "error") {
-    if (msg.message === "Session not found" && previous.dishes.some(dish => dish.notes)) {
+    if ((msg.message === "Session not found" || msg.message === BLOCKED_RECIPE_MESSAGE) && previous.dishes.some(dish => dish.notes)) {
       // Do not turn a guest's temporary room copy into their own shareable deck.
       return {
         state: {
           ...createSwipeRoomState({ ...previous, history: [], dishes: [], session: undefined, dishIndex: 0 }),
-          lost: true, notice: "This room has ended. The shared recipes have been cleared.",
+          lost: true, notice: msg.message === BLOCKED_RECIPE_MESSAGE ? msg.message : "This room has ended. The shared recipes have been cleared.",
         },
         changed: true,
         effects: { clearSharePending: true, clearOutgoing: true },
@@ -382,6 +385,7 @@ export function reduceSwipeRoom(
         ? {
             ...state.deck,
             code: action.room.code,
+            ...(action.room.inviteOrigin ? { inviteOrigin: action.room.inviteOrigin } : {}),
             plannedCount: undefined,
             // A reshuffled local shortlist may be several rounds ahead of the new room.
             round: action.room.session.round ?? 1,

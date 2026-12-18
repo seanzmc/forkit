@@ -98,7 +98,7 @@ describe("tab-scoped room recovery", () => {
   it("restores the seat and votes together on reload, isolates rooms and clears a leave", async () => {
     const bundle = esbuild.buildSync({
       stdin: {
-        contents: 'export * from "./lib/member-id"; export * from "./lib/swipe-review";',
+        contents: 'export * from "./lib/member-id"; export * from "./lib/swipe-review"; export * from "./lib/tab-storage"; export * from "./lib/match-route"; export * from "./shared/room-code";',
         resolveDir: process.cwd(),
       },
       bundle: true, platform: "node", format: "cjs", write: false, packages: "external",
@@ -121,9 +121,27 @@ describe("tab-scoped room recovery", () => {
         if (name === "expo-secure-store" || name === "@react-native-async-storage/async-storage") return {};
         throw Error("Unexpected dependency " + name);
       }, { sessionStorage: storage }, navigator, { getEntriesByType: () => [{ type: navigation }] });
-      return mod.exports as typeof import("../lib/member-id") & typeof import("../lib/swipe-review");
+      return mod.exports as typeof import("../lib/member-id") &
+        typeof import("../lib/swipe-review") &
+        typeof import("../lib/tab-storage") &
+        typeof import("../lib/match-route") &
+        typeof import("../shared/room-code") &
+        Record<string, unknown>;
     }
     const first = load();
+    assert.equal(first.setTabRoomCode("abc234"), true);
+    assert.equal(first.getTabRoomCode(), "ABC234");
+    first.clearTabRoomCode("OTHER9");
+    assert.equal(first.getTabRoomCode(), "ABC234");
+    first.clearTabRoomCode("abc234");
+    assert.equal(first.getTabRoomCode(), undefined);
+    assert.equal(first.extractRoomCodeFromUrlPath("https://forkit.example/join#abc234"), "ABC234");
+    assert.equal(first.extractRoomCodeFromUrlPath("https://forkit.example/join/#abc234"), "ABC234");
+    assert.equal(first.extractRoomCodeFromUrlPath("https://forkit.example/join/abc234"), "ABC234");
+    assert.equal(first.extractRoomCodeFromUrlPath("forkit://join/abc234"), "ABC234");
+    assert.equal(first.extractRoomCodeFromUrlPath("/swipe#abc234"), "ABC234");
+    assert.equal(first.extractRoomCodeFromUrlPath("/join#bad!"), undefined);
+    assert.equal(first.extractRoomCodeFromUrlPath("/join"), undefined);
     const seat = await first.getRoomIdentity("ABC123");
     first.rememberSwipes("ABC123", seat.memberId, 2, [
       { dish: { id: "r1", name: "Private meal" } as Dish, vote: "like" },
@@ -152,6 +170,138 @@ describe("tab-scoped room recovery", () => {
     assert.notEqual((await again.getRoomIdentity("ABC123")).memberId, seat.memberId);
     assert.equal(await again.ownVotesFor("ABC123", seat.memberId), undefined);
     assert.deepEqual(await again.getRoomIdentity("DEF456"), other);
+  });
+
+  function loadWebTabBundle(storage: {
+    getItem: (key: string) => string | null;
+    setItem: (key: string, value: string) => void;
+    removeItem: (key: string) => void;
+  }) {
+    const bundle = esbuild.buildSync({
+      stdin: {
+        contents: 'export * from "./lib/tab-storage"; export * from "./lib/match-route";',
+        resolveDir: process.cwd(),
+      },
+      bundle: true, platform: "node", format: "cjs", write: false, packages: "external",
+    });
+    const mod = { exports: {} as Record<string, unknown> };
+    const run = new Function("module", "require", "window", bundle.outputFiles[0].text);
+    run(mod, (name: string) => {
+      throw Error("Unexpected dependency " + name);
+    }, { sessionStorage: storage });
+    return mod.exports as typeof import("../lib/tab-storage") &
+      typeof import("../lib/match-route");
+  }
+
+  it("isolates /match recovery from unrelated active or hosted rooms and handles solo results", () => {
+    const data = new Map<string, string>();
+    const mod = loadWebTabBundle({
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, value) => data.set(key, value),
+      removeItem: (key) => data.delete(key),
+    });
+
+    mod.setTabRoomCode("ROOMAA");
+    mod.setTabHostedRoomCode("ROOMHH");
+    assert.equal(mod.resolveMatchRecoveryCode(undefined, true), undefined);
+
+    const sampleDish = {
+      id: "r1", name: "Solo Dish", restaurant: "Cook In", cuisine: "Home",
+      description: "", image: "", price: "$", rating: 5, ratingCount: 1,
+    } as Dish;
+    mod.matchRoute({ dish: sampleDish });
+    mod.releaseResult(mod.resultFor());
+    assert.equal(mod.resolveMatchRecoveryCode(undefined, true), undefined);
+
+    mod.matchRoute({ dish: sampleDish, code: "ROOMBB" });
+    mod.releaseResult(mod.resultFor("ROOMBB"));
+    assert.equal(mod.resolveMatchRecoveryCode(undefined, true), "ROOMBB");
+    assert.equal(mod.resolveMatchRecoveryCode(undefined, false), undefined);
+    assert.equal(mod.resolveMatchRecoveryCode("LEGACY", false), "LEGACY");
+
+    mod.forgetTabRoom("ROOMBB");
+    assert.equal(mod.resolveMatchRecoveryCode(undefined, true), undefined);
+    assert.equal(mod.getTabRoomCode(), "ROOMAA");
+
+    const matchSrc = fs.readFileSync(path.resolve("app/match.tsx"), "utf8");
+    assert.ok(matchSrc.includes("resolveMatchRecoveryCode("), "app/match.tsx must use resolveMatchRecoveryCode");
+    assert.equal(matchSrc.includes("getTabRoomCode()"), false, "app/match.tsx must not fall back to getTabRoomCode()");
+  });
+
+  it("keeps hosted Home (?room=1) and joined /swipe rooms in separate tab-storage keys", () => {
+    const data = new Map<string, string>();
+    const mod = loadWebTabBundle({
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, value) => data.set(key, value),
+      removeItem: (key) => data.delete(key),
+    });
+
+    // Host shares ROOMAA on Home, joins ROOMBB on /swipe, returns to Home, then refreshes either screen.
+    assert.equal(mod.setTabHostedRoomCode("roomaa"), true);
+    assert.equal(mod.setTabRoomCode("roombb"), true);
+    assert.equal(mod.setTabHostedRoomCode("roomaa"), true);
+    assert.equal(mod.getTabRoomCode(), "ROOMBB");
+    assert.equal(mod.getTabHostedRoomCode(), "ROOMAA");
+
+    mod.forgetTabRoom("roombb");
+    assert.equal(mod.getTabRoomCode(), undefined);
+    assert.equal(mod.getTabHostedRoomCode(), "ROOMAA");
+    mod.forgetTabRoom("roomaa");
+    assert.equal(mod.getTabHostedRoomCode(), undefined);
+
+    const homeSrc = fs.readFileSync(path.resolve("app/index.tsx"), "utf8");
+    assert.ok(homeSrc.includes("getTabHostedRoomCode("), "app/index.tsx must recover only hosted rooms for ?room=1");
+    assert.equal(homeSrc.includes("getTabRoomCode("), false, "app/index.tsx must not read joined-room key");
+    const swipeScreenSrc = fs.readFileSync(path.resolve("components/SwipeScreen.tsx"), "utf8");
+    assert.ok(swipeScreenSrc.includes("setTabHostedRoomCode("), "SwipeScreen must store hosted room under hosted key");
+    assert.ok(swipeScreenSrc.includes("clearTabHostedRoomCode("), "SwipeScreen must clear hosted room under hosted key");
+  });
+
+  it("preserves /swipe#CODE when sessionStorage is blocked and scrubs it when stored", () => {
+    const blockedCalls: unknown[][] = [];
+    const blocked = loadWebTabBundle({
+      getItem: () => { throw new Error("blocked"); },
+      setItem: () => { throw new Error("blocked"); },
+      removeItem: () => { throw new Error("blocked"); },
+    });
+    assert.equal(blocked.tabSet("forkit:probe", "1"), false);
+    assert.equal(blocked.setTabRoomCode("ABC234"), false);
+    assert.equal(
+      blocked.syncSwipeHashUrl("ABC234", true, { history: { state: null, replaceState: (...args: unknown[]) => blockedCalls.push(args) } }),
+      false,
+    );
+    assert.equal(blockedCalls.length, 0, "must preserve #CODE when sessionStorage is blocked");
+    assert.equal(
+      blocked.syncSwipeHashUrl(undefined, true, { history: { state: null, replaceState: (...args: unknown[]) => blockedCalls.push(args) } }),
+      true,
+    );
+    assert.equal(blockedCalls.length, 1, "malformed hash should still be scrubbed");
+    assert.equal(blockedCalls[0][2], "/swipe");
+
+    const data = new Map<string, string>();
+    const allowed = loadWebTabBundle({
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, value) => data.set(key, value),
+      removeItem: (key) => data.delete(key),
+    });
+    assert.equal(allowed.tabSet("forkit:probe", "1"), true);
+    const allowedCalls: unknown[][] = [];
+    allowed.tabSet(allowed.TAB_INVITE_CODE_KEY, "ABC234");
+    assert.equal(
+      allowed.syncSwipeHashUrl("ABC234", true, { history: { state: { k: 1 }, replaceState: (...args: unknown[]) => allowedCalls.push(args) } }),
+      true,
+    );
+    assert.equal(allowed.getTabRoomCode(), "ABC234");
+    assert.equal(allowed.tabGet(allowed.TAB_INVITE_CODE_KEY), null);
+    assert.equal(allowedCalls.length, 1);
+    assert.equal(allowedCalls[0][2], "/swipe");
+
+    const swipeIndexSrc = fs.readFileSync(path.resolve("app/swipe/index.tsx"), "utf8");
+    assert.ok(swipeIndexSrc.includes("syncSwipeHashUrl("), "app/swipe/index.tsx must scrub hash only when stored");
+    const tabStorageSrc = fs.readFileSync(path.resolve("lib/tab-storage.ts"), "utf8");
+    assert.equal(tabStorageSrc.includes("in-memory path"), false, "lib/tab-storage.ts must not claim a nonexistent in-memory fallback");
+    const joinHtmlSrc = fs.readFileSync(path.resolve("server/templates/join.html"), "utf8");
+    assert.ok(joinHtmlSrc.includes("if (saveTab(INVITE_KEY, code))"), "join.html must scrub /join#CODE only if sessionStorage write succeeds");
   });
 });
 
@@ -501,7 +651,7 @@ describe("offline leave queue logic (#22 client)", () => {
 
   it("schedules bounded foreground retries, pauses in background, and cleans up once delivered", async () => {
     const store = new Map<string, string>();
-    const fetchCalls: string[] = [];
+    const fetchCalls: { url: string; body?: string }[] = [];
     let fetchMode: "reject" | "503" | "hang" | "200" = "reject";
     const appState = { currentState: "active" };
 
@@ -524,8 +674,8 @@ describe("offline leave queue logic (#22 client)", () => {
         AppState: appState,
       },
       "expo/fetch": {
-        fetch: async (url: string, init?: { signal?: AbortSignal }) => {
-          fetchCalls.push(url);
+        fetch: async (url: string, init?: { signal?: AbortSignal; body?: string }) => {
+          fetchCalls.push({ url, body: init?.body });
           assert.ok(init?.signal, "leave request must carry an abort signal");
           if (fetchMode === "reject") throw new Error("network down");
           if (fetchMode === "hang") {
@@ -679,7 +829,12 @@ describe("offline leave queue logic (#22 client)", () => {
       hungRetryTimer.fn();
       await drainMicrotasks();
       assert.equal(fetchCalls.length, 7);
-      assert.equal(fetchCalls[6], "https://api.example.test/api/sessions/ABC123/leave");
+      assert.equal(fetchCalls[6].url, "https://api.example.test/api/sessions/leave");
+      assert.deepEqual(JSON.parse(fetchCalls[6].body!), {
+        code: "ABC123",
+        userId: "u1",
+        reconnectToken: "tok1",
+      });
       assert.equal(store.has("forkit_pending_leaves"), false);
       assert.equal(scheduled.size, 0);
     } finally {
@@ -754,5 +909,141 @@ describe("App config, dependencies, and CORS hardening (#4 #5 #9 #11 #16 #20 #24
 
     const serverIndexSrc = fs.readFileSync(path.resolve("server/index.ts"), "utf8");
     assert.equal(serverIndexSrc.includes("Access-Control-Allow-Credentials"), false);
+  });
+});
+
+describe("fragment invite links (#1 room-code privacy & #2 branded domain)", () => {
+  it("puts the room code in the URL fragment and uses trusted branded invite origins only on production", async () => {
+    const bundle = esbuild.buildSync({
+      stdin: {
+        contents: 'export { joinLink } from "./lib/share-session"; export { resolveInviteBaseUrl } from "./shared/invite-url";',
+        resolveDir: process.cwd(),
+      },
+      bundle: true, platform: "node", format: "cjs", write: false, packages: "external",
+    });
+    const mod = {
+      exports: {} as {
+        joinLink: (code: string, inviteOrigin?: string) => string;
+        resolveInviteBaseUrl: (apiUrl: string, candidateOrigin?: string) => string;
+      },
+    };
+    const prevDomain = process.env.EXPO_PUBLIC_DOMAIN;
+    process.env.EXPO_PUBLIC_DOMAIN = "forkit-server-production.up.railway.app";
+    try {
+      const run = new Function("module", "require", bundle.outputFiles[0].text);
+      run(mod, (name: string) => {
+        if (name === "react-native") return { Platform: { OS: "ios" }, Share: { share: async () => {} } };
+        if (name === "expo/fetch") return { fetch: globalThis.fetch };
+        throw Error("Unexpected dependency " + name);
+      });
+      assert.equal(
+        mod.exports.joinLink("abc234"),
+        "https://forkit-server-production.up.railway.app/join#ABC234"
+      );
+      assert.equal(
+        mod.exports.joinLink("abc234", "https://play.forkit.seanzmc.com"),
+        "https://play.forkit.seanzmc.com/join#ABC234"
+      );
+      assert.equal(
+        mod.exports.joinLink("abc234", "https://evil.example"),
+        "https://forkit-server-production.up.railway.app/join#ABC234"
+      );
+      // Staging and local development never redirect invites to production.
+      assert.equal(
+        mod.exports.resolveInviteBaseUrl("https://forkit-server-staging.up.railway.app/", "https://play.forkit.seanzmc.com"),
+        "https://forkit-server-staging.up.railway.app/"
+      );
+      assert.equal(
+        mod.exports.resolveInviteBaseUrl("http://localhost:5000/", "https://play.forkit.seanzmc.com"),
+        "http://localhost:5000/"
+      );
+    } finally {
+      if (prevDomain === undefined) delete process.env.EXPO_PUBLIC_DOMAIN;
+      else process.env.EXPO_PUBLIC_DOMAIN = prevDomain;
+    }
+  });
+
+  it("claims play.forkit.seanzmc.com /join for 1.0.9+ while preserving legacy /join/ links and docs", () => {
+    const serverIndexSrc = fs.readFileSync(path.resolve("server/index.ts"), "utf8");
+    assert.ok(serverIndexSrc.includes("appleAppSiteAssociationComponents(publicOrigin"));
+    assert.ok(serverIndexSrc.includes('res.set("Vary", "Host")'));
+
+    const appJson = JSON.parse(fs.readFileSync(path.resolve("app.json"), "utf8"));
+    assert.equal(appJson.expo.version, "1.0.9");
+    assert.equal(appJson.expo.ios.version, "1.0.9");
+    assert.deepEqual(appJson.expo.ios.associatedDomains, [
+      "applinks:forkit-server-production.up.railway.app",
+      "applinks:play.forkit.seanzmc.com",
+    ]);
+
+    const filters = appJson.expo.android.intentFilters as {
+      autoVerify?: boolean;
+      data?: { scheme?: string; host?: string; pathPrefix?: string; path?: string }[];
+    }[];
+    const legacyFilter = filters.find(
+      (f) =>
+        f.autoVerify &&
+        f.data?.some(
+          (d) =>
+            d.scheme === "https" &&
+            d.host === "forkit-server-production.up.railway.app" &&
+            d.pathPrefix === "/join/",
+        ),
+    );
+    const playFilter = filters.find(
+      (f) =>
+        f.autoVerify &&
+        f.data?.some(
+          (d) => d.scheme === "https" && d.host === "play.forkit.seanzmc.com" && d.path === "/join",
+        ),
+    );
+    assert.ok(legacyFilter, "app.json must retain legacy Railway /join/ filter");
+    assert.ok(playFilter, "app.json must add play.forkit.seanzmc.com /join filter");
+
+    const archDoc = fs.readFileSync(path.resolve("docs/architecture.md"), "utf8").replace(/`/g, "");
+    const releaseDoc = fs.readFileSync(path.resolve("docs/release.md"), "utf8").replace(/`/g, "");
+    const envDoc = fs.readFileSync(path.resolve("docs/environment.md"), "utf8").replace(/`/g, "");
+    assert.ok(archDoc.includes("1.0.9+"));
+    assert.ok(archDoc.includes("builds before 1.0.9"));
+    assert.ok(releaseDoc.includes("1.0.9+"));
+    assert.ok(releaseDoc.includes("builds before 1.0.9"));
+    assert.ok(releaseDoc.includes("forkit://join/CODE"));
+    assert.ok(envDoc.includes("1.0.9+"));
+
+    const nativeIntentBundle = esbuild.buildSync({
+      entryPoints: [path.resolve("app/+native-intent.tsx")],
+      bundle: true,
+      platform: "node",
+      format: "cjs",
+      write: false,
+      packages: "external",
+    });
+    const intentMod = {
+      exports: {} as { redirectSystemPath: (arg: { path: string; initial: boolean }) => string },
+    };
+    new Function("module", "require", nativeIntentBundle.outputFiles[0].text)(intentMod, () => ({}));
+    assert.equal(intentMod.exports.redirectSystemPath({ path: "forkit://join/abc234", initial: true }), "/swipe/ABC234");
+    assert.equal(
+      intentMod.exports.redirectSystemPath({
+        path: "https://forkit-server-production.up.railway.app/join/abc234",
+        initial: true,
+      }),
+      "/swipe/ABC234",
+    );
+    assert.equal(
+      intentMod.exports.redirectSystemPath({ path: "https://play.forkit.seanzmc.com/join#abc234", initial: true }),
+      "/swipe/ABC234",
+    );
+    assert.equal(
+      intentMod.exports.redirectSystemPath({
+        path: "https://forkit-server-staging.up.railway.app/join#abc234",
+        initial: true,
+      }),
+      "/swipe/ABC234",
+    );
+    assert.equal(
+      intentMod.exports.redirectSystemPath({ path: "https://play.forkit.seanzmc.com/join", initial: true }),
+      "/",
+    );
   });
 });

@@ -2,8 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { AppState } from "react-native";
 import { getWsUrl, readRoomMessage, type WsMessage } from "./websocket";
 import { clearRoomIdentity } from "./member-id";
+import { recipeJoinOptions } from "./recipe-safety";
 import { flushPendingLeaves, queuePendingLeave } from "./pending-leaves";
 import { forgetSwipes, ownVotesFor, type OwnVotes } from "./swipe-review";
+import { forgetTabRoom } from "./tab-storage";
 
 type Status = "connecting" | "connected" | "reconnecting" | "offline";
 const DELAYS = [1000, 2000, 4000, 8000, 8000];
@@ -49,6 +51,7 @@ export function useSwipeRoom(
       clearTimeout(timer);
       connecting = true;
       const saved = handlers.current.getJoin().votes ?? (await ownVotesFor(code, userId));
+      const safety = await recipeJoinOptions(code);
       connecting = false;
       if (closed) return;
       // A socket that was closing when this reconnect began never reaches
@@ -76,7 +79,9 @@ export function useSwipeRoom(
             reconnectToken,
             supportsSwipeCounts: true,
             supportsMenuDeck: true,
-            supportsPersonalRecipes: true,
+            // Omit the old personal-recipe flag so a rolled-back server that
+            // cannot check blocks refuses this deck before sending any text.
+            ...safety,
             ...sent,
           })
         );
@@ -114,6 +119,7 @@ export function useSwipeRoom(
         }
         if (msg.type === "error" && msg.message === "Session not found") {
           clearRoomIdentity(code);
+          forgetTabRoom(code);
           forgetSwipes(code);
         }
         if (msg.type === "match" || msg.type === "error") disconnect();
@@ -175,6 +181,7 @@ export function useSwipeRoom(
       void queuePendingLeave({ code, memberId: userId, reconnectToken });
     }
     clearRoomIdentity(code);
+    forgetTabRoom(code);
     if (code) forgetSwipes(code);
     stop.current();
   }, [code, reconnectToken, send, userId]);

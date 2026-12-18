@@ -371,8 +371,8 @@ describe("room release check", () => {
         seen.push([target.origin, method, target.pathname, redirect]);
         switch (target.pathname) {
           case "/api/health": return Response.json({ status: "ok", commit: ref, recipeModeration: moderation });
-          case "/join/DEMO42": return new Response(invite ? '<a href="/swipe/DEMO42">' : "Get the app");
-          case "/swipe/DEMO42": return new Response('<script src="/_expo/static/js/web/entry-test.js" defer></script>');
+          case "/join": return new Response(invite ? '<a id="browser" href="/swipe">' : "Get the app");
+          case "/swipe": return new Response('<script src="/_expo/static/js/web/entry-test.js" defer></script>');
           case "/_expo/static/js/web/entry-test.js":
             return new Response(null, { headers: { "Content-Type": script ? "text/javascript" : "text/html" } });
           default: throw new Error("Unexpected request");
@@ -382,8 +382,8 @@ describe("room release check", () => {
     assert.deepEqual(seen.map(([origin, method, route, redirect]) =>
       [origin === "https://rooms.example", method, route, redirect]), [
       [true, "GET", "/api/health", "error"],
-      [true, "GET", "/join/DEMO42", "error"],
-      [true, "GET", "/swipe/DEMO42", "error"],
+      [true, "GET", "/join", "error"],
+      [true, "GET", "/swipe", "error"],
       [true, "HEAD", "/_expo/static/js/web/entry-test.js", "error"],
     ]);
     return result;
@@ -414,5 +414,46 @@ describe("room release check", () => {
     assert.match(result.detail, /invite unavailable/);
     assert.match(result.detail, /entry or scripts/);
     assert.equal((await check({ ref: "missing" })).ok, false);
+  });
+
+  it("checks branded browser origin and canonical redirect when health.origin differs from API host", async () => {
+    const seen = [];
+    const result = await checkRoomRelease({
+      main,
+      url,
+      git: () => "",
+      request: async (target, { method, redirect }) => {
+        seen.push([target.origin, method, target.pathname, redirect]);
+        if (target.origin === "https://rooms.example" && target.pathname === "/api/health") {
+          return Response.json({
+            status: "ok",
+            commit: main,
+            origin: "https://play.example",
+            recipeModeration: true,
+          });
+        }
+        if (target.origin === "https://rooms.example" && target.pathname === "/join") {
+          return new Response(null, { status: 302, headers: { location: "https://play.example/join" } });
+        }
+        if (target.origin === "https://play.example" && target.pathname === "/join") {
+          return new Response('<a id="browser" href="/swipe">');
+        }
+        if (target.origin === "https://play.example" && target.pathname === "/swipe") {
+          return new Response('<script src="/_expo/static/js/web/entry-test.js" defer></script>');
+        }
+        if (target.origin === "https://play.example" && target.pathname === "/_expo/static/js/web/entry-test.js") {
+          return new Response(null, { headers: { "Content-Type": "text/javascript" } });
+        }
+        throw new Error("Unexpected request: " + target.href);
+      },
+    });
+    assert.equal(result.ok, true);
+    assert.deepEqual(seen, [
+      ["https://rooms.example", "GET", "/api/health", "error"],
+      ["https://rooms.example", "GET", "/join", "manual"],
+      ["https://play.example", "GET", "/join", "error"],
+      ["https://play.example", "GET", "/swipe", "error"],
+      ["https://play.example", "HEAD", "/_expo/static/js/web/entry-test.js", "error"],
+    ]);
   });
 });

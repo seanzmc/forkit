@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { describe, it } from "node:test";
 import {
@@ -24,16 +28,23 @@ import {
   tryAcquirePlacesSlot,
 } from "../server/limits";
 import { describeRequestError } from "../server/error-log";
+import { blockKey, blocksPublisher, publisherKey, RecipeModeration, REPORT_TTL, unsafeRecipe } from "../server/recipe-moderation";
 import { extractGroundedSources, menuGroundingEnabled } from "../server/menu-grounding";
 import {
+  appleAppSiteAssociationComponents,
+  canonicalBrowserRedirect,
+  DEFAULT_PRODUCTION_HOST,
   escapeHtml,
   escapeJsString,
   isAllowedBrowserOrigin,
   isAllowedWebSocketOrigin,
   isLocalDevOrigin,
+  PRODUCTION_BROWSER_HOST,
   resolveAllowedOrigins,
   resolvePublicOrigin,
+  resolveRoomOrigin,
   resolveWebsiteOrigin,
+  STAGING_HOST,
   websiteRedirect,
 } from "../server/origin";
 import { sanitizePlaceAttributions, suggestedDishesFor } from "../server/places";
@@ -119,12 +130,87 @@ describe("website redirects from the app server", () => {
     assert.equal(websiteRedirect(site, "/get?utm_source=ig"), `${site}/get?utm_source=ig`);
     assert.equal(websiteRedirect(site, "/home-media/r7.webp"), `${site}/home-media/r7.webp`);
     for (const url of [
-      "/api/health", "/api/sessions/ABC123", "/ws", "/join/ABC123", "/manifest", "/preview",
+      "/api/health", "/api/sessions/lookup", "/api/sessions/leave", "/api/sessions/ABC123",
+      "/ws", "/join", "/join/ABC123", "/swipe", "/manifest", "/preview",
       "/assets/dishes/pad-thai.jpg", "/.well-known/apple-app-site-association",
       "http://evil.example/privacy",
     ]) {
       assert.equal(websiteRedirect(site, url), null, url);
     }
+  });
+});
+
+describe("room origin resolution and canonical browser redirects", () => {
+  const branded = { origin: "https://play.forkit.seanzmc.com", host: "play.forkit.seanzmc.com" };
+  const legacyHost = "forkit-server-production.up.railway.app";
+
+  it("validates ROOM_ORIGIN and falls back to DEFAULT_PRODUCTION_ORIGIN", () => {
+    assert.equal(resolveRoomOrigin({}), "https://forkit-server-production.up.railway.app");
+    assert.equal(
+      resolveRoomOrigin({ ROOM_ORIGIN: "https://play.forkit.seanzmc.com/" }),
+      "https://play.forkit.seanzmc.com"
+    );
+    assert.equal(
+      resolveRoomOrigin({ ROOM_ORIGIN: "https://evil.example/path" }),
+      "https://forkit-server-production.up.railway.app"
+    );
+  });
+
+  it("redirects legacy production browser routes to the branded origin while keeping API, WS, and well-known routes intact", () => {
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/join"), "https://play.forkit.seanzmc.com/join");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/join/abc234"), "https://play.forkit.seanzmc.com/join#ABC234");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/join/invalid-code"), null);
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/swipe"), "https://play.forkit.seanzmc.com/swipe");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/swipe/abc234"), "https://play.forkit.seanzmc.com/swipe#ABC234");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/session/abc234"), "https://play.forkit.seanzmc.com/swipe#ABC234");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/match"), "https://play.forkit.seanzmc.com/match");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/match?code=abc234"), "https://play.forkit.seanzmc.com/swipe#ABC234");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/?room=1"), "https://play.forkit.seanzmc.com/home");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/?room=abc234"), "https://play.forkit.seanzmc.com/swipe#ABC234");
+    assert.equal(canonicalBrowserRedirect(legacyHost, branded, "/home"), "https://play.forkit.seanzmc.com/home");
+
+    for (const untouched of [
+      "/", "/api/health", "/api/sessions/lookup", "/ws",
+      "/.well-known/apple-app-site-association", "/.well-known/assetlinks.json",
+      "/assets/images/icon.svg", "/_expo/static/js/web/entry.js", "/manifest", "/preview", "/privacy",
+    ]) {
+      assert.equal(canonicalBrowserRedirect(legacyHost, branded, untouched), null, untouched);
+    }
+
+    // Never redirect staging, local dev, already-branded requests, or pre-cutover production.
+    assert.equal(canonicalBrowserRedirect("play.forkit.seanzmc.com", branded, "/join"), null);
+    assert.equal(canonicalBrowserRedirect("forkit-server-staging.up.railway.app", branded, "/join"), null);
+    assert.equal(canonicalBrowserRedirect("localhost:5000", branded, "/join"), null);
+    assert.equal(
+      canonicalBrowserRedirect(legacyHost, { origin: "https://" + legacyHost, host: legacyHost }, "/join"),
+      null
+    );
+  });
+
+  it("serves per-host AASA components without breaking builds before 1.0.9", () => {
+    const legacyOrigin = { origin: "https://" + DEFAULT_PRODUCTION_HOST, host: DEFAULT_PRODUCTION_HOST };
+    const playOrigin = { origin: "https://" + PRODUCTION_BROWSER_HOST, host: PRODUCTION_BROWSER_HOST };
+    const stagingOrigin = { origin: "https://" + STAGING_HOST, host: STAGING_HOST };
+    const onlyLegacy = [{ "/": "/join/*" }];
+    const withBareJoin = [{ "/": "/join" }, { "/": "/join/*" }];
+
+    // Legacy production Railway host stays strictly on /join/* before and after cutover.
+    assert.deepEqual(appleAppSiteAssociationComponents(legacyOrigin, DEFAULT_PRODUCTION_HOST), onlyLegacy);
+    assert.deepEqual(appleAppSiteAssociationComponents(playOrigin, DEFAULT_PRODUCTION_HOST), onlyLegacy);
+
+    // Branded production browser host claims bare /join (plus /join/*) for 1.0.9+.
+    assert.deepEqual(appleAppSiteAssociationComponents(legacyOrigin, PRODUCTION_BROWSER_HOST), withBareJoin);
+    assert.deepEqual(appleAppSiteAssociationComponents(playOrigin, PRODUCTION_BROWSER_HOST), withBareJoin);
+    assert.deepEqual(appleAppSiteAssociationComponents(playOrigin, `${PRODUCTION_BROWSER_HOST}:443`), withBareJoin);
+
+    // Staging serves /join + /join/* based on its own configured PUBLIC_BASE_URL.
+    assert.deepEqual(appleAppSiteAssociationComponents(stagingOrigin), withBareJoin);
+    assert.deepEqual(appleAppSiteAssociationComponents(stagingOrigin, STAGING_HOST), withBareJoin);
+
+    // Missing or untrusted request hosts fail closed to /join/*.
+    assert.deepEqual(appleAppSiteAssociationComponents(playOrigin), onlyLegacy);
+    assert.deepEqual(appleAppSiteAssociationComponents(playOrigin, "evil.example"), onlyLegacy);
+    assert.deepEqual(appleAppSiteAssociationComponents(legacyOrigin, "localhost:5000"), onlyLegacy);
   });
 });
 
@@ -1041,5 +1127,71 @@ describe("suggested dishes by place type", () => {
   it("still skips fast food and morning types at dinner", () => {
     assert.equal(suggestedDishesFor(["sandwich_shop", "fast_food_restaurant"], "Fast Food Restaurant", "dinner", "fast_food_restaurant"), null);
     assert.equal(suggestedDishesFor(["breakfast_restaurant", "american_restaurant"], "Breakfast Restaurant", "dinner", "breakfast_restaurant"), CUISINE_DISHES.American);
+  });
+});
+
+describe("personal recipe safety", () => {
+  const dish = { id: "my_test", name: "Eggplant with shiitake", notes: {
+    ingredients: ["1 whole eggplant"], steps: ["Slice and roast."]
+  } } as Dish;
+  const author = publisherKey("a".repeat(64))!;
+
+  it("checks names, ingredients and steps, leaving legitimate recipes alone", () => {
+    assert.equal(unsafeRecipe(dish), undefined);
+    assert.equal(unsafeRecipe({ ...dish, name: "K i l l yourself" }), "the name");
+    assert.equal(unsafeRecipe({ ...dish, notes: { ...dish.notes!, steps: ["Chop.", "Send nüdes"] } }), "step 2");
+    assert.equal(unsafeRecipe({ ...dish, notes: { ...dish.notes!, ingredients: ["https://example.org"] } }), "ingredient 1");
+    assert.equal(unsafeRecipe({ ...dish, notes: { ...dish.notes!, steps: ["Kill", "yourself"] } }), "the wording");
+    assert.equal(publisherKey("a".repeat(63)), undefined);
+  });
+
+  it("allows dishes whose names contain a blocked word, but not the word alone", () => {
+    for (const name of ["Shitake soup", "Shittake mushrooms", "Pornstar Martini", "Porn star martinis", "Faggots and peas",
+      "Faggots & mushy peas", "Pork faggots", "Faggots in onion gravy", "Broccoli rape", "Orecchiette con cime di rape",
+      "Rape seed oil dressing", "Rapeseed oil dressing"])
+      assert.equal(unsafeRecipe({ ...dish, name }), undefined, name);
+    for (const name of ["Shit soup", "Porn star", "Porn martini", "You faggots", "Rape", "Faggots and fucking peas",
+      "Pornstar martini, you bitch", "Sh1t"])
+      assert.equal(unsafeRecipe({ ...dish, name }), "the name", name);
+  });
+
+  it("applies the same device block in later rooms without sharing a stable list", () => {
+    const inRoom = (code: string) => createHash("sha256").update(code + ":" + blockKey(author)).digest("hex");
+    assert.notEqual(inRoom("ABC123"), inRoom("DEF456"));
+    assert.equal(blocksPublisher([inRoom("ABC123")], "ABC123", author), true);
+    assert.equal(blocksPublisher([inRoom("DEF456")], "DEF456", author), true);
+    assert.equal(blocksPublisher([inRoom("ABC123")], "ABC123", publisherKey("b".repeat(64))!), false);
+    assert.equal(blocksPublisher(["invalid"], "ABC123", author), true);
+  });
+
+  it("keeps only confirmed reports, expires them, and enforces and reverses a ban after restart", () => {
+    const dir = mkdtempSync(join(tmpdir(), "forkit-report-"));
+    const file = join(dir, "moderation.sqlite");
+    const review = (...args: string[]) => execFileSync(process.execPath, ["scripts/moderate-recipes.mjs", ...args],
+      { encoding: "utf8", env: { ...process.env, RECIPE_MODERATION_DB: file } });
+    let db = new RecipeModeration(file);
+    try {
+      assert.equal(statSync(file).mode & 0o077, 0);
+      assert.equal(db.report(author, dish, "not an allowed category"), false);
+      assert.equal(db.report(author, dish, "Spam or other misuse"), true);
+      assert.equal(db.report(author, dish, "Spam or other misuse"), true);
+      assert.doesNotMatch(review("list"), /Eggplant|my_test|[a-f0-9]{64}/);
+      assert.match(review("show", "1"), /Eggplant/);
+      assert.doesNotMatch(review("show", "1"), /my_test|[a-f0-9]{64}/);
+      assert.match(review("ban", "1"), /Ban ID 1/);
+      db.close();
+      db = new RecipeModeration(file);
+      assert.equal(db.banned(author), true);
+      assert.doesNotMatch(review("list"), /Spam/);
+      review("unban", "1");
+      assert.equal(db.banned(author), false);
+      db.report(author, dish, "Private information");
+      assert.match(review("list"), /Private information/);
+      db.purge(Date.now() + REPORT_TTL);
+      assert.doesNotMatch(review("list"), /Private information/);
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -1,4 +1,4 @@
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "node:http";
 import type { Deck, Dish, Meal, SampleReason, SessionMode } from "../lib/food-data";
 import { DECKS, MEALS, shuffleDishes, shuffleRecipes } from "../lib/food-data";
@@ -7,11 +7,13 @@ import {
   failedLookupLimiter,
   isValidCoords,
   MAX_ACTIVE_SESSIONS,
+  recipeSafetyLimiter,
   sessionCreateLimiter,
 } from "./limits";
 import { dealDeck, mealTime } from "./matching";
 import { fetchNearbyRestaurants, logIntegrations, MAX_RADIUS_METERS } from "./places";
 import {
+  canReopenPersonalMatch,
   cleanupStaleSessions,
   generateCode,
   getPublicSessionSummary,
@@ -24,24 +26,63 @@ import {
   type Session,
 } from "./sessions";
 import { selectedRecipes } from "../shared/recipe-selection";
+import { RECIPE_TERMS } from "../shared/recipe-safety";
+import { blockKey, publisherKey, RecipeModeration, unsafeRecipe } from "./recipe-moderation";
 import { validGroupSize } from "../shared/voting";
 import { encodeDeck } from "../shared/menu-deck";
+import { normalizeRoomCode } from "../shared/room-code";
+import { resolvePublicOrigin, type PublicOrigin } from "./origin";
 import { attachWebSocket } from "./ws";
 
 export async function registerRoutes(
   app: Express,
-  options?: { allowedOrigins?: ReadonlySet<string>; env?: Record<string, string | undefined> }
+  options?: { allowedOrigins?: ReadonlySet<string>; env?: Record<string, string | undefined>; publicOrigin?: PublicOrigin }
 ): Promise<Server> {
   logIntegrations();
 
+  const env = options?.env ?? process.env;
+  const publicOrigin = options?.publicOrigin ?? resolvePublicOrigin(env);
   const httpServer = createServer(app);
-  attachWebSocket(httpServer, options);
+  const file = env.RECIPE_MODERATION_DB;
+  let moderation: RecipeModeration | undefined;
+  if (file) {
+    try {
+      moderation = new RecipeModeration(file);
+    } catch {
+      console.error("Recipe moderation unavailable. Personal sharing is paused.");
+    }
+  }
+  attachWebSocket(httpServer, { ...options, publicOrigin, moderation });
+
+  if (moderation) {
+    const store = moderation;
+    const sweep = setInterval(() => {
+      try {
+        store.purge();
+        for (const [code, room] of sessions) {
+          if (!room.recipeAuthor || !store.banned(room.recipeAuthor)) continue;
+          sessions.delete(code);
+          for (const member of room.members.values()) {
+            clearTimeout(member.awayTimer);
+            member.ws.send(JSON.stringify({ type: "error", message: "Session not found" }));
+            member.ws.close();
+          }
+        }
+      } catch {
+        console.error("Recipe moderation cleanup failed.");
+      }
+    }, 60_000);
+    sweep.unref();
+    httpServer.once("close", () => { clearInterval(sweep); store.close(); });
+  }
 
   setInterval(cleanupStaleSessions, 300000).unref();
 
   app.get("/api/health", (_req, res) => {
     res.json({
       status: "ok",
+      recipeModeration: !!moderation,
+      origin: publicOrigin.origin,
       sessions: sessions.size,
       uptime: Math.round(process.uptime()),
       // Set by Railway for deploys from GitHub. The verify-deploy workflow
@@ -100,11 +141,26 @@ export async function registerRoutes(
     let dishes: Dish[];
     let sample: SampleReason | undefined;
     let search: Session["search"];
+    let recipeAuthor: string | undefined;
 
     if (recipeSelection !== undefined) {
       const selected = selectedRecipes(recipeSelection, req.body.sharePersonalRecipes === true);
       if (!selected || recipeOrder !== undefined || mode !== "cook-in" || swipeFirst !== true) {
         return res.status(400).json({ error: "This shortlist cannot be shared." });
+      }
+      if (selected.some(dish => dish.notes)) {
+        recipeAuthor = publisherKey(req.body.recipePublisher);
+        if (!recipeAuthor || req.body.recipeTerms !== RECIPE_TERMS)
+          return res.status(400).json({ error: "Update ForkIt and accept the recipe sharing rules first." });
+        if (!moderation) return res.status(503).json({ error: "Personal recipe sharing is paused." });
+        if (moderation.banned(recipeAuthor))
+          return res.status(403).json({ error: "Personal recipe sharing is disabled for this device." });
+        for (const recipe of selected) {
+          const part = unsafeRecipe(recipe);
+          if (part) return res.status(422).json({
+            error: `Remove unsafe language, links or contact details before sharing. Check ${part} of “${recipe.name}”.`,
+          });
+        }
       }
       dishes = selected;
     } else if (mode === "cook-in") {
@@ -163,6 +219,7 @@ export async function registerRoutes(
       hostId: "",
       expectedCount: expectedCount ?? undefined,
       ...(recipeSelection !== undefined ? { shortlist: true } : {}),
+      recipeAuthor,
       members: new Map(),
       dishes,
       status: swipeFirst === true ? "swiping" : "lobby",
@@ -187,28 +244,62 @@ export async function registerRoutes(
     sessions.set(code, session);
     res.json(
       swipeFirst === true
-        ? { code, session: getSessionState(session), dishes: encodeDeck(dishes, req.body?.supportsMenuDeck === true) }
+        ? {
+            code,
+            session: getSessionState(session),
+            dishes: encodeDeck(dishes, req.body?.supportsMenuDeck === true),
+            inviteOrigin: publicOrigin.origin,
+          }
         : { code, mode, dishCount: dishes.length }
     );
   });
 
-  app.get("/api/sessions/:code", (req, res) => {
+  function handleSessionLookup(req: Request, res: Response, rawCode: unknown, rejectMalformed: boolean) {
+    res.set("Cache-Control", "no-store");
     const clientIp = clientIpFromIncoming(req);
     if (!failedLookupLimiter.canAllow(clientIp)) {
       return res
         .status(429)
         .json({ error: "Too many failed room lookups. Please wait a moment and try again." });
     }
-    const code = String(req.params.code || "").trim().toUpperCase();
-    const session = code ? sessions.get(code) : undefined;
+    const code = normalizeRoomCode(rawCode);
+    if (!code) {
+      failedLookupLimiter.record(clientIp);
+      return res
+        .status(rejectMalformed ? 400 : 404)
+        .json({ error: rejectMalformed ? "Invalid room code" : "Session not found" });
+    }
+    const session = sessions.get(code);
     if (!session) {
       failedLookupLimiter.record(clientIp);
       return res.status(404).json({ error: "Session not found" });
     }
-    res.json(getPublicSessionSummary(session));
+    return res.json(getPublicSessionSummary(session));
+  }
+
+  app.post("/api/sessions/recipe-safety", (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const ip = clientIpFromIncoming(req);
+    if (!recipeSafetyLimiter.allow(ip) || !failedLookupLimiter.canAllow(ip)) return res.sendStatus(429);
+    const { code: rawCode, userId, reconnectToken, action, dishId, reason } = req.body ?? {};
+    const code = normalizeRoomCode(rawCode);
+    if (!code) return res.sendStatus(400);
+    const room = sessions.get(code);
+    if (!room?.recipeAuthor || typeof userId !== "string" ||
+        !canReopenPersonalMatch(room, userId, reconnectToken)) {
+      failedLookupLimiter.record(ip);
+      return res.sendStatus(403);
+    }
+    if (action === "block") return res.json({ blockKey: blockKey(room.recipeAuthor) });
+    const dish = room.dishes.find(d => d.id === dishId);
+    if (!moderation) return res.sendStatus(503);
+    if (action !== "report" || !dish || !moderation.report(room.recipeAuthor, dish, reason))
+      return res.sendStatus(400);
+    return res.json({ ok: true });
   });
 
-  app.post("/api/sessions/:code/leave", (req, res) => {
+  function handleSessionLeave(req: Request, res: Response, rawCode: unknown, rejectMalformed: boolean) {
+    res.set("Cache-Control", "no-store");
     const clientIp = clientIpFromIncoming(req);
     if (!failedLookupLimiter.canAllow(clientIp)) {
       return res
@@ -227,8 +318,14 @@ export async function registerRoutes(
       return res.status(400).json({ error: "Invalid leave credentials" });
     }
 
-    const code = String(req.params.code || "").trim().toUpperCase();
-    const session = code ? sessions.get(code) : undefined;
+    const code = normalizeRoomCode(rawCode);
+    if (!code) {
+      if (!rejectMalformed) failedLookupLimiter.record(clientIp);
+      return res
+        .status(rejectMalformed ? 400 : 404)
+        .json({ error: rejectMalformed ? "Invalid room code" : "Session not found" });
+    }
+    const session = sessions.get(code);
     if (!session) {
       failedLookupLimiter.record(clientIp);
       return res.status(404).json({ error: "Session not found" });
@@ -243,6 +340,24 @@ export async function registerRoutes(
 
     leaveSession(session, userId);
     return res.json({ ok: true });
+  }
+
+  app.post("/api/sessions/lookup", (req, res) => {
+    const rawCode = req.body && typeof req.body === "object" ? (req.body as { code?: unknown }).code : undefined;
+    return handleSessionLookup(req, res, rawCode, true);
+  });
+
+  app.get("/api/sessions/:code", (req, res) => {
+    return handleSessionLookup(req, res, req.params.code, false);
+  });
+
+  app.post("/api/sessions/leave", (req, res) => {
+    const rawCode = req.body && typeof req.body === "object" ? (req.body as { code?: unknown }).code : undefined;
+    return handleSessionLeave(req, res, rawCode, true);
+  });
+
+  app.post("/api/sessions/:code/leave", (req, res) => {
+    return handleSessionLeave(req, res, req.params.code, false);
   });
 
   return httpServer;

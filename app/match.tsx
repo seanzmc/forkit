@@ -9,7 +9,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { Text, useTabletLayout } from "@/components/Reading";
-import { releaseResult, resultFor } from "@/lib/match-route";
+import { releaseResult, resolveMatchRecoveryCode, resultFor } from "@/lib/match-route";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
@@ -34,12 +34,18 @@ import { SuggestedDishLabel } from "@/components/SuggestedDishLabel";
 import { GroundedSource } from "@/components/GroundedSource";
 import { MatchActions } from "@/components/MatchActions";
 import { RecipeDetails } from "@/components/RecipeDetails";
+import { RecipeSafety } from "@/components/RecipeSafety";
+import { clearRoomIdentity } from "@/lib/member-id";
+import { queuePendingLeave } from "@/lib/pending-leaves";
+import { forgetSwipes } from "@/lib/swipe-review";
 import { recipeFor } from "@/lib/recipes";
 import { SampleRoomNotice } from "@/components/SampleRoomNotice";
 import { SwipeReview } from "@/components/SwipeReview";
 import { ConfettiCannons } from "@/components/ConfettiCannons";
 import { useReviewPrompt } from "@/lib/store-review";
 import { getApiUrl } from "@/lib/query-client";
+import { forgetTabRoom, setTabRoomCode } from "@/lib/tab-storage";
+import { normalizeRoomCode } from "@/shared/room-code";
 
 const MEAL_DECIDED: Record<Meal, string> = {
   breakfast: "Breakfast is decided!",
@@ -49,20 +55,38 @@ const MEAL_DECIDED: Record<Meal, string> = {
 
 export default function MatchScreen() {
   const { code } = useLocalSearchParams<{ code?: string }>();
-  return <RoomResult key={code} code={code} />;
+  const paramCode = normalizeRoomCode(code);
+  return <RoomResult key={paramCode ?? "match"} paramCode={paramCode} />;
 }
 
-function RoomResult({ code }: { code?: string }) {
-  const [result] = useState(() => resultFor(code));
+function RoomResult({ paramCode }: { paramCode?: string }) {
+  const [result] = useState(() => resultFor(paramCode));
+  const [recoveryCode] = useState(() =>
+    resolveMatchRecoveryCode(paramCode, Platform.OS === "web")
+  );
   useEffect(() => releaseResult(result), [result]);
-  if (!result && code && /^[A-Z0-9]{6}$/.test(code)) {
-    return <Redirect href={{ pathname: "/swipe/[code]", params: { code } }} />;
+  useEffect(() => {
+    if (Platform.OS !== "web" || result || !recoveryCode) return;
+    if (setTabRoomCode(recoveryCode)) {
+      router.replace("/swipe");
+    } else if (typeof window !== "undefined") {
+      window.location.replace(`/swipe#${recoveryCode}`);
+    }
+  }, [recoveryCode, result]);
+  if (!result && recoveryCode) {
+    if (Platform.OS === "web") return null;
+    return <Redirect href={{ pathname: "/swipe/[code]", params: { code: recoveryCode } }} />;
   }
   return <ResultScreen result={result} />;
 }
 
 function ResultScreen({ result }: { result: ReturnType<typeof resultFor> }) {
   const { code, meal, sample, dish: initialDish, swipes = [] } = result ?? {};
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   useReviewPrompt(code);
   const insets = useSafeAreaInsets();
   const { width, height } = useSafeAreaFrame();
@@ -74,9 +98,15 @@ function ResultScreen({ result }: { result: ReturnType<typeof resultFor> }) {
   const placeId = initialDish?.placeReference ? initialDish.placeId : undefined;
   const [roomMatch, setRoomMatch] = useState<{ code: string; dish: Dish } | null>(null);
   useEffect(() => {
-    if (!placeId || !code || !/^[A-Z0-9]{6}$/.test(code)) return;
+    if (!placeId || !code || !normalizeRoomCode(code)) return;
     const controller = new AbortController();
-    fetch(new URL(`api/sessions/${code}`, getApiUrl()).href, { signal: controller.signal })
+    fetch(new URL("api/sessions/lookup", getApiUrl()).href, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+      cache: "no-store",
+      signal: controller.signal,
+    })
       .then((response) => response.ok ? response.json() : null)
       .then((room) => {
         if (!controller.signal.aborted && room?.matchedDish?.placeId === placeId) {
@@ -273,6 +303,16 @@ function ResultScreen({ result }: { result: ReturnType<typeof resultFor> }) {
             )}
           </Animated.View>
         )}
+
+        {code && dish && <RecipeSafety code={code} dishes={[dish, ...swipes.map(s => s.dish)]}
+          onBlock={identity => {
+            void queuePendingLeave({ code, ...identity });
+            if (!mounted.current) return;
+            clearRoomIdentity(code);
+            forgetTabRoom(code);
+            forgetSwipes(code);
+            router.dismissTo("/");
+          }} />}
 
         {swipes.length > 0 && (
           <Animated.View entering={FadeInDown.delay(550)}>

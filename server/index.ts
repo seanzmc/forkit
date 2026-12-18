@@ -4,6 +4,8 @@ import { getAppName, registerWebsite } from "../website/site";
 import { describeRequestError } from "./error-log";
 import { TRUST_PROXY_HOPS } from "./limits";
 import {
+  appleAppSiteAssociationComponents,
+  canonicalBrowserRedirect,
   escapeHtml,
   escapeJsString,
   isAllowedBrowserOrigin,
@@ -14,6 +16,7 @@ import {
   type PublicOrigin,
 } from "./origin";
 import { registerRoutes } from "./routes";
+import { normalizeRoomCode } from "../shared/room-code";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -145,6 +148,17 @@ function configureExpoAndLanding(
     serveLandingPage({ res, landingPageTemplate, appName, publicOrigin });
   });
 
+  // Once PUBLIC_BASE_URL moves to the branded browser origin, redirect
+  // browser voting/invite hits on the legacy Railway host to that single
+  // origin so browser storage and author blocks never split across hosts.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== "GET" && req.method !== "HEAD") return next();
+    const target = canonicalBrowserRedirect(req.header("host"), publicOrigin, req.url);
+    if (!target) return next();
+    res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+    return res.redirect(302, target);
+  });
+
   // Only offer browser participation with a complete, same-origin guest
   // export. The public website, native manifests and API keep their routes.
   const guestRoot = path.resolve(process.cwd(), "dist", "guest");
@@ -153,41 +167,50 @@ function configureExpoAndLanding(
   if (browserReady) {
     const sendGuest = (_req: Request, res: Response) => {
       res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" });
-      res.sendFile(guestEntry);
+      res.sendFile("index.html", { root: guestRoot });
     };
     app.use("/_expo", express.static(path.join(guestRoot, "_expo"), { immutable: true, maxAge: "1y" }));
     app.use("/assets", express.static(path.join(guestRoot, "assets"), { immutable: true, maxAge: "1y" }));
-    app.get("/favicon.ico", (_req, res) => res.sendFile(path.join(guestRoot, "favicon.ico")));
-    app.get(["/swipe/:code", "/session/:code", "/match", "/notices", "/home"], sendGuest);
+    app.get("/favicon.ico", (_req, res) => res.sendFile("favicon.ico", { root: guestRoot }));
+    app.get(["/swipe", "/swipe/:code", "/session/:code", "/match", "/notices", "/home"], sendGuest);
     app.get("/", (req, res, next) => {
-      if (typeof req.query.room === "string" && /^[A-Z0-9]{4,8}$/i.test(req.query.room)) sendGuest(req, res);
+      if (req.query.room === "1" || (typeof req.query.room === "string" && normalizeRoomCode(req.query.room))) sendGuest(req, res);
       else next();
     });
   }
 
-  // Universal links continue to open the installed app. Opening the web
-  // invitation only checks a public summary and never takes a seat.
+  // On 1.0.9+ builds, play.forkit.seanzmc.com/join#CODE (and staging /join#CODE
+  // on preview builds) open the app directly; builds before 1.0.9 land here for
+  // Swipe in browser or Open in ForkIt (forkit://join/CODE), and legacy /join/CODE
+  // links continue opening installed apps. Opening the web invitation only checks
+  // a public summary and never takes a seat.
   const joinTemplate = fs.readFileSync(path.resolve(process.cwd(), "server", "templates", "join.html"), "utf-8");
   app.get(["/join", "/join/:code"], (req, res) => {
-    const code = String(req.params.code ?? "").toUpperCase();
-    const valid = /^[A-Z0-9]{4,8}$/.test(code);
+    const hasPathCode = req.params.code !== undefined;
+    const code = hasPathCode ? normalizeRoomCode(req.params.code) ?? "" : "";
+    const valid = !hasPathCode || Boolean(code);
+    const appHref = code ? `forkit://join/${code}` : "forkit://join";
     const html = joinTemplate
       .replace(/APP_NAME_PLACEHOLDER/g, () => escapeHtml(appName))
-      .replace(/CODE_PLACEHOLDER/g, valid ? code : "")
+      .replace(/CODE_PLACEHOLDER/g, code)
+      .replace(/APP_LINK_HREF_PLACEHOLDER/g, appHref)
       .replace("BROWSER_LINK_PLACEHOLDER", browserReady && valid
-        ? `<a class="button primary" id="browser" href="/swipe/${code}">Swipe in browser</a>` : "");
-    res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+        ? `<a class="button primary" id="browser" href="/swipe">Swipe in browser</a>` : "");
+    res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" });
     res.status(valid ? 200 : 400).type("html").send(html);
   });
 
-  // Team ID N526K73K96 + bundle ID: the app allowed to open /join links.
-  app.get("/.well-known/apple-app-site-association", (_req: Request, res: Response) => {
+  // Team ID N526K73K96 + bundle ID: serve /join + /join/* on play.forkit.seanzmc.com
+  // and staging (for 1.0.9+ / preview builds), while keeping legacy Railway
+  // production strictly on /join/* so installed builds before 1.0.9 are unaffected.
+  app.get("/.well-known/apple-app-site-association", (req: Request, res: Response) => {
+    res.set("Vary", "Host");
     res.json({
       applinks: {
         details: [
           {
             appIDs: ["N526K73K96.com.seandm.forkit"],
-            components: [{ "/": "/join/*" }],
+            components: appleAppSiteAssociationComponents(publicOrigin, req.header("host")),
           },
         ],
       },
@@ -291,7 +314,7 @@ function setupErrorHandler(app: express.Application) {
 
   configureExpoAndLanding(app, publicOrigin, resolveWebsiteOrigin(process.env));
 
-  const server = await registerRoutes(app, { allowedOrigins });
+  const server = await registerRoutes(app, { allowedOrigins, publicOrigin });
 
   setupErrorHandler(app);
 

@@ -323,7 +323,8 @@
       return;
     }
     joinDialog.close();
-    window.location.assign(joinForm.action + code.toUpperCase());
+    // Browsers never send the fragment, so the code stays out of server logs.
+    window.location.assign(joinForm.action + "#" + code.toUpperCase());
   });
 
   const recipeDialog = $("#recipe-dialog");
