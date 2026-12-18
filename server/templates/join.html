@@ -96,8 +96,11 @@
       } else {
         codeEl.textContent = code;
         if (appLink) appLink.href = "forkit://join/" + code;
-        saveTab(INVITE_KEY, code);
-        scrubUrl();
+        if (saveTab(INVITE_KEY, code)) {
+          scrubUrl();
+        } else if (window.location.pathname !== "/join") {
+          try { window.history.replaceState(null, "", "/join#" + code); } catch {}
+        }
         if (browser) {
           browser.href = "/swipe#" + code;
           browser.addEventListener("click", (event) => {

@@ -34,7 +34,7 @@ import { flushPendingLeaves, usePendingLeaveCount } from "@/lib/pending-leaves";
 import { playCue, ringForMatch, setSoundsMuted, useSoundsMuted } from "@/lib/sounds";
 import { apiRequest } from "@/lib/query-client";
 import { shareSessionCode } from "@/lib/share-session";
-import { clearTabRoomCode, setTabRoomCode } from "@/lib/tab-storage";
+import { clearTabHostedRoomCode, forgetTabRoom, setTabHostedRoomCode, setTabRoomCode } from "@/lib/tab-storage";
 import { rememberSwipes, type OwnVotes, type SwipeVote } from "@/lib/swipe-review";
 import {
   applyUndo,
@@ -84,7 +84,15 @@ function resolveUserId(identity: (RoomIdentity & { code: string }) | null, code?
   return normalized && identity?.code === normalized ? identity.memberId : "";
 }
 
-export function SwipeScreen({ initialCode }: { initialCode?: string }) {
+export function SwipeScreen({
+  initialCode,
+  hosted,
+  onLeaveHosted,
+}: {
+  initialCode?: string;
+  hosted?: boolean;
+  onLeaveHosted?: () => void;
+}) {
   const focused = useIsFocused();
   const [roomState, setRoomState] = useState<SwipeRoomState>(() =>
     createSwipeRoomState(initialCode ? guestDeck(initialCode) : cookDeck())
@@ -307,19 +315,35 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     });
   }, [connected, dispatchRoom, liveDeck.code, liveDeck.shared, panel, touring]);
   useEffect(() => {
-    if (Platform.OS !== "web" || initialCode || !focused) return;
+    if (Platform.OS !== "web" || !focused) return;
+    if (initialCode) {
+      if (hosted) {
+        if (liveDeck.shared && liveDeck.code) {
+          hostedCodeRef.current = liveDeck.code;
+          setTabHostedRoomCode(liveDeck.code);
+        } else {
+          if (hostedCodeRef.current) {
+            clearTabHostedRoomCode(hostedCodeRef.current);
+            hostedCodeRef.current = undefined;
+          }
+          router.setParams({ room: undefined });
+        }
+      }
+      return;
+    }
     if (liveDeck.shared && liveDeck.code) {
       hostedCodeRef.current = liveDeck.code;
-      setTabRoomCode(liveDeck.code);
-      router.setParams({ room: "1" });
+      if (setTabHostedRoomCode(liveDeck.code)) {
+        router.setParams({ room: "1" });
+      }
     } else {
       if (hostedCodeRef.current) {
-        clearTabRoomCode(hostedCodeRef.current);
+        clearTabHostedRoomCode(hostedCodeRef.current);
         hostedCodeRef.current = undefined;
       }
       router.setParams({ room: undefined });
     }
-  }, [focused, initialCode, liveDeck.shared, liveDeck.code]);
+  }, [focused, hosted, initialCode, liveDeck.shared, liveDeck.code]);
   const hasVotes = liveDeck.history.length > 0;
   useEffect(() => {
     if (touring || !liveDeck.shared || !connected || !hasVotes || panel) return;
@@ -495,12 +519,17 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     });
   }
   function leaveGroup() {
-    clearTabRoomCode(roomStateRef.current.deck.code ?? initialCode);
+    forgetTabRoom(roomStateRef.current.deck.code ?? initialCode);
     hostedCodeRef.current = undefined;
     room.leave();
     identityRef.current = null;
     setRoomIdentityState(null);
     sharePending.current = false;
+    if (hosted) {
+      if (onLeaveHosted) onLeaveHosted();
+      else router.replace("/");
+      return;
+    }
     if (initialCode) {
       if (router.canGoBack()) router.back();
       else router.replace("/");

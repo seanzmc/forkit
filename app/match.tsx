@@ -9,7 +9,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { Text, useTabletLayout } from "@/components/Reading";
-import { releaseResult, resultFor } from "@/lib/match-route";
+import { releaseResult, resolveMatchRecoveryCode, resultFor } from "@/lib/match-route";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
@@ -40,7 +40,7 @@ import { SwipeReview } from "@/components/SwipeReview";
 import { ConfettiCannons } from "@/components/ConfettiCannons";
 import { useReviewPrompt } from "@/lib/store-review";
 import { getApiUrl } from "@/lib/query-client";
-import { getTabRoomCode, setTabRoomCode } from "@/lib/tab-storage";
+import { setTabRoomCode } from "@/lib/tab-storage";
 import { normalizeRoomCode } from "@/shared/room-code";
 
 const MEAL_DECIDED: Record<Meal, string> = {
@@ -58,7 +58,7 @@ export default function MatchScreen() {
 function RoomResult({ paramCode }: { paramCode?: string }) {
   const [result] = useState(() => resultFor(paramCode));
   const [recoveryCode] = useState(() =>
-    paramCode ?? (Platform.OS === "web" ? getTabRoomCode() : undefined)
+    resolveMatchRecoveryCode(paramCode, Platform.OS === "web")
   );
   useEffect(() => releaseResult(result), [result]);
   useEffect(() => {

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { Redirect } from "expo-router";
 import { SwipeScreen } from "@/components/SwipeScreen";
-import { clearTabInviteCode, getTabRoomCode, setTabRoomCode } from "@/lib/tab-storage";
+import { getTabRoomCode, syncSwipeHashUrl } from "@/lib/tab-storage";
 import { normalizeRoomCode } from "@/shared/room-code";
 
 function readInitialWebRoom(): { code?: string; fromHash: boolean } {
@@ -18,18 +18,8 @@ export default function ActiveRoomSwipe() {
   const [{ code, fromHash }] = useState(readInitialWebRoom);
 
   useEffect(() => {
-    if (Platform.OS !== "web" || !fromHash) return;
-    if (code) {
-      setTabRoomCode(code);
-      clearTabInviteCode();
-    }
-    if (typeof window !== "undefined") {
-      try {
-        window.history.replaceState(window.history.state, "", "/swipe");
-      } catch {
-        // Ignore history restrictions in embedded webviews.
-      }
-    }
+    if (Platform.OS !== "web") return;
+    syncSwipeHashUrl(code, fromHash);
   }, [code, fromHash]);
 
   if (!code) return <Redirect href="/" />;

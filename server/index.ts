@@ -166,8 +166,11 @@ function configureExpoAndLanding(
     });
   }
 
-  // Universal links continue to open the installed app. Opening the web
-  // invitation only checks a public summary and never takes a seat.
+  // Legacy /join/CODE universal links continue to open the installed app directly.
+  // New /join#CODE invites land on this web page (with Swipe in browser and
+  // Open in ForkIt via forkit://join/CODE) so shipped builds that only parse
+  // path codes are not broken. Opening the web invitation only checks a public
+  // summary and never takes a seat.
   const joinTemplate = fs.readFileSync(path.resolve(process.cwd(), "server", "templates", "join.html"), "utf-8");
   app.get(["/join", "/join/:code"], (req, res) => {
     const hasPathCode = req.params.code !== undefined;
