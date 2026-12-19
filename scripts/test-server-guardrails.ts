@@ -67,6 +67,8 @@ import {
   type SessionMember,
 } from "../server/sessions";
 import { isPresetAlias, pickUnusedAlias, PRESET_ALIASES } from "../shared/aliases";
+// Loaded here because a new file in package.json's test:unit changes the native fingerprint.
+import "./test-recipe-review";
 
 describe("resolvePublicOrigin and template escaping", () => {
   it("uses validated PUBLIC_BASE_URL and strips trailing slashes", () => {
