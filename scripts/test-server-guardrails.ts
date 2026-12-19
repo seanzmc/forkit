@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IncomingMessage } from "node:http";
-import { describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
 import {
   acquirePlacesSlot,
   clientIpFromIncoming,
@@ -735,6 +735,12 @@ describe("CORS and WebSocket origin policy (#20)", () => {
 });
 
 describe("queued concurrency gate and async Places slot (N3)", () => {
+  // Waiters use unref'd timers. Without another handle Node 22 can exit mid-wait
+  // and cancel the rest of this file.
+  let keepAlive: ReturnType<typeof setInterval>;
+  before(() => { keepAlive = setInterval(() => {}, 1000); });
+  after(() => clearInterval(keepAlive));
+
   it("wakes queued waiters in FIFO order, honors wait timeout, and bounds queue length", async () => {
     const gate = new ConcurrencyGate(1, 2);
     const holder = gate.tryAcquire();
