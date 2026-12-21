@@ -27,7 +27,7 @@ import { SheetButton, SwipeSheet, sheetStyles } from "./SwipeSheet";
 import { SwipeCoach, type SwipeCue } from "./SwipeCoach";
 import { SwipeReview } from "./SwipeReview";
 import { dineRequest, preferredDineSettings, rememberDineSettings, type DineSettings } from "@/lib/dine-out";
-import { mealForTime, shuffleDishes, shuffleRecipes, type Dish, type SessionMode } from "@/lib/food-data";
+import { drawRecipeDeck, mealForTime, shuffleDishes, shuffleRecipes, type Dish, type SessionMode } from "@/lib/food-data";
 import { getRoomIdentity, type RoomIdentity } from "@/lib/member-id";
 import { RecipeSafety } from "./RecipeSafety";
 import { getMatchPushRegistration, watchLiveRoom } from "@/lib/push";
@@ -56,6 +56,7 @@ import {
   type SwipeRoomTransition,
 } from "@/lib/swipe-deck-reducer";
 import { useSwipeRoom } from "@/lib/use-swipe-room";
+import { useAppUpdate } from "@/lib/use-app-update";
 import type { SessionState, WsMessage } from "@/lib/websocket";
 
 type Panel = "recipes" | "friends" | "settings" | "round" | "switch" | "likes" | "history" | "detail" | "sample" | null;
@@ -78,7 +79,7 @@ function cardPrefix(deck: DeckState, practice: boolean) {
   return (practice ? "practice-" : "") + (deck.mode === "dine-out" ? `${deck.code}-${deck.round}-` : `cook-${deck.round}-`);
 }
 function cookDeck(): DeckState {
-  return { mode: "cook-in", dishes: shuffleRecipes(), history: [], dishIndex: 0, shared: false, round: 1 };
+  return { mode: "cook-in", dishes: drawRecipeDeck(), history: [], dishIndex: 0, shared: false, round: 1 };
 }
 function resolveUserId(identity: (RoomIdentity & { code: string }) | null, code?: string): string {
   const normalized = code?.toUpperCase();
@@ -127,6 +128,7 @@ export function SwipeScreen({
   const [showHint, setShowHint] = useState(true);
   const overdueLeaves = useOverdueLeaveCount();
   const muted = useSoundsMuted();
+  const appUpdate = useAppUpdate(!tour);
   const [soundToast, setSoundToast] = useState<{ id: number; muted: boolean } | null>(null);
   const [touched, setTouched] = useState(0);
   const soloSwipes = useRef(0);
@@ -795,6 +797,22 @@ export function SwipeScreen({
               }}
             >
               <Text style={s.link}>Retry</Text>
+            </Pressable>
+          </View>
+        )}
+        {current && !tour && !panel && !!appUpdate.update && (
+          <View style={s.context}>
+            <Text style={s.hint}>{appUpdate.update.message}</Text>
+            <Pressable accessibilityRole="link" style={s.quiet} onPress={appUpdate.openUpdate}>
+              <Text style={s.link}>Update</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss update notice"
+              style={s.quiet}
+              onPress={appUpdate.dismiss}
+            >
+              <Text style={s.hint}>Later</Text>
             </Pressable>
           </View>
         )}

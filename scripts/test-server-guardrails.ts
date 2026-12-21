@@ -50,9 +50,9 @@ import {
   websiteRedirect,
 } from "../server/origin";
 import { attachWebSocket } from "../server/ws";
-import { sanitizePlaceAttributions, suggestedDishesFor } from "../server/places";
+import { dealNextRound, sanitizePlaceAttributions, suggestedDishesFor } from "../server/places";
 import { CUISINE_DISHES } from "../server/cuisine-dishes";
-import type { Dish } from "../lib/food-data";
+import { COOK_IN_DECK_SIZE, RECIPES, type Dish } from "../lib/food-data";
 import { cardCount, dealDeck } from "../server/matching";
 import { safeGoogleMapsUrl, safeHttpsUrl, safeTelUrl, safeWebUrl } from "../shared/safe-url";
 import {
@@ -878,6 +878,7 @@ describe("Dine Out discovery and artwork", () => {
       const credit = dishes.find(dish => dish.name === name)?.photoCredit;
       assert.equal(credit?.author, "Sarah Stierch");
       assert.equal(credit?.license, "CC BY 4.0");
+      assert.ok(credit?.pageUrl);
       assert.match(credit.pageUrl, /Stierch/);
     }
   });
@@ -1227,5 +1228,35 @@ describe("personal recipe safety", () => {
       db.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Cook In round rotation", () => {
+  it("deals unseen recipes from the bank before wrapping around, and repeats exact shortlists", async () => {
+    const first = RECIPES.slice(0, COOK_IN_DECK_SIZE);
+    const seenRecipes = new Set(first.map((d) => d.id));
+    const room = {
+      mode: "cook-in" as const,
+      shortlist: false,
+      round: 1,
+      dishes: first,
+      seenPlaces: new Set<string>(),
+      seenRecipes,
+    };
+    const round2 = await dealNextRound(room);
+    assert.equal(round2.repeat, false);
+    assert.equal(round2.dishes.length, COOK_IN_DECK_SIZE);
+    assert.ok(round2.dishes.every((d) => !seenRecipes.has(d.id)));
+    round2.dishes.forEach((d) => seenRecipes.add(d.id));
+
+    const round3 = await dealNextRound(room);
+    assert.equal(round3.repeat, true);
+    assert.equal(round3.dishes.length, COOK_IN_DECK_SIZE);
+    assert.equal(seenRecipes.size, 0);
+
+    const shortlistRoom = { ...room, shortlist: true, dishes: first.slice(0, 5), seenRecipes: new Set<string>() };
+    const repeated = await dealNextRound(shortlistRoom);
+    assert.equal(repeated.repeat, true);
+    assert.deepEqual(new Set(repeated.dishes.map((d) => d.id)), new Set(shortlistRoom.dishes.map((d) => d.id)));
   });
 });

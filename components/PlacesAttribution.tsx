@@ -44,6 +44,7 @@ export function PlacesAttribution({ dish, photoShown }: { dish: Dish; photoShown
   const example = photoShown ? dish.photoCredit : undefined;
   const licenseUrl = safeWebUrl(example?.licenseUrl);
   const pageUrl = safeWebUrl(example?.pageUrl);
+  const sourceLabel = example?.source?.trim() || "Wikimedia Commons";
   return (
     <View style={styles.row}>
       <PlaceDetailsAttribution dish={dish} />
@@ -71,7 +72,7 @@ export function PlacesAttribution({ dish, photoShown }: { dish: Dish; photoShown
             style={pageUrl ? styles.link : undefined}
             onPress={pageUrl ? open(pageUrl) : undefined}
           >
-            Wikimedia Commons
+            {sourceLabel}
           </Text>
         </Text>
       ) : null}

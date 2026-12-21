@@ -1,5 +1,5 @@
-import type { Deck, Dish, Meal, SampleReason } from "../lib/food-data";
-import { shuffleDishes } from "../lib/food-data";
+import type { Deck, Dish, Meal, SampleReason, SessionMode } from "../lib/food-data";
+import { COOK_IN_DECK_SIZE, drawRecipeDeck, RECIPES, shuffleDishes, shuffleRecipes } from "../lib/food-data";
 import { chainMenusEnabled, fetchChainDishes, type ChainDish } from "./chain-menus";
 import { CUISINE_DISHES } from "./cuisine-dishes";
 import { curatedChainDishes } from "./curated-chains";
@@ -478,21 +478,39 @@ export interface RoundSearch {
 }
 
 export interface RoundSession {
+  mode?: SessionMode;
+  shortlist?: boolean;
   round: number;
   dishes: Dish[];
   deck?: Deck;
   radius?: number;
   search?: RoundSearch;
   seenPlaces: Set<string>;
+  seenRecipes?: Set<string>;
 }
 
-// The next round's deck: places farther out that haven't been dealt yet, or,
-// when there are none (or it's cook-in, or a sample room), the same deck
-// reshuffled.
+// The next round's deck: places farther out that haven't been dealt yet for
+// dine-out, unseen recipes from the bank for non-shortlist cook-in, or the
+// same deck reshuffled when there is nothing new.
 export async function dealNextRound(
   session: RoundSession,
   clientKey = "global"
 ): Promise<{ dishes: Dish[]; repeat: boolean }> {
+  if (session.mode === "cook-in" && !session.shortlist && RECIPES.length > COOK_IN_DECK_SIZE) {
+    const seen = session.seenRecipes ?? new Set(session.dishes.map((d) => d.id));
+    const unseen = RECIPES.filter((d) => !seen.has(d.id));
+    if (unseen.length > 0) {
+      const fresh = shuffleRecipes(unseen).slice(0, COOK_IN_DECK_SIZE);
+      if (fresh.length === COOK_IN_DECK_SIZE) return { dishes: fresh, repeat: false };
+      const fill = drawRecipeDeck(
+        RECIPES.filter((d) => seen.has(d.id)),
+        COOK_IN_DECK_SIZE - fresh.length
+      );
+      return { dishes: [...fresh, ...fill], repeat: false };
+    }
+    session.seenRecipes?.clear();
+    return { dishes: drawRecipeDeck(RECIPES, COOK_IN_DECK_SIZE), repeat: true };
+  }
   const search = session.search;
   if (search) {
     const radius = Math.min(search.radius * ROUND_RADIUS_GROWTH, MAX_RADIUS_METERS);

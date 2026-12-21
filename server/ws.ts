@@ -34,6 +34,7 @@ import {
   reconnectTokensMatch,
   rememberMemberToken,
   rememberPlaces,
+  rememberRecipes,
   removeMember,
   rerollMemberAlias,
   sessions,
@@ -384,6 +385,7 @@ export function attachWebSocket(
               session.round += 1;
               session.repeat = repeat;
               rememberPlaces(session);
+              rememberRecipes(session);
               session.members.forEach((m) => (m.swipes = {}));
               broadcastToSession(session, {
                 type: "new_round",

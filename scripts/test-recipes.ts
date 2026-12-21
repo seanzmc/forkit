@@ -2,9 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { emptyDraft, importRecipe, recipeLink, recipePreview } from "../lib/recipe-import";
 import { choicesFor, editedRecipe, MIN_OWN_DECK, mixedDeckSize, readLibrary, recipeDeck, removeChoice, saveChoice, saveCollection } from "../lib/recipe-library";
-import { ingredientText, recipeFor, recipeLine, shoppingListText } from "../lib/recipes";
-import { MAX_CHOICES, recipeCard, selectedRecipes } from "../shared/recipe-selection";
-import { RECIPES, shuffleRecipes } from "../lib/food-data";
+import { ingredientText, RECIPE_DETAILS, recipeFor, recipeLine, shoppingListText } from "../lib/recipes";
+import { MAX_CHOICES, MAX_DECK_SIZE, recipeCard, selectedRecipes } from "../shared/recipe-selection";
+import { COOK_IN_DECK_SIZE, drawRecipeDeck, RECIPES, shuffleRecipes } from "../lib/food-data";
+import { dishPhoto } from "../lib/dish-images";
+import { isOlderVersion, parseUpdateNotice } from "../shared/app-version";
+import fs from "node:fs";
+import path from "node:path";
 
 const id = "my_" + "a".repeat(32);
 const draft = { ...emptyDraft, name: "Chili" };
@@ -129,26 +133,92 @@ test("A private shopping list preserves original units and flags ambiguous lines
   assert.equal(ingredientText("{2} tsp salt", 3), "2 tbsp salt");
 });
 
-test("My Recipes picks join the ForkIt deck and never make a tiny deck on their own", () => {
+test("My Recipes picks join a 20-card ForkIt draw and raise the cap per personal recipe", () => {
   const own = (n: number) => recipeCard({
     id: "my_" + n.toString(16).padStart(32, "0"), name: "Station chili " + n, notes: { ingredients: [], steps: [] },
   })!;
   const one = [own(1)];
   assert.equal(recipeDeck(one, false), undefined);
   const mixed = recipeDeck(one, true)!;
-  assert.equal(mixed.length, RECIPES.length + 1);
+  assert.equal(mixed.length, COOK_IN_DECK_SIZE + 1);
   assert.equal(mixed.length, mixedDeckSize(one));
   assert.equal(new Set(mixed.map(d => d.id)).size, mixed.length);
-  assert.ok(mixed.some(d => d.id === one[0].id) && RECIPES.every(d => mixed.some(card => card.id === d.id)));
-  // A saved ForkIt favorite is already in the deck, so it is not dealt twice.
-  assert.equal(recipeDeck([...one, RECIPES[0]], true)!.length, RECIPES.length + 1);
+  assert.ok(mixed.some(d => d.id === one[0].id));
+  // A saved ForkIt favorite is kept in the draw without raising the cap beyond the personal count.
+  const withFav = recipeDeck([...one, RECIPES[0]], true)!;
+  assert.equal(withFav.length, COOK_IN_DECK_SIZE + 1);
+  assert.equal(new Set(withFav.map(d => d.id)).size, withFav.length);
+  assert.ok(withFav.some(d => d.id === one[0].id) && withFav.some(d => d.id === RECIPES[0].id));
   const picks = Array.from({ length: MIN_OWN_DECK }, (_, n) => own(n));
   assert.deepEqual(recipeDeck(picks, false)!.map(d => d.id), picks.map(d => d.id));
   assert.equal(recipeDeck(picks.slice(1), false), undefined);
-  // Every pick stays when the deck reaches the server's limit.
+  // Adding 14 personal recipes raises the cap to 20 + 14 = 34 (past the old 30 limit).
   const many = Array.from({ length: 14 }, (_, n) => own(n));
-  const full = recipeDeck(many, true)!;
-  assert.equal(full.length, MAX_CHOICES);
-  assert.equal(full.length, mixedDeckSize(many));
-  assert.ok(many.every(d => full.some(card => card.id === d.id)));
+  const raised = recipeDeck(many, true)!;
+  assert.equal(raised.length, COOK_IN_DECK_SIZE + 14);
+  assert.equal(raised.length, mixedDeckSize(many));
+  assert.ok(many.every(d => raised.some(card => card.id === d.id)));
+  // Mixing MAX_CHOICES personal recipes reaches MAX_DECK_SIZE (50).
+  const maxPersonal = Array.from({ length: MAX_CHOICES }, (_, n) => own(n));
+  const full = recipeDeck(maxPersonal, true)!;
+  assert.equal(full.length, MAX_DECK_SIZE);
+  assert.equal(full.length, mixedDeckSize(maxPersonal));
+  assert.ok(maxPersonal.every(d => full.some(card => card.id === d.id)));
+  // Picking more built-ins than the base cap never undercounts mixedDeckSize.
+  const manyBuiltIns = [...one, ...RECIPES.slice(0, 25)];
+  assert.equal(mixedDeckSize(manyBuiltIns), manyBuiltIns.length);
+  assert.equal(recipeDeck(manyBuiltIns, true)!.length, manyBuiltIns.length);
+});
+
+test("Cook In bank rotates 20 unique recipes and every entry has details, valid images and scaling", () => {
+  assert.ok(RECIPES.length >= COOK_IN_DECK_SIZE * 2);
+  const drawn = drawRecipeDeck();
+  assert.equal(drawn.length, COOK_IN_DECK_SIZE);
+  assert.equal(new Set(drawn.map(d => d.id)).size, COOK_IN_DECK_SIZE);
+  assert.equal(shuffleRecipes().length, RECIPES.length);
+  assert.equal(new Set(RECIPES.map(d => d.id)).size, RECIPES.length);
+  const manifest = JSON.parse(fs.readFileSync(path.resolve("server/dish-photos.json"), "utf-8"));
+  for (const dish of RECIPES) {
+    assert.equal(dish.mode, "cook-in");
+    assert.ok(RECIPE_DETAILS[dish.id], `missing details for ${dish.id}`);
+    assert.equal(dishPhoto(dish), dish.image, `blocked image for ${dish.id}`);
+    if (dish.image.startsWith("/assets/dishes/")) {
+      const [filePath, query] = dish.image.split("?");
+      const diskPath = path.resolve("." + filePath);
+      assert.ok(fs.existsSync(diskPath), `missing asset for ${dish.id}: ${filePath}`);
+      const slug = path.basename(filePath, ".jpg");
+      assert.ok(manifest[slug], `missing manifest entry for ${dish.id}: ${slug}`);
+      assert.equal(query, `v=${manifest[slug].version}`, `stale version for ${dish.id}`);
+      assert.equal(dish.photoCredit?.author, manifest[slug].author);
+      assert.equal(dish.photoCredit?.license, manifest[slug].license);
+    }
+    const base = Number.parseInt(dish.servings ?? "", 10);
+    assert.ok(base >= 1 && base <= 12, `invalid servings for ${dish.id}`);
+    for (const target of [1, 2, 3, 4, 6, 8, 12]) {
+      const factor = target / base;
+      for (const group of RECIPE_DETAILS[dish.id].ingredients) {
+        for (const line of group.items) {
+          const rendered = ingredientText(line, factor);
+          assert.ok(!/[{}]/.test(rendered), `stray brace in ${dish.id} @ ${target}: ${rendered}`);
+          assert.ok(!/\bNaN\b|\bInfinity\b/.test(rendered), `bad number in ${dish.id} @ ${target}: ${rendered}`);
+        }
+      }
+    }
+  }
+});
+
+test("App update check compares versions safely and stays silent when up to date", () => {
+  assert.equal(isOlderVersion("1.0.9", "1.0.10"), true);
+  assert.equal(isOlderVersion("1.0.10", "1.0.9"), false);
+  assert.equal(isOlderVersion("1.0.9", "1.0.9"), false);
+  assert.equal(isOlderVersion("1.0", "1.0.1"), true);
+  assert.equal(isOlderVersion("1.0.9-beta.1", "1.0.10"), true);
+  assert.equal(isOlderVersion("invalid", "1.0.10"), false);
+  assert.equal(isOlderVersion("1.0.9", null), false);
+  assert.equal(parseUpdateNotice({ minAppVersion: "1.0.9" }, "1.0.9"), null);
+  assert.equal(parseUpdateNotice({ minAppVersion: null }, "1.0.9"), null);
+  assert.deepEqual(parseUpdateNotice({ minAppVersion: "1.0.10" }, "1.0.9"), {
+    version: "1.0.10",
+    message: "Update ForkIt for the latest recipes and fixes.",
+  });
 });

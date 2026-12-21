@@ -97,6 +97,9 @@ export interface Session {
   // Place ids and lowercased names already dealt in this room, so a new
   // round doesn't deal them again.
   seenPlaces: Set<string>;
+  // Recipe IDs already dealt in a non-shortlist cook-in room so new rounds
+  // draw unseen recipes from the bank before repeating.
+  seenRecipes?: Set<string>;
 }
 
 export const sessions = new Map<string, Session>();
@@ -228,6 +231,12 @@ export function rememberPlaces(session: Session) {
     if (d.placeId) session.seenPlaces.add(d.placeId);
     session.seenPlaces.add(d.restaurant.trim().toLowerCase());
   }
+}
+
+export function rememberRecipes(session: Session) {
+  if (session.mode !== "cook-in" || session.shortlist) return;
+  session.seenRecipes ??= new Set();
+  for (const d of session.dishes) session.seenRecipes.add(d.id);
 }
 
 export function broadcastToSession(session: Session, message: object, excludeId?: string) {
