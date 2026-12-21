@@ -3,7 +3,7 @@ import {
   choiceFor, isPersonalRecipe, recipeCard, selectedRecipes, MAX_CHOICES, MAX_RECIPE_NAME,
   type PersonalRecipe, type RecipeChoice,
 } from "../shared/recipe-selection";
-import type { RecipeDraft } from "./recipe-import";
+import type { RecipeDraft } from "../shared/recipe-import";
 
 export type Collection = { name: string; ids: string[] };
 export type Library = { recipes: RecipeChoice[]; collections: Collection[] };

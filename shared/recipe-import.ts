@@ -1,4 +1,4 @@
-import { safeHttpsUrl } from "../shared/safe-url";
+import { safeHttpsUrl } from "./safe-url";
 
 export type RecipeDraft = { name: string; servings: string; ingredients: string; steps: string };
 export const emptyDraft: RecipeDraft = { name: "", servings: "", ingredients: "", steps: "" };
@@ -44,12 +44,29 @@ function instructions(value: unknown, depth = 0): string[] {
   }).filter(Boolean);
 }
 
+function* recipeBlocks(page: string) {
+  if (/^[\s\uFEFF]*[\[{]/.test(page)) {
+    yield page;
+    return;
+  }
+  // Scan forward only. Repeated unclosed script tags must not make the
+  // room server search the rest of a 2 MiB page for each opening tag.
+  const open = /<script\b([^<>]*)>/gi;
+  const close = /<\/script\s*>/gi;
+  for (let tag = open.exec(page); tag; tag = open.exec(page)) {
+    close.lastIndex = open.lastIndex;
+    const end = close.exec(page);
+    if (!end) return;
+    if (/\btype\s*=\s*["']?application\/ld\+json\b/i.test(tag[1])) {
+      yield page.slice(open.lastIndex, end.index);
+    }
+    open.lastIndex = close.lastIndex;
+  }
+}
+
 // Read data, never render publisher markup or follow images, links or @id.
 export function recipePreview(page: string): RecipeDraft | undefined {
-  const scripts = page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi);
-  const blocks = /^[\s\uFEFF]*[\[{]/.test(page) ? [page] :
-    Array.from(scripts, ([, attrs, data]) => /\btype\s*=\s*["']?application\/ld\+json\b/i.test(attrs) ? data : "");
-  for (const block of blocks) {
+  for (const block of recipeBlocks(page)) {
     if (!block) continue;
     let value: unknown;
     try { value = JSON.parse(block.trim()); } catch { continue; }
@@ -67,7 +84,7 @@ export function recipePreview(page: string): RecipeDraft | undefined {
   }
 }
 
-export function recipeLink(raw: string) {
+export function recipeLink(raw: unknown) {
   const href = safeHttpsUrl(raw);
   if (!href) return;
   const url = new URL(href);
@@ -77,9 +94,9 @@ export function recipeLink(raw: string) {
   return url.href;
 }
 
-// Only the device visits the site. A block, redirect, timeout, unsupported
-// page or browser cross-origin restriction always leaves manual entry open.
-export async function importRecipe(link: string, request: typeof fetch, controller: AbortController) {
+// Native uses expo/fetch. The web API supplies its own public-only HTTPS transport.
+type RecipeRequest = (url: string, init: RequestInit & { signal: AbortSignal }) => Promise<Response>;
+export async function importRecipe(link: string, request: RecipeRequest, controller: AbortController) {
   const url = recipeLink(link);
   if (!url) return;
   const timeout = setTimeout(() => controller.abort(), 10000);
