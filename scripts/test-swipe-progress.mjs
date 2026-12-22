@@ -44,9 +44,13 @@ function snapshotCount(message, memberId) {
   return message.session.members.find((member) => member.id === memberId)?.swiped;
 }
 
+let rooms = 0;
 async function instantRoom(body) {
+  // Each group has its own address, as real ones do. From one address these
+  // checks together would pass the server's room creation limit.
   const response = await fetch(origin + "/api/sessions", {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-forwarded-for": `203.0.113.${++rooms}, 198.51.100.1` },
     body: JSON.stringify({ swipeFirst: true, ...body }), signal,
   });
   assert.equal(response.status, 200);
