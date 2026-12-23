@@ -18,6 +18,7 @@ export const SESSION_CREATE_WINDOW_MS = 10 * 60_000;
 
 export const FAILED_LOOKUP_PER_IP = 30;
 export const FAILED_LOOKUP_WINDOW_MS = 10 * 60_000;
+const RECIPE_IMPORT_WINDOW_MS = 10 * 60_000;
 
 export const PLACES_SEARCH_PER_IP = 8;
 export const PLACES_SEARCH_WINDOW_MS = 10 * 60_000;
@@ -174,6 +175,20 @@ export const sessionCreateLimiter = new SlidingWindowLimiter(
   SESSION_CREATE_WINDOW_MS
 );
 export const recipeSafetyLimiter = new SlidingWindowLimiter(40, SESSION_CREATE_WINDOW_MS);
+const recipeImports = new SlidingWindowLimiter(30, RECIPE_IMPORT_WINDOW_MS);
+const globalImports = new SlidingWindowLimiter(60, 60_000, 1);
+const importConcurrency = new ConcurrencyGate(4, 0);
+
+// Independent of room and Places budgets. Don't queue downloads on the room server.
+export function tryAcquireRecipeImport(clientKey: string, now = Date.now()) {
+  if (!recipeImports.canAllow(clientKey, now) || !globalImports.canAllow("global", now)) return null;
+  const release = importConcurrency.tryAcquire();
+  if (!release) return null;
+  recipeImports.record(clientKey, now);
+  globalImports.record("global", now);
+  return release;
+}
+
 // Counts wrong passwords only, on the private recipe review page.
 export const reviewSignInLimiter = new SlidingWindowLimiter(10, FAILED_LOOKUP_WINDOW_MS);
 export const failedLookupLimiter = new SlidingWindowLimiter(
@@ -200,12 +215,13 @@ export const placesConcurrency = new ConcurrencyGate(
 // bound ("How long it is kept"); change both together.
 export const LIMITER_SWEEP_MS = 60_000;
 export const IP_RETENTION_MAX_MS =
-  Math.max(SESSION_CREATE_WINDOW_MS, PLACES_SEARCH_WINDOW_MS, FAILED_LOOKUP_WINDOW_MS) +
+  Math.max(SESSION_CREATE_WINDOW_MS, PLACES_SEARCH_WINDOW_MS, FAILED_LOOKUP_WINDOW_MS, RECIPE_IMPORT_WINDOW_MS) +
   LIMITER_SWEEP_MS;
 setInterval(() => {
   const now = Date.now();
   sessionCreateLimiter.sweep(now);
   recipeSafetyLimiter.sweep(now);
+  recipeImports.sweep(now);
   failedLookupLimiter.sweep(now);
   reviewSignInLimiter.sweep(now);
   placesIpLimiter.sweep(now);

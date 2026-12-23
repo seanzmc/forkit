@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from "react-native";
+import { Platform, Pressable, StyleSheet, TextInput, View, type TextInputProps } from "react-native";
 import { fetch as request } from "expo/fetch";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Text, useTabletLayout } from "./Reading";
@@ -7,10 +7,27 @@ import { SheetButton, sheetStyles as s } from "./SwipeSheet";
 import Colors from "@/constants/colors";
 import { randomUuid } from "@/lib/member-id";
 import { choicesFor, editedRecipe, MIN_OWN_DECK, mixedDeckSize, recipeDeck, recipeId, removeChoice, saveChoice, saveCollection, type Collection } from "@/lib/recipe-library";
-import { emptyDraft, importRecipe, recipeLink, type RecipeDraft } from "@/lib/recipe-import";
+import { emptyDraft, importRecipe, recipeLink, type RecipeDraft } from "@/shared/recipe-import";
+import { getApiUrl } from "@/lib/query-client";
+import { withTimeout } from "@/lib/with-timeout";
 import { useRecipes } from "@/lib/use-recipes";
 import { MAX_CHOICES, recipeCard, selectedRecipes, type PersonalRecipe, type RecipeChoice } from "@/shared/recipe-selection";
 import type { Dish } from "@/lib/food-data";
+
+async function browserPreview(url: string, signal: AbortSignal): Promise<RecipeDraft | string> {
+  const response = await request(new URL("/api/recipes/preview", getApiUrl()).href, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }), credentials: "omit", redirect: "error", signal,
+  });
+  if (response.status === 429) return "Too many previews. Try again later or paste the recipe below.";
+  if (response.status === 422) return "Couldn’t find a readable recipe. Use a direct recipe link or paste the text below.";
+  if (!response.ok) throw new Error("Preview unavailable");
+  const draft = await response.json();
+  if (!draft?.name || !Object.keys(emptyDraft).every(key => typeof draft[key] === "string")) {
+    throw new Error("Invalid recipe preview");
+  }
+  return draft;
+}
 
 function Field({ label, ...props }: TextInputProps & { label: string }) {
   const tablet = useTabletLayout();
@@ -36,12 +53,18 @@ function Editor({ original, onSave, onBack }: {
   const [review, setReview] = useState(false);
   useEffect(() => () => loading?.abort(), [loading]);
   async function preview() {
-    if (!recipeLink(link)) return setMessage("Use a public https link or paste the recipe below.");
+    const url = recipeLink(link);
+    if (!url) return setMessage("Use a public https link or paste the recipe below.");
     const controller = new AbortController();
     setLoading(controller);
     setMessage("");
-    const data = await importRecipe(link, request, controller);
+    const data = Platform.OS === "web"
+      ? await withTimeout(browserPreview(url, controller.signal), 15_000)
+        .catch(() => "Recipe preview is unavailable. Try again or paste the recipe below.")
+        .finally(() => controller.abort())
+      : await importRecipe(link, request, controller);
     setLoading(undefined);
+    if (typeof data === "string") return setMessage(data);
     if (!data) return setMessage("Can’t read this page. Check your connection or paste the recipe below.");
     setReview(true);
     setDraft(data);
@@ -59,7 +82,9 @@ function Editor({ original, onSave, onBack }: {
     {!original && !review && !Object.values(draft).some(Boolean) && <>
       <Field label="Recipe link" placeholder="https://…" autoCapitalize="none" autoCorrect={false}
         keyboardType="url" value={link} onChangeText={setLink} editable={!loading} />
-      <Text style={s.secondary}>Preview visits the recipe site from your device. Some sites block imports.</Text>
+      <Text style={s.secondary}>{Platform.OS === "web"
+        ? "Preview sends the link to ForkIt’s server to read the recipe. Use public links only."
+        : "Preview visits the recipe site from your device. Some sites block imports."}</Text>
       <SheetButton label={loading ? "Reading…" : "Preview link"} onPress={preview} disabled={!link.trim() || !!loading} />
     </>}
     <Text style={s.secondary}>{review

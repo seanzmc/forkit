@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { emptyDraft, importRecipe, recipeLink, recipePreview } from "../lib/recipe-import";
+import { emptyDraft, importRecipe, recipeLink, recipePreview } from "../shared/recipe-import";
 import { choicesFor, editedRecipe, MIN_OWN_DECK, mixedDeckSize, readLibrary, recipeDeck, removeChoice, saveChoice, saveCollection } from "../lib/recipe-library";
 import { ingredientText, recipeFor, recipeLine, shoppingListText } from "../lib/recipes";
 import { MAX_CHOICES, recipeCard, selectedRecipes } from "../shared/recipe-selection";

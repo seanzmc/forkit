@@ -29,10 +29,11 @@ import { selectedRecipes } from "../shared/recipe-selection";
 import { RECIPE_TERMS } from "../shared/recipe-safety";
 import { blockKey, publisherKey, RecipeModeration, unsafeRecipe } from "./recipe-moderation";
 import { registerRecipeReview } from "./recipe-review";
+import { registerRecipeImport } from "./recipe-import";
 import { validGroupSize } from "../shared/voting";
 import { encodeDeck } from "../shared/menu-deck";
 import { normalizeRoomCode } from "../shared/room-code";
-import { resolvePublicOrigin, type PublicOrigin } from "./origin";
+import { resolveAllowedOrigins, resolvePublicOrigin, type PublicOrigin } from "./origin";
 import { attachWebSocket } from "./ws";
 
 export async function registerRoutes(
@@ -78,6 +79,7 @@ export async function registerRoutes(
   }
 
   registerRecipeReview(app, moderation, env);
+  registerRecipeImport(app, options?.allowedOrigins ?? resolveAllowedOrigins(env, publicOrigin), env);
 
   setInterval(cleanupStaleSessions, 300000).unref();
 
