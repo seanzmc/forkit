@@ -16,7 +16,7 @@ import {
   WS_MESSAGES_PER_WINDOW,
   WS_WINDOW_MS,
 } from "./limits";
-import { dealDeck, finalRoundDishes, finalRoundReady, matchReady, mayVoteOn, replayedSwipes, roundFinished } from "./matching";
+import { dealDeck, finalRoundDishes, finalRoundReady, matchReady, mayVoteOn, replayedSwipes, roundFinished, wholeDeck } from "./matching";
 import { isAllowedWebSocketOrigin, resolveAllowedOrigins, resolvePublicOrigin, type PublicOrigin } from "./origin";
 import { dealNextRound } from "./places";
 import { matchPushTarget } from "./push";
@@ -155,7 +155,7 @@ export function attachWebSocket(
             return;
           }
 
-          if (session.shortlist && session.dishes.some(dish => dish.notes)) {
+          if (session.shortlist && wholeDeck(session).some(dish => dish.notes)) {
             if (msg.supportsRecipeSafety !== true || !isValidReconnectToken(msg.reconnectToken)) {
               ws.send(JSON.stringify({ type: "error", message: "Update ForkIt or use the browser invite for personal recipes." }));
               return;
@@ -410,7 +410,7 @@ export function attachWebSocket(
           void dealNextRound(session, clientIp)
             .catch((err) => {
               console.error("New round error:", err);
-              return { dishes: dealDeck(session.fullDishes ?? session.dishes, session.deck), repeat: true };
+              return { dishes: dealDeck(wholeDeck(session), session.deck), repeat: true };
             })
             .then(({ dishes, repeat }) => {
               session.refreshing = false;

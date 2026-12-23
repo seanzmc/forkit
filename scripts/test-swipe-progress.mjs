@@ -228,7 +228,33 @@ async function checkRecipeSelection() {
   const { blockKey } = await (await safety({ action: "block" })).json();
   const recipeBlocks = [createHash("sha256").update(code + ":" + blockKey).digest("hex")];
   assert.match(await rejected({ ...credentials, recipeBlocks }), /blocked/);
-  const like = { type: "swipe", dishId: mine.id, vote: "like" };
+
+  // A final round without the personal recipe still guards the room, because
+  // the next round brings that recipe back.
+  const splitVotes = async (deck, round) => {
+    for (const [member, other, liked] of [[host, friend, "r2"], [friend, host, "r3"]]) {
+      for (const [i, dish] of deck.entries()) {
+        member.send({ type: "swipe", dishId: dish.id, vote: dish.id === liked ? "like" : "pass", round });
+        await expectCount(other, member.id, i + 1);
+      }
+    }
+  };
+  await splitVotes(dishes, 1);
+  friend.send({ type: "new_round", final: true });
+  const final = await host.next("new_round");
+  await friend.next("new_round");
+  assert.deepEqual(final.dishes.map(d => d.id).sort(), ["r2", "r3"]);
+  assert.match(await rejected({}), /Update ForkIt/);
+  assert.match(await rejected({ ...credentials, recipeBlocks }), /blocked/);
+  assert.equal((await safety({})).status, 200);
+  await splitVotes(final.dishes, 2);
+  host.send({ type: "new_round" });
+  for (const member of [host, friend]) {
+    await member.next("round_loading");
+    assert.ok((await member.next("new_round")).dishes.some(d => d.id === mine.id));
+  }
+
+  const like = { type: "swipe", dishId: mine.id, vote: "like", round: 3 };
   host.send(like);
   await expectCount(friend, host.id, 1);
   friend.send(like);

@@ -5,7 +5,7 @@ import { CUISINE_DISHES } from "./cuisine-dishes";
 import { curatedChainDishes } from "./curated-chains";
 import { examplePhotoFor, type DishPhoto } from "./dish-photos";
 import { acquirePlacesSlot } from "./limits";
-import { dealDeck, openAt, pickRandom, type OpeningPeriod } from "./matching";
+import { dealDeck, openAt, pickRandom, wholeDeck, type OpeningPeriod } from "./matching";
 import { fetchPopularDishes, menuGroundingEnabled, type GroundedMenu } from "./menu-grounding";
 import { isUsAddress, withMenuArtwork } from "../shared/menu-art";
 import { safeGoogleMapsUrl, safeWebUrl } from "../shared/safe-url";
@@ -515,5 +515,5 @@ export async function dealNextRound(
       return { dishes: dealDeck(dishes, session.deck), repeat: false };
     }
   }
-  return { dishes: dealDeck(session.fullDishes ?? session.dishes, session.deck), repeat: true };
+  return { dishes: dealDeck(wholeDeck(session), session.deck), repeat: true };
 }

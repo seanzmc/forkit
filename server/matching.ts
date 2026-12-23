@@ -131,6 +131,12 @@ export function roundFinished(session: MatchableSession): boolean {
   );
 }
 
+// Everything in play in the room, including cards a final round leaves out for
+// now. Rules about what a room contains must use this, not the current cards.
+export function wholeDeck(session: { dishes: Dish[]; fullDishes?: Dish[] }): Dish[] {
+  return session.fullDishes ?? session.dishes;
+}
+
 // Short enough to settle dinner, long enough for a big group's favorites.
 export const FINAL_ROUND_CARDS = 8;
 
