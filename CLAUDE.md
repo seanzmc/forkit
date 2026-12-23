@@ -5,6 +5,10 @@ ForkIt is a group food-decision app. Members join a room by six-character code a
 ## Rules for every coding agent
 
 - Keep `~/Projects/Fork-it` on clean `main` for local sync, Metro and the server. Use a task worktree or clone. Push only to a branch you created for this task. All changes go through a [PR to main](CONTRIBUTING.md).
+- **Publish through `~/.local/bin/robot`.** It uses a separate GitHub account with read-only access to this repo. Commit with `robot git commit -m "<message>"`, push with `robot git push agent-fork HEAD` and open the PR with `robot gh pr create --base main --head seanzmc-automation:<branch> --title "<title>" --body "<body>"`. If `robot` is missing, fails or refuses, keep the work, stop and tell the user. Never publish through another login, connector or browser instead.
+- PRs already open from branches in `seanzmc/forkit` keep their current route until they merge or close. All new work uses `robot`.
+- Merges, labels, tags, workflow runs, review-thread resolution and repo settings stay with the owner. Use the owner's login for one of these only when the user asks for that exact action in the current chat.
+- After opening or updating a PR, wait for all required checks on the current head commit and report the results before finishing. If a run needs approval, stop and tell the user. After 20 minutes, report the status and stop.
 - Follow the user's current instructions over skill recommendations. Keep merges, deployments, uploads, publishing and spending within the user's authorization. Keep secrets out of the public repo and client bundles.
 - A worktree costs about 1 GB (`node_modules`), plus up to 5 GB after a local native build. Delete your own generated `ios/` and `android/` folders once that build is done. After your PR merges or closes, remove your worktree with `git worktree remove <path>`, run from the main checkout, once it is idle and has no unsaved work, including untracked and ignored files. Never remove a worktree you didn't create. Manual `scripts/cleanup-branches.mjs --apply` requires a user request. See [daily cleanup and branch backups](docs/release.md#keeping-every-part-current).
 - Railway deploys each service when its watched paths change on `main`. Website-only edits under `website/` leave app-server rooms running. Start authorized native builds manually in [GitHub Actions](docs/release.md#manual-github-native-builds) on `main`. Keep Expo as a manual fallback. Verify the commit, platforms and submission authorization first. Never push a tag to build. Production OTA updates are manual and limited to eligible fixes or small tweaks. Ship feature changes through store review.
@@ -12,6 +16,12 @@ ForkIt is a group food-decision app. Members join a room by six-character code a
 - Add `[skip eas]` to non-app commit or squash subjects. App code includes `app/`, `components/`, `lib/`, `constants/`, `assets/`, `shared/`, `app.json`, `app.config.js` and `package.json`. The marker filters release notes and affects only [lockfile checks](docs/release.md#keeping-every-part-current) in app sync.
 - Use `npx eas-cli@latest`. For production OTA prefer the manual `.eas/workflows/production-updates.yml` workflow. Every direct `eas update` requires `--environment production`.
 - When data collection or destinations change, update `website/templates/privacy-policy.html` and `store/review-and-privacy.md` in the same PR. When renaming labels quoted in the [tester guides](docs/release.md#tester-guides), update both guides in that PR.
+
+### Review findings and merge readiness
+
+- Follow the [review checklist](AGENTS.md#review-guidelines) and [workflow](docs/workflow.md). Reviews and audits are read-only. The implementation owner carries each finding and accepted requirement through to its outcome in the PR or task report.
+- Require [evidence for the current revision](docs/verification.md) before closing a finding. Leave a thread open if evidence or authority to resolve it is missing. An open P0 or P1, any unresolved review thread or a required check that has not passed blocks a merge recommendation and the merge itself.
+- Bring meaningful architecture, behavior, security or release tradeoffs to the project owner before editing. Consult [standing decisions](docs/decisions.md) before reopening a settled question. Merge and release still require explicit authorization.
 
 ## Commands
 
