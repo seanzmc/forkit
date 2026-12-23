@@ -480,6 +480,8 @@ export interface RoundSearch {
 export interface RoundSession {
   round: number;
   dishes: Dish[];
+  // The whole deck, when the round that just ended was a final one.
+  fullDishes?: Dish[];
   deck?: Deck;
   radius?: number;
   search?: RoundSearch;
@@ -513,5 +515,5 @@ export async function dealNextRound(
       return { dishes: dealDeck(dishes, session.deck), repeat: false };
     }
   }
-  return { dishes: dealDeck(session.dishes, session.deck), repeat: true };
+  return { dishes: dealDeck(session.fullDishes ?? session.dishes, session.deck), repeat: true };
 }

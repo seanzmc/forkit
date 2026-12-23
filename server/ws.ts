@@ -1,4 +1,5 @@
 import type { Server } from "node:http";
+import type { Dish } from "../lib/food-data";
 import { validGroupSize } from "../shared/voting";
 import { encodeDeck } from "../shared/menu-deck";
 import { WebSocketServer } from "ws";
@@ -15,7 +16,7 @@ import {
   WS_MESSAGES_PER_WINDOW,
   WS_WINDOW_MS,
 } from "./limits";
-import { dealDeck, matchReady, mayVoteOn, replayedSwipes, roundFinished } from "./matching";
+import { dealDeck, finalRoundDishes, finalRoundReady, matchReady, mayVoteOn, replayedSwipes, roundFinished } from "./matching";
 import { isAllowedWebSocketOrigin, resolveAllowedOrigins, resolvePublicOrigin, type PublicOrigin } from "./origin";
 import { dealNextRound } from "./places";
 import { matchPushTarget } from "./push";
@@ -384,27 +385,38 @@ export function attachWebSocket(
           if (!session || session.members.get(memberId)?.ws !== ws || session.refreshing) return;
           if (!roundFinished(session)) return;
 
+          const startRound = (dishes: Dish[], repeat: boolean, fullDishes?: Dish[]) => {
+            session.dishes = dishes;
+            session.fullDishes = fullDishes;
+            session.round += 1;
+            session.repeat = repeat;
+            session.members.forEach((m) => (m.swipes = {}));
+            session.readyShown = false;
+            session.finalShown = false;
+            broadcastToSession(session, {
+              type: "new_round",
+              session: getSessionState(session),
+              dishes: session.dishes,
+            });
+          };
+          // Everyone votes again on only the cards someone liked.
+          if (msg.final === true) {
+            if (finalRoundReady(session)) startRound(finalRoundDishes(session), false, session.dishes);
+            return;
+          }
+
           session.refreshing = true;
           broadcastToSession(session, { type: "round_loading" });
           void dealNextRound(session, clientIp)
             .catch((err) => {
               console.error("New round error:", err);
-              return { dishes: dealDeck(session.dishes, session.deck), repeat: true };
+              return { dishes: dealDeck(session.fullDishes ?? session.dishes, session.deck), repeat: true };
             })
             .then(({ dishes, repeat }) => {
               session.refreshing = false;
               if (sessions.get(session.code) !== session || session.status !== "swiping") return;
-              session.dishes = dishes;
-              session.round += 1;
-              session.repeat = repeat;
+              startRound(dishes, repeat);
               rememberPlaces(session);
-              session.members.forEach((m) => (m.swipes = {}));
-              session.readyShown = false;
-              broadcastToSession(session, {
-                type: "new_round",
-                session: getSessionState(session),
-                dishes: session.dishes,
-              });
             });
         } else if (msg.type === "reroll_alias") {
           const session = sessions.get(sessionCode);

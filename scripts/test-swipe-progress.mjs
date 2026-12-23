@@ -13,7 +13,7 @@ async function join(code, name, options = {}) {
   sockets.push(ws);
   const messages = on(ws, "message", { signal });
   const send = (message) => ws.send(JSON.stringify(message));
-  async function next(type) {
+  async function next(type, accept = () => true) {
     while (true) {
       const { value, done } = await messages.next();
       assert.ok(!done, "Socket closed before " + type);
@@ -23,7 +23,7 @@ async function join(code, name, options = {}) {
           assert.deepEqual(Object.keys(member).sort(), ["away", "id", "name", "swiped"]);
         }
       }
-      if (message.type === type) return message;
+      if (message.type === type && accept(message)) return message;
       // Joins and departures can precede the action we are checking.
       assert.ok(["member_joined", "member_left"].includes(message.type), "Unexpected " + message.type);
     }
@@ -353,6 +353,40 @@ async function checkGatheringGroup() {
   other.send({ type: "set_gathering", gathering: false });
   assert.equal((await first.next("match")).session.expectedCount, null);
   for (const member of [first, other]) member.ws.close();
+}
+
+async function checkFinalRound() {
+  const { code, dishes } = await instantRoom({ mode: "cook-in" });
+  const host = await join(code, "Host", { supportsSwipeCounts: true });
+  const peer = await join(code, "Peer", { supportsSwipeCounts: true });
+  const finish = async (deck, round, hostLike, peerLike) => {
+    const swipes = (liked) => Object.fromEntries(deck.map((dish) => [dish.id, dish.id === liked ? "like" : "pass"]));
+    for (const [member, liked] of [[host, hostLike], [peer, peerLike]]) {
+      member.send({ type: "join", code, userId: member.id, supportsSwipeCounts: true, round, swipes: swipes(liked) });
+      await member.next("joined");
+    }
+    const done = ({ session }) => session.members.every((m) => m.swiped === deck.length);
+    return (await host.next("member_joined", done)).session;
+  };
+  const [first, second] = dishes;
+  assert.equal((await finish(dishes, 1, first.id, second.id)).finalReady, true);
+  peer.send({ type: "new_round", final: true });
+  const final = await host.next("new_round");
+  await peer.next("new_round");
+  assert.equal(final.session.finalRound, true);
+  assert.equal(final.session.round, 2);
+  assert.deepEqual(final.dishes.map((dish) => dish.id).sort(), [first.id, second.id].sort());
+
+  // Still no match. There is no second final round, and the whole deck returns.
+  assert.equal((await finish(final.dishes, 2, first.id, second.id)).finalReady, false);
+  host.send({ type: "new_round", final: true });
+  host.send({ type: "new_round" });
+  await host.next("round_loading");
+  const next = await host.next("new_round");
+  assert.equal(next.session.round, 3);
+  assert.equal(next.session.finalRound, false);
+  assert.equal(next.dishes.length, dishes.length);
+  for (const member of [host, peer]) member.ws.close();
 }
 
 async function checkRoundWithoutAwayMember() {
@@ -740,6 +774,7 @@ try {
   await checkPlannedGroup();
   await checkGatheringGroup();
   await checkRoundWithoutAwayMember();
+  await checkFinalRound();
   await checkRecipeSelection();
   const response = await fetch(origin + "/api/sessions", {
     method: "POST",
@@ -789,7 +824,7 @@ try {
   const match = await build9.next("match");
   assert.equal(match.dish.id, first.id);
   assert.equal(match.session.status, "matched");
-  console.log("Invite handoff, two-voter minimum, planned group and host transfer, open-ended group, round without an away member, private shortlist, restaurant majority, private progress, build 9 compatibility and reconnect passed.");
+  console.log("Invite handoff, two-voter minimum, planned group and host transfer, open-ended group, round without an away member, final round, private shortlist, restaurant majority, private progress, build 9 compatibility and reconnect passed.");
 } finally {
   for (const ws of sockets) ws.terminate();
 }
