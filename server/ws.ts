@@ -18,6 +18,7 @@ import {
 } from "./limits";
 import { dealDeck, finalRoundDishes, finalRoundReady, matchReady, mayVoteOn, replayedSwipes, roundFinished, wholeDeck } from "./matching";
 import { isAllowedWebSocketOrigin, resolveAllowedOrigins, resolvePublicOrigin, type PublicOrigin } from "./origin";
+import { countFriend, countRoom } from "./growth";
 import { dealNextRound } from "./places";
 import { matchPushTarget } from "./push";
 import { recipeCardFor, recipeMessageFor, recipesKnown } from "./recipe-text";
@@ -278,6 +279,11 @@ export function attachWebSocket(
             reconnectToken,
           });
           renewAway(session);
+          if (session.members.size > 1) {
+            countRoom(session, "joined");
+            // Browsers say Mozilla. The iPhone and Android apps don't.
+            if (!existing && !storedToken) countFriend(session, /Mozilla/.test(req.headers["user-agent"] ?? ""));
+          }
 
           // The first one in hosts; so does whoever arrives while the host
           // is away from the lobby, so the room can still start.

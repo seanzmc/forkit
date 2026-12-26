@@ -36,6 +36,8 @@ import { validGroupSize } from "../shared/voting";
 import { encodeDeck } from "../shared/menu-deck";
 import { normalizeRoomCode } from "../shared/room-code";
 import { resolvePublicOrigin, type PublicOrigin } from "./origin";
+import { countRoom, openGrowth, purgeGrowth } from "./growth";
+import { registerGrowth } from "./growth-page";
 import { attachWebSocket } from "./ws";
 
 export async function registerRoutes(
@@ -80,7 +82,17 @@ export async function registerRoutes(
     httpServer.once("close", () => { clearInterval(sweep); store.close(); });
   }
 
-  registerRecipeReview(app, moderation, env);
+  const growth = openGrowth(env);
+  if (growth) {
+    const sweep = setInterval(purgeGrowth, 60 * 60_000);
+    sweep.unref();
+    httpServer.once("close", () => {
+      clearInterval(sweep);
+      growth.close();
+    });
+  }
+  const owner = registerRecipeReview(app, moderation, env, !!growth);
+  registerGrowth(app, growth, owner, env, publicOrigin);
 
   setInterval(cleanupStaleSessions, 300000).unref();
 
@@ -259,6 +271,7 @@ export async function registerRoutes(
     rememberRecipes(session);
 
     sessions.set(code, session);
+    countRoom(session, "opened");
     res.json(
       swipeFirst === true
         ? {
@@ -294,6 +307,8 @@ export async function registerRoutes(
       failedLookupLimiter.record(clientIp);
       return res.status(404).json({ error: "Session not found" });
     }
+    // The invite page says so. The app looks rooms up here too.
+    if (req.body?.invite === true && session.status !== "matched") countRoom(session, "invite");
     return res.json(getPublicSessionSummary(session));
   }
 
