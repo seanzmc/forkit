@@ -1,5 +1,6 @@
+import { COOK_IN_DECK_SIZE, RECIPES, shuffleRecipes, type Dish } from "./food-data";
 import {
-  isPersonalRecipe, recipeCard, MAX_CHOICES, MAX_RECIPE_NAME,
+  choiceFor, isPersonalRecipe, recipeCard, selectedRecipes, MAX_CHOICES, MAX_DECK_SIZE, MAX_RECIPE_NAME,
   type PersonalRecipe, type RecipeChoice,
 } from "../shared/recipe-selection";
 import type { RecipeDraft } from "./recipe-import";
@@ -45,8 +46,40 @@ export function removeChoice(library: Library, id: string): Library {
   };
 }
 
+/** Adds a collection, or updates one in place so a rename never moves or refills it. */
+export function saveCollection(library: Library, next: Collection, original?: Collection): Library {
+  return {
+    ...library,
+    collections: original
+      ? library.collections.map(group => group === original ? next : group)
+      : [next, ...library.collections],
+  };
+}
+
 export function choicesFor(recipes: RecipeChoice[], ids: string[]) {
   return ids.map(id => recipes.find(item => recipeId(item) === id));
+}
+
+// Fewer cards than this leaves a group nothing to choose between.
+export const MIN_OWN_DECK = 5;
+
+/** How many cards a deck of these picks plus random ForkIt recipes holds. */
+export function mixedDeckSize(picks: Dish[]) {
+  const base = Math.min(COOK_IN_DECK_SIZE, RECIPES.length);
+  const personal = picks.filter(dish => dish.notes).length;
+  return Math.max(picks.length, Math.min(MAX_DECK_SIZE, base + personal));
+}
+
+/** The picks alone, or shuffled in with random ForkIt recipes. Undefined if too few or too long to share. */
+export function recipeDeck(picks: Dish[], mix: boolean): Dish[] | undefined {
+  let dishes = picks;
+  if (mix) {
+    const others = RECIPES.filter(dish => !picks.some(pick => pick.id === dish.id));
+    const fill = Math.max(0, mixedDeckSize(picks) - picks.length);
+    dishes = shuffleRecipes([...picks, ...shuffleRecipes(others).slice(0, fill)]);
+  }
+  if (dishes.length < MIN_OWN_DECK) return;
+  return selectedRecipes(dishes.map(choiceFor), true);
 }
 
 export function editedRecipe(id: string, draft: RecipeDraft): PersonalRecipe | string {

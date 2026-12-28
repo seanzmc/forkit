@@ -8,6 +8,7 @@ import {
   choices,
   createPracticeDeck,
   createSwipeRoomState,
+  everyoneFinished,
   groupCards,
   guestDeck,
   matchReview,
@@ -538,23 +539,15 @@ describe("N6: early votes before userId resolves and match review guard", () => 
     assert.equal(secondFlush.state, flushed.state);
   });
 
-  it("keeps a saved group size with its local deck until the server takes over", () => {
-    const local = createSwipeRoomState({
-      mode: "cook-in", dishes: [c1, c2], history: [], dishIndex: 0, shared: false, round: 1,
-    });
-    const planned = reduceSwipeRoom(local, { type: "plan_group", count: 4 }).state;
-    const voted = reduceSwipeRoom(planned, { type: "vote", direction: "like", dish: c1 }).state;
-    assert.equal(voted.deck.plannedCount, 4);
-    assert.equal(reduceSwipeRoom(voted, { type: "plan_group", count: null }).state.deck.plannedCount, undefined);
-    assert.equal(reduceSwipeRoom(voted, { type: "switch_deck", deck: local.deck }).state.deck.plannedCount, undefined);
-
-    const session = makeSession({ mode: "cook-in", expectedCount: 4 });
-    const shared = reduceSwipeRoom(voted, {
-      type: "share_room", room: { code: session.code, dishes: [c1, c2], session },
-    }).state;
-    assert.equal(shared.deck.plannedCount, undefined);
-    assert.equal(shared.deck.session?.expectedCount, 4);
-    assert.equal(reduceSwipeRoom(shared, { type: "plan_group", count: 2 }).changed, false);
+  it("finishes a round without members who are away", () => {
+    const [me, friend] = makeSession().members;
+    const deck = (members: SessionState["members"], expectedCount?: number) =>
+      ({ session: makeSession({ members, expectedCount }) });
+    assert.equal(everyoneFinished(deck([me, { ...friend, swiped: 1 }]), "u1", 2), false);
+    assert.equal(everyoneFinished(deck([me, { ...friend, swiped: 2 }]), "u1", 2), true);
+    assert.equal(everyoneFinished(deck([me, { ...friend, swiped: 1, away: true }]), "u1", 2), true);
+    assert.equal(everyoneFinished(deck([me]), "u1", 2), false, "alone means friends are still joining");
+    assert.equal(everyoneFinished(deck([me, { ...friend, swiped: 2 }], 3), "u1", 2), false);
   });
 
   it("replays the latest solo shortlist votes in the new room's first round", () => {
@@ -713,4 +706,30 @@ describe("reduceSwipeRoom: error handling", () => {
     assert.equal(other.state.notice, "This room is full");
     assert.equal(other.effects.clearSharePending, true);
   });
+});
+
+it("treats throttling as a pause, not a lost room", () => {
+  const throttled = "Too many failed attempts. Please wait a moment and try again.";
+  const session = makeSession();
+  const before = createSwipeRoomState({
+    mode: "dine-out", code: "ABC123", shared: true, round: 1, dishIndex: 0, session,
+    dishes: [p1d1, p2d1], history: [{ dish: p1d1, vote: "like" }],
+  });
+  // The server closes the socket for these now. An older server still sends them.
+  const error = (message: string) =>
+    reduceSwipeRoom(before, { type: "ws_message", message: { type: "error", message } });
+
+  assert.equal(error("Too many messages").changed, false);
+  const paused = error(throttled).state;
+  assert.equal(paused.lost, false);
+  assert.equal(paused.notice, throttled);
+  assert.equal(paused.deck, before.deck);
+
+  const back = reduceSwipeRoom(paused, {
+    type: "ws_message",
+    message: { type: "joined", session, dishes: [p1d1, p2d1], isHost: true },
+  }).state;
+  assert.equal(back.notice, "");
+  assert.deepEqual(choices(back.deck).swipes, { "p1-d1": "like" });
+  assert.equal(error("This room is full").state.lost, true);
 });

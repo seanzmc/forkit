@@ -13,23 +13,26 @@ Facts the answers below rest on. Verify them again before submitting.
 
 | Data | Where it goes | How long |
 | --- | --- | --- |
-| Room alias (server-assigned random food alias from 32 presets, unique per room, rerollable in Friends; server ignores typed names from older clients) | Server memory; shown to others in the room | Until you leave the group or the session ends (every member has left or been away 15 min, server restart, or 1 h idle) |
-| Random member ID & private reconnect token (app-generated per room, never reused across rooms) | Protected device-only storage (`expo-secure-store`: iOS Keychain `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` / Android Keystore, legacy AsyncStorage migrated and cleared); Android `allowBackup: false` + 12+ backup/transfer exclusion; server memory while in a room (token never broadcast) | On mobile, replaced on the next room or cleared on Leave group / app deletion (offline Leave group queues `{ code, memberId, reconnectToken }` in `expo-secure-store` for up to 65 min and retries on launch/foreground/reconnect); on the server session only |
-| Browser room recovery | Tab session storage on the room origin holds each room’s member ID, private token, round and private swipe IDs and choices. A code in the URL supports host and guest reloads. | Cleared on explicit leave or reported expiry. An offline leave can retain credentials for up to 65 min for retry. Tab storage normally ends with the tab. |
+| Room alias (server-assigned random food alias from 32 presets, unique per room, rerollable in Friends; server ignores typed names from older clients) | Server memory; shown to others in the room | Until you leave the group or the room closes |
+| Random member ID & private reconnect token (app-generated per room, never reused across rooms) | Protected device-only storage (`expo-secure-store`: iOS Keychain `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` / Android Keystore, legacy AsyncStorage migrated and cleared); Android `allowBackup: false` + 12+ backup/transfer exclusion; server memory while in a room (token never broadcast) | On mobile, replaced on the next room or cleared on Leave group. Deleting the app clears it on Android. An iPhone Keychain item can survive deletion, as can a queued leave and the recipe publisher ID (offline Leave group queues `{ code, memberId, reconnectToken }` in `expo-secure-store` for up to 65 min and retries on launch/foreground/reconnect); on the server session only |
+| Browser room recovery | Tab session storage on the room origin holds each room’s active code, member ID, private token, round and private swipe IDs and choices. Browser page addresses then carry no code. If storage is blocked, the code stays in the address fragment (`#CODE`), which browsers do not send. Lookup, leave and recipe safety requests send the code in the JSON body, and the vote sends it over the WebSocket. Legacy `/join/CODE`, `/swipe/CODE` and `/api/sessions/:code` paths carry it in the URL. The server never logs it. | Cleared on explicit leave or reported expiry. A leave request can retain credentials for up to 65 min until the server confirms it. Tab storage normally ends with the tab. |
 | Location (lat/lng, `Accuracy.Balanced`), dine-out only, from whoever creates the room | Server, then Google Places, at creation and on each new round. Never sent to Gemini (which is off by default and would receive only restaurants' names, addresses and coordinates) | Server memory while the room is open (`session.search`, for the next round's search); never logged or written to disk |
 | Local weekday and time of day, dine-out only | Server, to check opening hours | Same as location |
 | My Recipes and collections | App or browser storage on the organizer’s device. No ForkIt account or sync. A link preview requests the HTTPS page directly from the publisher, which can see the request and IP address. No ForkIt server import, image request or AI processing. | Remove in My Recipes or clear app or site data. A preview is temporary until saved. Device backups may apply. |
 | Host-selected personal recipes | Only after explicit sharing, the server holds the selected names, IDs, servings, ingredients and steps in memory for room members. Anyone with the code can join an open vote. No recipe text in public summaries, links or alerts. | Same room expiry as swipes. The host’s own saved copy remains local. |
-| Swipes | Personal Cook In votes stay on the device until an invite. Dine Out and shared Cook In votes go to server memory. Native also keeps the last room’s votes on the device for reconnects (excluded from Android backup and device transfer). | On the server for the session. The local record is replaced by the next room or removed when the app is deleted. |
-| Push token, if allowed | Server memory, then Expo push → APNs / FCM | Session only: deleted immediately if you choose Leave group (or retried for up to 65 min via `POST /api/sessions/:code/leave` if offline when leaving); kept after a disconnect (away) until the session ends or is swept |
-| Client IP address (rate limits only: room creation, failed room lookups, Places searches, open WebSocket connections; `server/limits.ts`) | Server memory, never logged or written to disk; not used for location | While connected, and up to 11 min after the last room, search, or failed-lookup request (10-min window + 1-min sweep, `IP_RETENTION_MAX_MS`); gone on restart. No new store row assumed: re-check Play's Device or other IDs / security purpose wording when next editing Data safety |
+| Recipe moderation | The server checks selected text and hashes a random publisher credential. Only a reported recipe, category, time and author hash enter the private review database. Device blocks send room-specific hashes. | Reports expire within 30 days. A suspended author’s hash and ban number stay until reversal. Device block keys stay in local storage. |
+| Swipes | Personal Cook In votes stay on the device until an invite. Dine Out and shared Cook In votes go to server memory. Other members see only how many cards you have swiped. A final round shows them which cards someone liked, without names, so in a room of two they could work out the other person’s likes. Native also keeps the last room’s votes on the device for reconnects (excluded from Android backup and device transfer). | On the server for the session. The local record is replaced by the next room or removed when the app is deleted. |
+| Push token, if allowed | Server memory, then Expo push → APNs / FCM | Session only: deleted when your Leave group request reaches the server (`POST /api/sessions/leave` with the code in the request body, retried for up to 65 min until confirmed; legacy builds still retry `POST /api/sessions/:code/leave`); kept after a disconnect (away) until the session ends or is swept |
+| Room lifetime | Server memory | Closes when the last member leaves, on a server restart or after 1 h idle. A member who is away for 15 min is removed if someone else is in the room. Otherwise they keep their seat until the room closes, so an invitation still opens. |
+| Client IP address (rate limits only: room creation, failed room lookups, failed recipe review sign-ins, Places searches, open WebSocket connections; `server/limits.ts`) | Server memory, never logged or written to disk; not used for location | While connected, and up to 11 min after the last room, search, or failed-lookup request (10-min window + 1-min sweep, `IP_RETENTION_MAX_MS`); gone on restart. No new store row assumed: re-check Play's Device or other IDs / security purpose wording when next editing Data safety |
 | Dine Out artwork and examples | The app bundles the illustrations and table settings. ForkIt’s server serves example photos and artwork for older builds. The app makes no Google Places photo or contributor image requests. | Bundled files stay on the device. The app can cache downloaded artwork and examples. |
 | Stock food photos (Cook In & sample Dine Out cards) | Device loads image URLs directly from Unsplash's CDN (`images.unsplash.com`), which receives the request and device IP | Governed by Unsplash's privacy policy; never logged by our server |
+| Room codes of up to two matched rooms, and whether the rating card was requested (`reviewMatchedRooms`, `reviewAsked`; iPhone and Android builds with the store review module) | AsyncStorage on the device, to ask for a store rating once after a second match. Never sent. | Until the app is deleted |
 | Last solo mode, search radius, card style (By place / By dish), walkthrough seen (legacy `userName` cleared on launch) | AsyncStorage on the device | Until the app is deleted |
 | Update check & launch diagnostics: app version, platform, random install ID, failed update IDs & short launch-error message (`expo-updates`) | Expo's update service (EAS Update), automatically on launch | Held by Expo (raw logs with launch-error messages deleted after 3 days); never reaches our server |
 
 No accounts, no analytics or crash SDKs, no ads, no advertising ID, no
-background location, no database. All traffic is HTTPS / WSS.
+background location. Only moderation uses a server database. All traffic is HTTPS / WSS.
 
 ## App Review notes (App Store Connect → App Review Information)
 
@@ -40,20 +43,24 @@ background location, no database. All traffic is HTTPS / WSS.
 **Notes**
 
 ```
+New in this version: iPad support, browser voting, and user-generated content. An organizer can share recipes they wrote with people who have the room code. The server filters shared text, and Report or block is in Friends and on the result. Reports go to a private review queue. There is no chat, public feed or account.
+
 The first swipe counts. Short tips appear on the live deck. To practice, tap the question mark (How it works) near the top of the swipe screen or in the iPhone Duo side toolbar. Drag a card to see its edge turn green or red. The X closes the tour at any step. Practice does not send votes or invites. New users start on a Cook In recipe. The device remembers the last solo mode. Returning to Dine Out still requires an explicit tap to search. Swipe right to like it, left to pass, or tap View recipe for the ingredients and method. There is no sign-in. Each member gets a random preset food alias in Friends (with a New alias reroll button).
 
-To test a match, use two devices with Group size set to Automatic.
-1. On the first device, like the first Cook In recipe. Open Friends and tap Invite a friend.
+To test a match, use two devices.
+1. On the first device, like the first Cook In recipe. Open Friends and tap Invite one friend.
 2. On the second device, open the invite, or open Friends, tap Join with a code, and enter the displayed code. You can start swiping immediately.
 3. Like the same recipe on the second device. Both devices show the match and its recipe. A match needs at least two different people and a strict majority of the room.
 
-To test a planned group, set Group size to four before the first invitation. Have two people like the same recipe. The room waits for a third like. If a fifth person joins, the threshold is still three. People who disconnect stay counted until they leave or their seat expires. Open an invitation in a browser without the app and choose Swipe in browser. Refresh in the same tab to recover the vote.
+To test a group, tap Invite a group instead. Have two people like the same recipe. Both see that a match is waiting, but not which recipe. More people can still join. Anyone can tap Everyone’s here to show the match if more than half the room still agrees. People who disconnect stay counted until they leave or their seat expires. Open an invitation in a browser without the app and choose Swipe in browser. Refresh in the same tab to recover the vote.
 
-To try a custom shortlist, open My Recipes on the solo Cook In deck. On iPhone Duo with side controls, use the bookmark in the system toolbar. Tap Add a recipe and enter a name. A link preview is optional. Save your test recipe and select it. Tap Swipe on 1 recipe, then Friends and Invite a friend. Keep private cancels sharing. Repeat and confirm Share recipes and invite. Anyone with the code can join the open vote and read the selected recipes. No account or location is needed. Leave the group to stop participating. Other saved recipes stay on the organizer’s device.
+To try a custom shortlist, tap My Recipes above the card on the solo Cook In deck. Tap Add a recipe and enter a name. A link preview is optional. Save your test recipe and select it. Tap Add 1 to the ForkIt deck to shuffle it in with the built-in recipes, then Friends and Invite one friend. Keep private cancels sharing. Repeat, review the recipe terms, check the agreement box, and confirm Share recipes and invite. Anyone with the code can join the open vote and read the selected recipes. No account or location is needed. Leave the group to stop participating. Other saved recipes stay on the organizer’s device.
+
+On the second device, open Friends or the result and tap Report or block. Select a shared recipe and reason, then Send report to flag the recipe and original author. Block author and leave also hides future personal votes from that installation on this device. Contact support opens our published address.
 
 For Dine Out, tap Dine Out and allow location to see nearby restaurants. Tap the meal and distance to change the meal, radius or card style. By place lets you tap the sides of a card to flip through dishes from that restaurant. The middle button undoes the last swipe. The same Friends flow shares the current restaurant deck. When the group likes a place, the match offers directions and the contact options available for that restaurant.
 
-If everyone finishes with no match, a member can start another round. After voting in a shared room, you can allow notifications to hear about the match while the app is in the background. Rooms are private, ephemeral, and invite-code-only (no public discovery, chat or profiles); members are identified only by server-assigned preset food aliases (rerollable via New alias; any typed name sent by older clients is ignored by the server).
+If everyone who is still in the app finishes with no match, any member can tap Final round to vote again on just the choices someone liked, or deal a new round. After voting in a shared room, you can allow notifications to hear about the match while the app is in the background. Rooms are private, ephemeral, and invite-code-only (no public discovery, chat or profiles); members are identified only by server-assigned preset food aliases (rerollable via New alias; any typed name sent by older clients is ignored by the server).
 ```
 
 ## Apple App Privacy (App Store Connect → App Privacy)
@@ -67,10 +74,10 @@ prompt is needed.
 | --- | --- | --- | --- | --- | --- |
 | Location → Precise Location | Yes | Yes | No | App Functionality | App |
 | Contact Info → Name | Yes *(transitional)* | Yes | No | App Functionality | Older clients only (`≤ 1.0.7`) |
-| User Content → Other User Content (shared recipe text) | Yes | Yes | No | App Functionality | App |
+| User Content → Other User Content (shared recipes and reports) | Yes | Yes | No | App Functionality | App |
 | Usage Data → Product Interaction (swipes) | Yes | Yes | No | App Functionality | App |
 | Identifiers → User ID (room-scoped random member ID) | Yes | Yes | No | App Functionality | App |
-| Identifiers → Device ID (push token, `expo-updates` install ID) | Yes | Yes | No | App Functionality, Analytics | App (push token) + SDK (`expo-updates`) |
+| Identifiers → Device ID (publisher ID, push token, `expo-updates` install ID) | Yes | Yes | No | App Functionality, Analytics | App (publisher ID and push token) + SDK (`expo-updates`) |
 | Diagnostics → Crash Data (`expo-updates` failed-launch errors) | Yes | No | No | App Functionality | SDK (`expo-updates`) |
 
 **Source** says where each row comes from: **App** is ForkIt's own code
@@ -96,6 +103,7 @@ Notes on the choices:
   typed name even though the server now ignores and discards it, so keep
   `Contact Info → Name` declared in App Store Connect until `1.0.8` is the
   minimum supported version, then remove it.
+- **Changes from the live 1.0.8 label (checked December 25, 2026).** The public label has no User Content row and lists Device ID for App Functionality only. For 1.0.9, add User Content → Other User Content (linked, App Functionality) and add Analytics to Device ID.
 - **Shared recipes.** The candidate includes [Other User Content](https://developer.apple.com/app-store/app-privacy-details/) in its [native manifest](https://developer.apple.com/documentation/technotes/tn3184-adding-data-collection-details-to-your-privacy-manifest). The host initiates delivery to invited members and room memory outlives one request. Confirm the corresponding [Play Data safety](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en) and Apple console answers before a build. Local-only saves do not trigger collection.
 - **Room alias, member ID, swipes and push token are "linked".** There is no account, but
   the server keys the push token, room alias, and swipes by the same room-scoped
@@ -105,13 +113,11 @@ Notes on the choices:
   create-session request, which carries no member ID or token, but the room
   keeps it for the next round's search, next to its members' room aliases and
   tokens, until the room closes.
-- **Device ID combines two uses:** ForkIt's optional Expo push token
-  (App Functionality, linked to the session's member ID) and `expo-updates`'s
-  random installation ID (App Functionality + Analytics for staged rollouts
-  and install counts, unlinked). Because both fall in Apple's Device ID
-  category, the combined row keeps `Linked to you: Yes` (the stricter value)
-  and includes both `App Functionality` and `Analytics`. Neither is used for
-  advertising tracking (`Tracking: No`).
+- **Device ID** covers the optional push token linked to a member, the random
+  publisher ID linked to shared recipes and reports, and the separate
+  `expo-updates` install ID for staged rollouts and install counts. The first
+  two support app functionality. Expo also uses its ID for analytics.
+  Declare the combined category as linked with tracking off.
 - **Crash Data (`expo-updates`)** covers failed update launch IDs and short
   launch-error messages sent to Expo so broken updates can be rolled back
   (App Functionality, not linked, not tracking). Compare against the shipped
@@ -122,18 +128,16 @@ Notes on the choices:
 **Does your app collect or share any of the required user data types?** Yes.
 **Is all of the user data collected by your app encrypted in transit?** Yes.
 **Do you provide a way for users to request that their data is deleted?** No.
-There are no accounts and all server data is deleted automatically, at the
-latest an hour after a room goes quiet; say so if the form offers a free-text
-field.
+Rooms expire independently of reports. Reports are kept up to 30 days. Only a ban ID and publisher hash persist until a suspension is reversed.
 
 | Play data type | Collected | Shared | Processed ephemerally | Required / optional | Purpose |
 | --- | --- | --- | --- | --- | --- |
 | Location → Approximate location | Yes | Yes | No | Optional | App functionality |
 | Personal info → Name | Yes | No | No | Optional | App functionality |
-| App activity → Other user-generated content (shared recipe text) | Yes | No | No | Optional | App functionality |
+| App activity → Other user-generated content (shared recipes and reports) | Yes | No | No | Optional | App functionality, Fraud prevention, security, and compliance |
 | App activity → Other actions (swipes) | Yes | No | No | Required | App functionality |
 | App info and performance → Crash logs (`expo-updates`) | Yes | No | No | Required | Analytics |
-| Device or other IDs (`expo-updates` install ID, push token) | Yes | No | No | Required | App functionality, Analytics |
+| Device or other IDs (`expo-updates` install ID, push token, publisher ID) | Yes | No | No | Required | App functionality, Analytics, Fraud prevention, security, and compliance |
 
 Notes (closed testing is in scope — keep Play Console in sync during alpha):
 
@@ -173,8 +177,9 @@ Notes (closed testing is in scope — keep Play Console in sync during alpha):
   search until it closes.
 - **Device or other IDs is Required** because release builds automatically send
   the `expo-updates` random installation ID on launch (App functionality +
-  Analytics per Expo's EAS Update declaration table); the optional push token
-  falls in the same row.
+  Analytics per Expo's EAS Update declaration table). The optional push token
+  and recipe publisher ID fall in the same row. The publisher ID supports
+  filtering, blocking and enforcing suspensions.
 - **Crash logs (`expo-updates`)** covers failed update launch IDs and short
   launch-error messages sent to Expo (Required, non-ephemeral, Analytics per
   Expo's EAS Update declaration table).
@@ -191,8 +196,9 @@ Answer **None / No** to violence, sexual content, profanity, horror, drugs, gamb
 - Unrestricted web access: **No**. Website, directions and delivery
   (DoorDash / Uber Eats search) links open the system browser, Maps or the
   delivery app; there is no in-app browser.
-- **Personal recipe sharing changes the previous “No” answer.** Disclose user-generated text to reviewers. There is no chat or public feed. A host can share written recipes through a code. The older catalog-only answers still apply to the separate candidate without sharing.
-- **Before shipping free-text sharing**, resolve filtering, reporting, blocking, published contact and response ownership against [Apple §1.2](https://developer.apple.com/app-store/review/guidelines/#user-generated-content) and [Google’s policy](https://support.google.com/googleplay/android-developer/answer/9876937?hl=en). A Leave button and preset aliases alone do not cover this. Keep the reviewed sharing changes separate until the moderation process is agreed and verified.
+- **User-generated content: Yes**, new in 1.0.9. An organizer can share written recipes through a code. The live 1.0.8 answer is **No**, so change it before submitting 1.0.9 and let Apple recalculate the rating.
+- Messaging and chat: **No**. There is no chat or public feed.
+- **Shared text.** Verify the [private review queue, filtering, in-app reports, author blocks and support coverage](../docs/recipe-moderation.md) on the signed candidate against [Apple §1.2](https://developer.apple.com/app-store/review/guidelines/#user-generated-content) and [Google’s policy](https://support.google.com/googleplay/android-developer/answer/9876937?hl=en). Check both consoles for user-generated content and update the disclosures even during closed testing.
 - Advertising: **No**. In-app purchases: **No**.
 
 ### Google Play (IARC questionnaire)

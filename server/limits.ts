@@ -173,6 +173,9 @@ export const sessionCreateLimiter = new SlidingWindowLimiter(
   SESSION_CREATE_PER_IP,
   SESSION_CREATE_WINDOW_MS
 );
+export const recipeSafetyLimiter = new SlidingWindowLimiter(40, SESSION_CREATE_WINDOW_MS);
+// Counts wrong passwords only, on the private recipe review page.
+export const reviewSignInLimiter = new SlidingWindowLimiter(10, FAILED_LOOKUP_WINDOW_MS);
 export const failedLookupLimiter = new SlidingWindowLimiter(
   FAILED_LOOKUP_PER_IP,
   FAILED_LOOKUP_WINDOW_MS
@@ -202,7 +205,9 @@ export const IP_RETENTION_MAX_MS =
 setInterval(() => {
   const now = Date.now();
   sessionCreateLimiter.sweep(now);
+  recipeSafetyLimiter.sweep(now);
   failedLookupLimiter.sweep(now);
+  reviewSignInLimiter.sweep(now);
   placesIpLimiter.sweep(now);
   placesGlobalLimiter.sweep(now);
 }, LIMITER_SWEEP_MS).unref();

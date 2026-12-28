@@ -25,15 +25,19 @@ import { SampleRoomNotice } from "./SampleRoomNotice";
 import { SessionPanel } from "./SessionPanel";
 import { SheetButton, SwipeSheet, sheetStyles } from "./SwipeSheet";
 import { SwipeCoach, type SwipeCue } from "./SwipeCoach";
-import { SwipeReview } from "./SwipeReview";
+import { LikedList, SwipeReview } from "./SwipeReview";
 import { dineRequest, preferredDineSettings, rememberDineSettings, type DineSettings } from "@/lib/dine-out";
-import { mealForTime, shuffleDishes, shuffleRecipes, type Dish, type SessionMode } from "@/lib/food-data";
+import { drawRecipeDeck, mealForTime, shuffleDishes, shuffleRecipes, type Dish, type SessionMode } from "@/lib/food-data";
 import { getRoomIdentity, type RoomIdentity } from "@/lib/member-id";
-import { getMatchPushRegistration } from "@/lib/push";
-import { flushPendingLeaves, usePendingLeaveCount } from "@/lib/pending-leaves";
+import { recipeFor } from "@/lib/recipes";
+import { RecipeSafety } from "./RecipeSafety";
+import { getMatchPushRegistration, watchLiveRoom } from "@/lib/push";
+import { flushPendingLeaves, useOverdueLeaveCount } from "@/lib/pending-leaves";
 import { playCue, ringForMatch, setSoundsMuted, useSoundsMuted } from "@/lib/sounds";
 import { apiRequest } from "@/lib/query-client";
+import { keptPlacesNotice } from "@/lib/sample-notice";
 import { shareSessionCode } from "@/lib/share-session";
+import { clearTabHostedRoomCode, forgetTabRoom, setTabHostedRoomCode, setTabRoomCode } from "@/lib/tab-storage";
 import { rememberSwipes, type OwnVotes, type SwipeVote } from "@/lib/swipe-review";
 import {
   applyUndo,
@@ -41,6 +45,7 @@ import {
   choices,
   createPracticeDeck,
   createSwipeRoomState,
+  everyoneFinished,
   groupCards,
   guestDeck,
   matchReview,
@@ -54,9 +59,10 @@ import {
   type SwipeRoomTransition,
 } from "@/lib/swipe-deck-reducer";
 import { useSwipeRoom } from "@/lib/use-swipe-room";
+import { useAppUpdate } from "@/lib/use-app-update";
 import type { SessionState, WsMessage } from "@/lib/websocket";
 
-type Panel = "recipes" | "friends" | "settings" | "round" | "switch" | "likes" | "history" | "detail" | "sample" | null;
+type Panel = "recipes" | "friends" | "settings" | "round" | "switch" | "leave" | "likes" | "history" | "detail" | "sample" | null;
 type Tour = { step: TourStep; deck: DeckState };
 const LAST_MODE = "lastSoloMode";
 
@@ -76,14 +82,22 @@ function cardPrefix(deck: DeckState, practice: boolean) {
   return (practice ? "practice-" : "") + (deck.mode === "dine-out" ? `${deck.code}-${deck.round}-` : `cook-${deck.round}-`);
 }
 function cookDeck(): DeckState {
-  return { mode: "cook-in", dishes: shuffleRecipes(), history: [], dishIndex: 0, shared: false, round: 1 };
+  return { mode: "cook-in", dishes: drawRecipeDeck(), history: [], dishIndex: 0, shared: false, round: 1 };
 }
 function resolveUserId(identity: (RoomIdentity & { code: string }) | null, code?: string): string {
   const normalized = code?.toUpperCase();
   return normalized && identity?.code === normalized ? identity.memberId : "";
 }
 
-export function SwipeScreen({ initialCode }: { initialCode?: string }) {
+export function SwipeScreen({
+  initialCode,
+  hosted,
+  onLeaveHosted,
+}: {
+  initialCode?: string;
+  hosted?: boolean;
+  onLeaveHosted?: () => void;
+}) {
   const focused = useIsFocused();
   const [roomState, setRoomState] = useState<SwipeRoomState>(() =>
     createSwipeRoomState(initialCode ? guestDeck(initialCode) : cookDeck())
@@ -104,6 +118,9 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const mounted = useRef(true);
   const locked = useRef(false);
   const sharePending = useRef(false);
+  // The room that was opened for a group and hasn't been told yet.
+  const gatherPending = useRef<string | undefined>(undefined);
+  const hostedCodeRef = useRef<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const [detail, setDetail] = useState<Dish | null>(null);
@@ -114,8 +131,9 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const userId = roomIdentity?.memberId ?? "";
   const reconnectToken = roomIdentity?.reconnectToken ?? "";
   const [showHint, setShowHint] = useState(true);
-  const pendingLeaves = usePendingLeaveCount();
+  const overdueLeaves = useOverdueLeaveCount();
   const muted = useSoundsMuted();
+  const appUpdate = useAppUpdate(!tour);
   const [soundToast, setSoundToast] = useState<{ id: number; muted: boolean } | null>(null);
   const [touched, setTouched] = useState(0);
   const soloSwipes = useRef(0);
@@ -273,6 +291,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   );
   const connected =
     focused && room.status === "connected" && !!liveDeck.session?.members.some((m) => m.id === userId) && !lost;
+  useEffect(() => connected && liveDeck.code ? watchLiveRoom(liveDeck.code) : undefined, [connected, liveDeck.code]);
   // Cook In starts locally. For a room with a code, wait for confirmed
   // membership and count away members too.
   const solo = !lost && (!liveDeck.code ||
@@ -295,19 +314,51 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const canStart = connected && deck.session?.status === "lobby" && deck.session.hostId === userId;
   const count = deck.history.length;
   useEffect(() => {
+    // Runs before the link goes out, so an early pair can't decide for friends
+    // who are still joining. Closing the menu first doesn't lose the choice.
+    if (!connected || !liveDeck.shared || !liveDeck.code || gatherPending.current !== liveDeck.code) return;
+    if (send({ type: "set_gathering", gathering: true })) gatherPending.current = undefined;
+  }, [connected, liveDeck.code, liveDeck.shared, send]);
+  useEffect(() => {
     if (touring || !liveDeck.code || !liveDeck.shared || !connected || !sharePending.current || panel !== "friends") return;
     sharePending.current = false;
     const code = liveDeck.code;
-    void shareSessionCode(code).then((hint) => {
+    void shareSessionCode(code, liveDeck.inviteOrigin).then((hint) => {
       if (mounted.current && roomStateRef.current.deck.code === code) {
         dispatchRoom({ type: "set_notice", notice: hint });
       }
     });
-  }, [connected, dispatchRoom, liveDeck.code, liveDeck.shared, panel, touring]);
+  }, [connected, dispatchRoom, liveDeck.code, liveDeck.inviteOrigin, liveDeck.shared, panel, touring]);
   useEffect(() => {
-    if (Platform.OS !== "web" || initialCode || !focused) return;
-    router.setParams({ room: liveDeck.shared ? liveDeck.code : undefined });
-  }, [focused, initialCode, liveDeck.shared, liveDeck.code]);
+    if (Platform.OS !== "web" || !focused) return;
+    if (initialCode) {
+      if (hosted) {
+        if (liveDeck.shared && liveDeck.code) {
+          hostedCodeRef.current = liveDeck.code;
+          setTabHostedRoomCode(liveDeck.code);
+        } else {
+          if (hostedCodeRef.current) {
+            clearTabHostedRoomCode(hostedCodeRef.current);
+            hostedCodeRef.current = undefined;
+          }
+          router.setParams({ room: undefined });
+        }
+      }
+      return;
+    }
+    if (liveDeck.shared && liveDeck.code) {
+      hostedCodeRef.current = liveDeck.code;
+      if (setTabHostedRoomCode(liveDeck.code)) {
+        router.setParams({ room: "1" });
+      }
+    } else {
+      if (hostedCodeRef.current) {
+        clearTabHostedRoomCode(hostedCodeRef.current);
+        hostedCodeRef.current = undefined;
+      }
+      router.setParams({ room: undefined });
+    }
+  }, [focused, hosted, initialCode, liveDeck.shared, liveDeck.code]);
   const hasVotes = liveDeck.history.length > 0;
   useEffect(() => {
     if (touring || !liveDeck.shared || !connected || !hasVotes || panel) return;
@@ -372,6 +423,8 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     const found = await createDeck(request);
     if (!stillCurrent()) return;
     const previous = roomStateRef.current.deck;
+    const kept = keptPlacesNotice(previous, found.session.sample, sample);
+    if (kept) throw new Error(kept);
     if (previous.mode === "cook-in") personal.current["cook-in"] = previous;
     else {
       room.leave();
@@ -385,6 +438,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       dishes: found.dishes,
       settings,
       code: found.code,
+      inviteOrigin: found.inviteOrigin,
       session: found.session,
       history: [],
       dishIndex: 0,
@@ -439,15 +493,15 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     }
     void run(() => loadPlaces(next));
   }
-  async function invite(consent: boolean) {
+  async function invite(who: "friend" | "group", consent: boolean) {
     if (deck.shared && connected && deck.code) {
-      dispatchRoom({ type: "set_notice", notice: await shareSessionCode(deck.code) });
+      dispatchRoom({ type: "set_notice", notice: await shareSessionCode(deck.code, deck.inviteOrigin) });
       return;
     }
     await run(async () => {
       sharePending.current = true;
       const current = roomStateRef.current.deck;
-      let createdRoom: { code: string; dishes: Dish[]; session: SessionState } | undefined;
+      let createdRoom: { code: string; dishes: Dish[]; session: SessionState; inviteOrigin?: string } | undefined;
       if (!current.code && current.mode === "cook-in") {
         createdRoom = await shareRecipes(current, consent);
         if (!mounted.current) return;
@@ -455,13 +509,14 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
         throw new Error("This restaurant deck expired. Refresh nearby places to start another.");
       }
       const { state } = dispatchRoom({ type: "share_room", room: createdRoom });
+      gatherPending.current = who === "group" ? state.deck.code : undefined;
       if (!connected && state.deck.code === deck.code) room.retry();
     });
   }
   function join(input: string) {
     const code = input.trim().toUpperCase();
     void run(async () => {
-      await apiRequest("GET", "/api/sessions/" + encodeURIComponent(code));
+      await apiRequest("POST", "/api/sessions/lookup", { code });
       if (!mounted.current) return;
       const current = roomStateRef.current.deck;
       if (current.code === code) {
@@ -470,15 +525,30 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
         return;
       }
       personal.current[current.mode] = current;
-      router.push({ pathname: "/swipe/[code]", params: { code } });
+      if (Platform.OS === "web") {
+        if (setTabRoomCode(code)) {
+          router.push("/swipe");
+        } else if (typeof window !== "undefined") {
+          window.location.assign(`/swipe#${code}`);
+        }
+      } else {
+        router.push({ pathname: "/swipe/[code]", params: { code } });
+      }
       open(null);
     });
   }
   function leaveGroup() {
+    forgetTabRoom(roomStateRef.current.deck.code ?? initialCode);
+    hostedCodeRef.current = undefined;
     room.leave();
     identityRef.current = null;
     setRoomIdentityState(null);
     sharePending.current = false;
+    if (hosted) {
+      if (onLeaveHosted) onLeaveHosted();
+      else router.replace("/");
+      return;
+    }
     if (initialCode) {
       if (router.canGoBack()) router.back();
       else router.replace("/");
@@ -491,6 +561,18 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
       delete personal.current["dine-out"];
       switchDeck(personal.current["cook-in"] ?? cookDeck());
     }
+  }
+  function askToLeave() {
+    // A room that has ended has nothing left to lose.
+    if (lost) leaveGroup();
+    else open("leave");
+  }
+  function leaveBlockedRoom() {
+    // A block may finish after the voter has moved to a different room.
+    if (mounted.current && roomStateRef.current.deck.code === deck.code) leaveGroup();
+  }
+  function everyoneHere() {
+    if (!send({ type: "set_gathering", gathering: false })) room.retry();
   }
   function rerollAlias() {
     if (deck.code) room.send({ type: "reroll_alias" });
@@ -583,14 +665,14 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     AccessibilityInfo.announceForAccessibility(next ? "Sounds muted" : "Sounds on");
     void Haptics.selectionAsync();
   }
-  function newRound() {
+  function newRound(final = false) {
     if (!deck.code) {
       switchDeck(deck.shortlist
         ? { ...deck, dishes: shuffleRecipes(deck.dishes), dishIndex: 0, history: [], round: deck.round + 1 }
         : cookDeck());
       return;
     }
-    if (room.send({ type: "new_round" })) dispatchRoom({ type: "set_loading_round", loading: true });
+    if (room.send({ type: "new_round", ...(final ? { final } : {}) })) dispatchRoom({ type: "set_loading_round", loading: true });
     else room.retry();
   }
   function viewDetails(item: Dish) {
@@ -603,15 +685,23 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   }
   const members = deck.session?.members ?? [];
   const complete = !top && cards.length > 0;
-  const expected = deck.session ? deck.session.expectedCount : deck.plannedCount;
+  const expected = deck.session?.expectedCount;
   const stillJoining = members.length < (expected ?? 2);
-  const everyoneDone = complete && !stillJoining && members.every((m) => m.id === userId || (m.swiped ?? 0) >= cards.length);
+  // A gathering room holds its match until someone says everyone is here.
+  const matchReady = deck.shared && !lost && !!deck.session?.matchReady;
+  const everyoneDone = complete && !matchReady && everyoneFinished(deck, userId, cards.length);
+  const someAway = members.some((m) => m.away);
+  const finalReady = everyoneDone && !lost && !!deck.session?.finalReady;
+  const finalRound = !!deck.session?.finalRound;
   const canDeal = !deck.shared || everyoneDone;
   const { mealLabel, radiusLabel } = diningLabels(settings);
   const cook = deck.mode === "cook-in";
   const otherMode = cook ? "Dine Out" : "Cook In";
   const unit = cook ? "recipe" : byDish ? "dish" : "place";
-  const groupLabel = deck.shared && members.length ? `Friends (${members.length})` : "Friends";
+  // Count the friends who joined, not this person. Zero means nobody has yet.
+  const friends = members.filter((m) => m.id !== userId).length;
+  const waitingForFriends = deck.shared && !lost && members.length > 0 && !friends;
+  const groupLabel = deck.shared && members.length ? `Friends (${friends})` : "Friends";
   const available = width - insets.left - insets.right;
   // On small phones and at larger text sizes, keep the full tap target
   // by putting help in the existing row above the card.
@@ -620,7 +710,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
   const headerWidth = available - (helpBesideSound ? 46 : 0);
   const compactGroupHeader = headerWidth < (deck.shared ? 420 : 380) || fontScale > 1.05;
   const compactFriends = headerWidth < 360 || (headerWidth < 400 && fontScale > 1);
-  const countOnly = deck.shared && compactFriends && (fontScale > 1 || available < (members.length > 9 ? 400 : 390));
+  const countOnly = deck.shared && compactFriends && (fontScale > 1 || available < (friends > 9 ? 400 : 390));
   const narrow = available < 360 || (available < 400 && fontScale > 1.1);
   const friendsIconOnly = !deck.shared && available < 345 && fontScale > 1.05;
   // Dim only for waits a person can notice. A card sliding away or a mode
@@ -648,6 +738,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
     settings: "Nearby restaurants",
     round: "This round",
     switch: `Switch to ${otherMode}?`,
+    leave: "Leave this group?",
     likes: sideBar ? "Your likes (" + likes.length + ")" : "Your likes",
     sample: "Sample restaurants",
     detail: detail?.name ?? "",
@@ -726,7 +817,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
             </Pressable>
           </View>
         )}
-        {current && !tour && !panel && pendingLeaves > 0 && (
+        {current && !tour && !panel && overdueLeaves > 0 && (
           <View style={s.context}>
             <Text style={s.hint}>Finishing leaving your last group when back online…</Text>
             <Pressable
@@ -737,6 +828,28 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               }}
             >
               <Text style={s.link}>Retry</Text>
+            </Pressable>
+          </View>
+        )}
+        {current && !tour && matchReady && !complete && (
+          <View style={s.ready}>
+            <Text accessibilityLiveRegion="polite" style={s.readyText}>You have a match! Is everyone here?</Text>
+            <SheetButton primary label="Everyone’s here" disabled={!connected} onPress={everyoneHere} />
+          </View>
+        )}
+        {current && !tour && !panel && !!appUpdate.update && (
+          <View style={s.context}>
+            <Text style={s.hint}>{appUpdate.update.message}</Text>
+            <Pressable accessibilityRole="link" style={s.quiet} onPress={appUpdate.openUpdate}>
+              <Text style={s.link}>Update</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss update notice"
+              style={s.quiet}
+              onPress={appUpdate.dismiss}
+            >
+              <Text style={s.hint}>Later</Text>
             </Pressable>
           </View>
         )}
@@ -801,23 +914,33 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
               ) : (
                 <>
                   <Text style={s.title}>
-                    {deck.shared && everyoneDone ? "No match yet" : "All caught up"}
+                    {matchReady ? "You have a match!" : deck.shared && everyoneDone ? finalRound ? "Still no match" : "No match yet" : "All caught up"}
                   </Text>
                   {deck.shared && (
                     <Text style={s.hint}>
-                      {stillJoining
+                      {matchReady
+                        ? "See it once everyone has joined."
+                        : stillJoining
                         ? expected
                           ? `${members.length} of ${expected} joined. A match needs ${likesNeeded(members.length, expected)} likes.`
                           : "Your votes are ready for a friend to join."
+                        : finalReady
+                          ? "Settle it with a final round. Everyone votes again on just the ones someone liked."
                         : everyoneDone
-                          ? "Everyone has finished this round."
+                          ? someAway
+                            ? "Everyone here has finished. Anyone away can join the next round."
+                            : "Everyone has finished this round."
                           : `Your votes are in. A match needs ${likesNeeded(members.length, expected)} people to agree.`}
                     </Text>
                   )}
+                  {(matchReady || (deck.shared && !!expected && stillJoining && members.length > 1)) && (
+                    <SheetButton primary label="Everyone’s here" disabled={!connected} onPress={everyoneHere} />
+                  )}
+                  {finalReady && <SheetButton primary label="Final round" disabled={!connected} onPress={() => newRound(true)} />}
                   {canDeal && !lost && (
                     <SheetButton
                       label={cook || deck.session?.sample ? "Shuffle again" : "Find new places"}
-                      onPress={newRound}
+                      onPress={() => newRound()}
                     />
                   )}
                   {deck.shared && stillJoining && (
@@ -899,7 +1022,7 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
           >
             <Ionicons name="people-outline" size={tablet ? 24 : 19} color={Colors.accent} />
             {!friendsIconOnly && <Text maxFontSizeMultiplier={tablet ? 1.6 : compactFriends ? 1.1 : 1.15} style={s.controlText}>
-              {countOnly ? members.length : groupLabel}
+              {countOnly && members.length ? friends : groupLabel}
             </Text>}
           </CuePressable>
           </View>
@@ -951,7 +1074,8 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
         {(!sideBar || deck.shared) && <View pointerEvents={tour ? "none" : "auto"} aria-hidden={!!tour} style={s.footer}>
           {deck.shared && cards.length > 0 && (
             <Text style={s.hint}>
-              {deck.round > 1 ? "Round " + deck.round + " · " : ""}
+              {waitingForFriends ? "No friends here yet · " : ""}
+              {finalRound ? "Final round · " : deck.round > 1 ? "Round " + deck.round + " · " : ""}
               {count}/{cards.length} {unit}{cards.length !== 1 && (unit === "dish" ? "es" : "s")}
             </Text>
           )}
@@ -966,129 +1090,141 @@ export function SwipeScreen({ initialCode }: { initialCode?: string }) {
         {!panel && guide}
       </View>
       </SwipeTextLimit>
-      {panel && (
-          <SwipeSheet title={titles[panel]} onClose={tour ? closeTutorial : () => open(null)} overlay={guide}>
-            {!!notice && (
-              <Text accessibilityLiveRegion="polite" style={sheetStyles.error}>
-                {notice}
-              </Text>
-            )}
-            {panel === "recipes" && !deck.shared && (
-              <MyRecipes active={deck.shortlist ? deck.dishes : []} hasVotes={!!count}
-                onStart={dishes => switchDeck(dishes ? { ...cookDeck(), dishes, shortlist: true } : cookDeck())} />
-            )}
-            {panel === "friends" && (
-              <SessionPanel
-                canInvite={!resumeDine}
-                session={deck.session ?? null}
-                expected={expected}
-                shared={deck.shared}
-                connected={tour ? true : connected}
-                userId={userId}
-                total={cards.length}
-                count={count}
-                busy={!tour && (busy || loadingRound || (!!liveDeck.code && !userId))}
-                tourTarget={tour?.step === "invite" ? target : undefined}
-                onRerollAlias={() => {
-                  if (!tour) rerollAlias();
-                }}
-                onSetSize={(count) => !tour && (deck.code
-                  ? send({ type: "set_group_size", expectedCount: count, round: deck.round })
-                  : dispatchRoom({ type: "plan_group", count }).changed)}
-                personalNames={!tour && !deck.shared ? deck.dishes.filter(d => d.notes).map(d => d.name) : []}
-                onInvite={(consent) => {
-                  if (tour) closeTutorial();
-                  else void invite(consent);
-                }}
-                onJoin={join}
-                onLeave={leaveGroup}
-                onHistory={() => open("history")}
-                onClose={() => open(null)}
-              />
-            )}
-            {panel === "settings" && (
-              <DineOptions
-                settings={settings}
-                busy={busy}
-                hasVotes={!!count}
-                canRefresh={canRefresh}
-                noLocation={noLocation}
-                onApply={applySettings}
-              />
-            )}
-            {(panel === "round" || panel === "switch") && (
+      <SwipeSheet open={!!panel} title={panel ? titles[panel] : ""} onClose={tour ? closeTutorial : () => open(null)} overlay={guide}>
+        {!!notice && (
+          <Text accessibilityLiveRegion="polite" style={sheetStyles.error}>
+            {notice}
+          </Text>
+        )}
+        {panel === "recipes" && !deck.shared && (
+          <MyRecipes active={deck.shortlist ? deck.dishes : []} picks={deck.picks ?? []} hasVotes={!!count}
+            onStart={(dishes, picks) => switchDeck(dishes ? { ...cookDeck(), dishes, picks, shortlist: true } : cookDeck())} />
+        )}
+        {panel === "friends" && !tour && deck.shared && deck.code && (
+          <RecipeSafety key={deck.code} code={deck.code} dishes={deck.dishes} onBlock={leaveBlockedRoom} />
+        )}
+        {panel === "friends" && (
+          <SessionPanel
+            canInvite={!resumeDine}
+            session={deck.session ?? null}
+            expected={expected}
+            shared={deck.shared}
+            connected={tour ? true : connected}
+            offline={room.status === "offline"}
+            lost={!tour && lost}
+            onRetry={room.retry}
+            userId={userId}
+            total={cards.length}
+            count={count}
+            busy={!tour && (busy || loadingRound || (!!liveDeck.code && !userId))}
+            tourTarget={tour?.step === "invite" ? target : undefined}
+            onRerollAlias={() => {
+              if (!tour) rerollAlias();
+            }}
+            onGathering={(gathering) => {
+              if (!send({ type: "set_gathering", gathering })) room.retry();
+            }}
+            personalNames={!tour && !deck.shared ? deck.dishes.filter(d => d.notes).map(d => d.name) : []}
+            onInvite={(who, consent) => {
+              if (tour) closeTutorial();
+              else void invite(who, consent);
+            }}
+            onJoin={join}
+            onLeave={askToLeave}
+            onHistory={() => open("history")}
+            onClose={() => open(null)}
+          />
+        )}
+        {panel === "settings" && (
+          <DineOptions
+            settings={settings}
+            busy={busy}
+            hasVotes={!!count}
+            canRefresh={canRefresh}
+            noLocation={noLocation}
+            onApply={applySettings}
+          />
+        )}
+        {(panel === "round" || panel === "switch") && (
+          <>
+            {panel === "switch" ? (
               <>
-                {panel === "switch" ? (
-                  <>
-                    <Text style={sheetStyles.label}>Your friends stay in this {cook ? "Cook In" : "Dine Out"} room.</Text>
-                    <Text style={s.switchCopy}>
-                      To switch together, leave the group, choose <Text style={sheetStyles.label}>{otherMode}</Text>,{" "}
-                      then invite everyone to a <Text style={sheetStyles.label}>new room</Text>.
-                    </Text>
-                  </>
-                ) : (
-                  <>
-                    <Text style={sheetStyles.label}>
-                      Dine Out · {mealLabel} · {radiusLabel} · {byDish ? "By dish" : "By place"}
-                    </Text>
-                    <Text style={sheetStyles.secondary}>
-                      Everyone in your group swipes on this deck. Leave the group to choose a different one.
-                    </Text>
-                  </>
-                )}
-                <SheetButton ref={tour?.step === "round" ? target : undefined} label="Keep swiping" primary={panel === "switch"} onPress={() => {
-                  if (tour) advanceTour("friends");
-                  open(null);
-                }} />
-                <SheetButton label="Leave group" onPress={leaveGroup} disabled={!!tour} />
+                <Text style={sheetStyles.label}>Your friends stay in this {cook ? "Cook In" : "Dine Out"} room.</Text>
+                <Text style={s.switchCopy}>
+                  To switch together, leave the group, choose <Text style={sheetStyles.label}>{otherMode}</Text>,{" "}
+                  then invite everyone to a <Text style={sheetStyles.label}>new room</Text>.
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text style={sheetStyles.label}>
+                  Dine Out · {mealLabel} · {radiusLabel} · {byDish ? "By dish" : "By place"}
+                </Text>
+                <Text style={sheetStyles.secondary}>
+                  Everyone in your group swipes on this deck. Leave the group to choose a different one.
+                </Text>
               </>
             )}
-            {panel === "likes" &&
-              likes.map(({ dish: liked }) => (
-                <View key={liked.id}>
-                  <SheetButton label={liked.mode === "cook-in" ? liked.name :
-                    [liked.name, liked.restaurant, liked.address].filter(Boolean).join(" · ")} onPress={() => viewDetails(liked)} />
-                  <GroundedSource dish={liked} />
-                  <PlacesAttribution dish={liked} photoShown={false} />
-                </View>
-              ))}
-            {panel === "history" && <SwipeReview swipes={deck.history} />}
-            {panel === "detail" &&
-              detail &&
-              (detail.mode === "cook-in" ? (
-                <>
-                  <RecipeDetails dish={detail} />
-                  {fontScale > 1.4 && !detail.notes && <>
-                    <Text style={sheetStyles.label}>{[detail.cuisine, detail.cookTime, detail.difficulty, detail.price && "~" + detail.price + "/serving"].filter(Boolean).join(" · ")}</Text>
-                    <Text style={sheetStyles.secondary}>{detail.description}</Text>
-                  </>}
-                </>
+            <SheetButton ref={tour?.step === "round" ? target : undefined} label="Keep swiping" primary={panel === "switch"} onPress={() => {
+              if (tour) advanceTour("friends");
+              open(null);
+            }} />
+            <SheetButton label="Leave group" onPress={askToLeave} disabled={!!tour} />
+          </>
+        )}
+        {panel === "leave" && (
+          <>
+            <Text style={s.switchCopy}>
+              {friends
+                ? `Your group keeps swiping without you, and your votes stop counting. You can come back with the code ${deck.code}.`
+                : "No one else is here. Leaving closes this room, and its invite link stops working."}
+            </Text>
+            <SheetButton primary label="Stay in the group" onPress={() => open("friends")} />
+            <SheetButton label="Leave group" onPress={leaveGroup} />
+          </>
+        )}
+        {panel === "likes" && <LikedList dishes={likes.map((like) => like.dish)} onOpen={viewDetails} />}
+        {panel === "history" && <SwipeReview swipes={deck.history} onOpen={viewDetails} />}
+        {panel === "detail" &&
+          detail &&
+          (detail.mode === "cook-in" ? (
+            <>
+              <RecipeDetails dish={detail} />
+              {!tour && deck.shared && deck.code && detail.notes && (
+                <RecipeSafety key={detail.id} code={deck.code} dishes={[detail]} onBlock={leaveBlockedRoom} />
+              )}
+              {/* A recipe newer than this app arrives written out in its description. */}
+              {!recipeFor(detail) && <Text style={sheetStyles.secondary}>{detail.description}</Text>}
+              {fontScale > 1.4 && !detail.notes && !!recipeFor(detail) && <>
+                <Text style={sheetStyles.label}>{[detail.cuisine, detail.cookTime, detail.difficulty, detail.price && "~" + detail.price + "/serving"].filter(Boolean).join(" · ")}</Text>
+                <Text style={sheetStyles.secondary}>{detail.description}</Text>
+              </>}
+            </>
+          ) : (
+            <>
+              <Text style={sheetStyles.label}>{detail.restaurant}</Text>
+              <SuggestedDishLabel dish={detail} photoShown={false} />
+              {!!detail.description && <Text style={sheetStyles.secondary}>{detail.description}</Text>}
+              <GroundedSource dish={detail} />
+              {!!detail.address && <Text style={sheetStyles.secondary}>{detail.address}</Text>}
+              <PlacesAttribution dish={detail} photoShown={false} />
+              {deck.session?.sample ? (
+                <SampleRoomNotice reason={deck.session.sample} isHost={deck.session.hostId === userId} />
               ) : (
-                <>
-                  <Text style={sheetStyles.label}>{detail.restaurant}</Text>
-                  <SuggestedDishLabel dish={detail} photoShown={false} />
-                  {!!detail.description && <Text style={sheetStyles.secondary}>{detail.description}</Text>}
-                  <GroundedSource dish={detail} />
-                  {!!detail.address && <Text style={sheetStyles.secondary}>{detail.address}</Text>}
-                  <PlacesAttribution dish={detail} photoShown={false} />
-                  {deck.session?.sample ? (
-                    <SampleRoomNotice reason={deck.session.sample} isHost={deck.session.hostId === userId} />
-                  ) : (
-                    <MatchActions dish={detail} />
-                  )}
-                </>
-              ))}
-            {panel === "sample" && (
-              <>
-                <SampleRoomNotice
-                  reason={deck.session?.sample}
-                  isHost={!deck.shared || deck.session?.hostId === userId}
-                />
-                {!deck.shared && <SheetButton label="Nearby settings" onPress={() => open("settings")} />}
-              </>
-            )}
-          </SwipeSheet>
-      )}
+                <MatchActions dish={detail} />
+              )}
+            </>
+          ))}
+        {panel === "sample" && (
+          <>
+            <SampleRoomNotice
+              reason={deck.session?.sample}
+              isHost={!deck.shared || deck.session?.hostId === userId}
+            />
+            {!deck.shared && <SheetButton label="Nearby settings" onPress={() => open("settings")} />}
+          </>
+        )}
+      </SwipeSheet>
     </SafeAreaView>
   );
 }
@@ -1132,6 +1268,8 @@ const s = StyleSheet.create({
   hint: { color: Colors.textSecondary, fontSize: 13, fontFamily: "Poppins_400Regular", textAlign: "center" },
   sample: { color: Colors.accentGold, fontFamily: "Poppins_500Medium", fontSize: 13, textDecorationLine: "underline" },
   context: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 },
+  ready: { gap: 6, padding: 10, borderRadius: 14, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.accent },
+  readyText: { color: Colors.text, fontFamily: "Poppins_600SemiBold", fontSize: 15, textAlign: "center" },
   quiet: {
     flexDirection: "row",
     minHeight: 44,

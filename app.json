@@ -19,7 +19,8 @@
         "ITSAppUsesNonExemptEncryption": false
       },
       "associatedDomains": [
-        "applinks:forkit-server-production.up.railway.app"
+        "applinks:forkit-server-production.up.railway.app",
+        "applinks:play.forkit.seanzmc.com"
       ],
       "privacyManifests": {
         "NSPrivacyTracking": false,
@@ -101,6 +102,21 @@
             "BROWSABLE",
             "DEFAULT"
           ]
+        },
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "play.forkit.seanzmc.com",
+              "path": "/join"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         }
       ]
     },
@@ -156,7 +172,7 @@
         {
           "icon": "./assets/images/notification-icon.png",
           "color": "#FF6B35",
-          "sounds": ["./assets/sounds/dinner_bell.wav"]
+          "sounds": ["./assets/sounds/match_chime.wav", "./assets/sounds/dinner_bell.wav"]
         }
       ]
     ],

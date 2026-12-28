@@ -1,12 +1,13 @@
 import { Platform, Share } from "react-native";
+import { buildJoinLink } from "../shared/invite-url";
 import { getApiUrl } from "./query-client";
 
-export function joinLink(code: string): string {
-  return new URL(`join/${code.toUpperCase()}`, getApiUrl()).href;
+export function joinLink(code: string, inviteOrigin?: string): string {
+  return buildJoinLink(code, getApiUrl(), inviteOrigin ?? process.env.EXPO_PUBLIC_INVITE_ORIGIN);
 }
 
-export async function shareSessionCode(code: string): Promise<string> {
-  const url = joinLink(code);
+export async function shareSessionCode(code: string, inviteOrigin?: string): Promise<string> {
+  const url = joinLink(code, inviteOrigin);
   try {
     if (Platform.OS === "web") {
       if (navigator.share) {
@@ -18,7 +19,8 @@ export async function shareSessionCode(code: string): Promise<string> {
     } else {
       await Share.share({
         title: "Swipe with me on ForkIt",
-        message: `Swipe with me on ForkIt! ${url}\n\nOr open Friends, tap Join with a code, and enter ${code.toUpperCase()}.`,
+        // Keep the link last. Messages shows its picture only when no text follows it.
+        message: `Swipe with me on ForkIt! In the app, tap Friends, then Join with a code: ${code.toUpperCase()}\n${url}`,
       });
     }
     return "";

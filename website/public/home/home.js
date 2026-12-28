@@ -20,7 +20,7 @@
   ]));
   // Alex is the other voter in this local, two-person preview.
   const alexLikes = new Set(["r7", "r3", "d3", "d8"]);
-  const cues = { like: "swipe_like", pass: "swipe_pass", match: "dinner_bell" };
+  const cues = { like: "yum_bell", pass: "nope_drop", match: "match_chime" };
   const players = new Map();
   let mode = "cook-in";
   let audible = false;
@@ -296,6 +296,36 @@
     video.play().catch(() => {});
   });
   dialog.addEventListener("close", () => video.pause());
+
+  const joinDialog = $("#join-dialog");
+  const joinButton = $(".nav-join");
+  const joinForm = $("form", joinDialog);
+  const roomCode = $("#room-code");
+  const roomError = $("#room-error");
+  function clearRoomError() {
+    roomCode.removeAttribute("aria-invalid");
+    roomError.textContent = "";
+  }
+  joinButton.hidden = !joinDialog.showModal;
+  joinButton.addEventListener("click", () => joinDialog.showModal());
+  roomCode.addEventListener("input", clearRoomError);
+  joinDialog.addEventListener("close", () => {
+    joinForm.reset();
+    clearRoomError();
+  });
+  joinForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const code = roomCode.value.trim();
+    if (!/^[a-zA-Z0-9]{6}$/.test(code)) {
+      roomCode.setAttribute("aria-invalid", "true");
+      roomError.textContent = "Use exactly 6 letters or numbers.";
+      roomCode.focus();
+      return;
+    }
+    joinDialog.close();
+    // Browsers never send the fragment, so the code stays out of server logs.
+    window.location.assign(joinForm.action + "#" + code.toUpperCase());
+  });
 
   const recipeDialog = $("#recipe-dialog");
   const checked = new Set();

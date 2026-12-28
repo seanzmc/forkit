@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { build } from "esbuild";
 import {
   CLIENT_LOCKFILE_PATH,
   CLIENT_PATHS,
   SERVER_PATHS,
+  WEBSITE_PATHS,
+  checkRoomRelease,
   evaluateLag,
   evaluatePlatformApp,
   formatChangedPaths,
@@ -354,5 +358,154 @@ describe("isValidCommitSha and isValidUpdateGroupId", () => {
     assert.equal(isValidUpdateGroupId("39ca2d5c;id"), false);
     assert.equal(isValidUpdateGroupId("--json"), false);
     assert.equal(isValidUpdateGroupId(""), false);
+  });
+});
+
+describe("room release check", () => {
+  const main = "b".repeat(40);
+  const url = "https://rooms.example/api/health";
+  async function check({ files = [], moderation = true, invite = true, script = true, ref = "a".repeat(40) } = {}) {
+    const history = makeFakeGit({ behindCount: 2, diffByPathSet: new Map([["*", files]]) });
+    const seen = [];
+    const result = await checkRoomRelease({
+      main, url,
+      git: args => args[0] === "merge-base" ? "" : history(args),
+      request: async (target, { method, redirect }) => {
+        seen.push([target.origin, method, target.pathname, redirect]);
+        switch (target.pathname) {
+          case "/api/health": return Response.json({ status: "ok", commit: ref, recipeModeration: moderation });
+          case "/join": return new Response(invite ? '<a id="browser" href="/swipe">' : "Get the app");
+          case "/swipe": return new Response('<script src="/_expo/static/js/web/entry-test.js" defer></script>');
+          case "/_expo/static/js/web/entry-test.js":
+            return new Response(null, { headers: { "Content-Type": script ? "text/javascript" : "text/html" } });
+          default: throw new Error("Unexpected request");
+        }
+      },
+    });
+    assert.deepEqual(seen.map(([origin, method, route, redirect]) =>
+      [origin === "https://rooms.example", method, route, redirect]), [
+      [true, "GET", "/api/health", "error"],
+      [true, "GET", "/join", "error"],
+      [true, "GET", "/swipe", "error"],
+      [true, "HEAD", "/_expo/static/js/web/entry-test.js", "error"],
+    ]);
+    return result;
+  }
+
+  it("allows unrelated commits and checks only public static paths and health", async () => {
+    assert.equal((await check({ files: ["store/app-store.md"] })).ok, true);
+  });
+
+  it("flags a public template change as a stale browser export", async () => {
+    const result = await check({ files: ["public/index.html"] });
+    assert.equal(result.ok, false);
+    assert.match(result.detail, /browser app changed \(public\/index\.html\)/);
+    assert.doesNotMatch(result.detail, /server changed/);
+  });
+
+  it("finds stale server and guest code independently of the deploy triggers", async () => {
+    const result = await check({ files: ["server/places.ts", "components/SwipeScreen.tsx"] });
+    assert.equal(result.ok, false);
+    assert.match(result.detail, /server changed .*server\/places/);
+    assert.match(result.detail, /browser app changed .*SwipeScreen/);
+  });
+
+  it("flags unavailable features and rejects an HTML fallback for a JavaScript asset", async () => {
+    const result = await check({ moderation: false, invite: false, script: false });
+    assert.equal(result.ok, false);
+    assert.match(result.detail, /moderation unavailable/);
+    assert.match(result.detail, /invite unavailable/);
+    assert.match(result.detail, /entry or scripts/);
+    assert.equal((await check({ ref: "missing" })).ok, false);
+  });
+
+  it("checks branded browser origin and canonical redirect when health.origin differs from API host", async () => {
+    const seen = [];
+    const result = await checkRoomRelease({
+      main,
+      url,
+      git: () => "",
+      request: async (target, { method, redirect }) => {
+        seen.push([target.origin, method, target.pathname, redirect]);
+        if (target.origin === "https://rooms.example" && target.pathname === "/api/health") {
+          return Response.json({
+            status: "ok",
+            commit: main,
+            origin: "https://play.example",
+            recipeModeration: true,
+          });
+        }
+        if (target.origin === "https://rooms.example" && target.pathname === "/join") {
+          return new Response(null, { status: 302, headers: { location: "https://play.example/join" } });
+        }
+        if (target.origin === "https://play.example" && target.pathname === "/join") {
+          return new Response('<a id="browser" href="/swipe">');
+        }
+        if (target.origin === "https://play.example" && target.pathname === "/swipe") {
+          return new Response('<script src="/_expo/static/js/web/entry-test.js" defer></script>');
+        }
+        if (target.origin === "https://play.example" && target.pathname === "/_expo/static/js/web/entry-test.js") {
+          return new Response(null, { headers: { "Content-Type": "text/javascript" } });
+        }
+        throw new Error("Unexpected request: " + target.href);
+      },
+    });
+    assert.equal(result.ok, true);
+    assert.deepEqual(seen, [
+      ["https://rooms.example", "GET", "/api/health", "error"],
+      ["https://rooms.example", "GET", "/join", "manual"],
+      ["https://play.example", "GET", "/join", "error"],
+      ["https://play.example", "GET", "/swipe", "error"],
+      ["https://play.example", "HEAD", "/_expo/static/js/web/entry-test.js", "error"],
+    ]);
+  });
+});
+
+describe("deploy inputs", () => {
+  const railway = readFileSync(".railway/railway.ts", "utf8");
+  const quoted = (text) => [...text.matchAll(/"([^"]+)"/g)].map((m) => m[1].replace(/\/\*\*$/, "")).sort();
+  const watched = (name) => quoted(railway.split(`const ${name} = [`)[1].split("];")[0]);
+  const workflow = (file) =>
+    quoted(readFileSync(`.github/workflows/${file}`, "utf8").split(/^    paths:$/m)[1].split("workflow_dispatch")[0]);
+
+  for (const { name, entry, paths, patterns, file, exceptions } of [
+    {
+      name: "room server", entry: "server/index.ts", paths: SERVER_PATHS,
+      patterns: "SERVER_WATCH_PATTERNS", file: "verify-deploy.yml",
+      // In production these only feed website pages that redirect to the website
+      // service. Watching them would restart live rooms for nothing.
+      exceptions: ["website/site.ts", "lib/recipes.ts"],
+    },
+    {
+      name: "website", entry: "website/index.ts", paths: WEBSITE_PATHS,
+      patterns: "WEBSITE_WATCH_PATTERNS", file: "verify-website-deploy.yml", exceptions: [],
+    },
+  ]) {
+    it(`lists every file bundled into the ${name}, the same way in all three places`, async () => {
+      const list = [...paths].sort();
+      assert.deepEqual(watched(patterns), list);
+      assert.deepEqual(workflow(file), list);
+      const { metafile } = await build({
+        entryPoints: [entry], bundle: true, platform: "node", format: "esm",
+        packages: "external", metafile: true, write: false, outdir: "unused",
+      });
+      const missing = Object.keys(metafile.inputs).filter((input) =>
+        !list.some((path) => input === path || input.startsWith(`${path}/`)));
+      assert.deepEqual(missing.sort(), [...exceptions].sort());
+    });
+  }
+
+  it("keeps each room server's report storage attached with its live region and size", () => {
+    for (const [name, sizeMB, service] of [
+      ["forkit-production-recipe-moderation", 5000, "forkit-server"],
+      ["forkit-staging-recipe-moderation", 512, "forkit-server-staging"],
+    ]) {
+      const [, variable] = railway.match(
+        new RegExp(`const (\\w+) = volume\\("${name}", \\{ region: "sfo", sizeMB: ${sizeMB} \\}\\)`)) ?? [];
+      assert.ok(variable, `${name} is not declared`);
+      const config = railway.split(`service("${service}", {`)[1].split("\n  });")[0];
+      assert.ok(config.includes(`volumeMounts: { "/data": ${variable} }`), `${service} does not mount ${name}`);
+      assert.match(railway.split("resources: [")[1].split("]")[0], new RegExp(`\\b${variable}\\b`));
+    }
   });
 });

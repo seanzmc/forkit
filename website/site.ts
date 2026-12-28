@@ -10,7 +10,7 @@ import { ingredientText, RECIPE_DETAILS } from "../lib/recipes";
 import { escapeHtml, type PublicOrigin } from "../server/origin";
 
 // Bump this when the privacy policy text changes.
-const PRIVACY_LAST_UPDATED = "12 December 2026";
+const PRIVACY_LAST_UPDATED = "22 December 2026";
 const PRIVACY_CONTACT_EMAIL =
   process.env.PRIVACY_CONTACT_EMAIL || "support.forkit@seanzmc.com";
 const APP_STORE_URL = process.env.APP_STORE_URL ||
@@ -39,7 +39,8 @@ function storeButtons(): string {
   return apple + android;
 }
 
-export function registerWebsite(app: express.Application, publicOrigin: PublicOrigin) {
+// A website served by a room server (staging or local) keeps invitations on that host.
+export function registerWebsite(app: express.Application, publicOrigin: PublicOrigin, roomOrigin = "") {
   const appName = getAppName();
 
   app.use(
@@ -73,6 +74,7 @@ export function registerWebsite(app: express.Application, publicOrigin: PublicOr
   app.get("/", (_req: Request, res: Response) => {
     const html = homeTemplate
       .replace("HOME_DECK_PLACEHOLDER", () => homeDeck)
+      .replace("ROOM_ORIGIN_PLACEHOLDER", () => escapeHtml(roomOrigin))
       .replace(/STORE_BUTTONS_PLACEHOLDER/g, () => storeButtons())
       .replace(/BASE_URL_PLACEHOLDER/g, () => escapeHtml(publicOrigin.origin))
       .replace(/CONTACT_EMAIL_PLACEHOLDER/g, () => escapeHtml(PRIVACY_CONTACT_EMAIL))

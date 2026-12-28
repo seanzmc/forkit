@@ -12,8 +12,8 @@
   <meta name="apple-itunes-app" content="app-id=6819387031">
   <link rel="icon" href="/assets/images/favicon.png">
   <link rel="preload" href="/home-media/poppins-extrabold.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="/home-media/home.css?v=10">
-  <script defer src="/home-media/home.js?v=7"></script>
+  <link rel="stylesheet" href="/home-media/home.css?v=11">
+  <script defer src="/home-media/home.js?v=9"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -37,7 +37,10 @@
     <div class="wrap nav">
       <a class="brand" aria-label="ForkIt home" href="/"><img src="/assets/images/icon.png" width="36" height="36" alt="">Fork<span>It</span></a>
       <nav aria-label="Main navigation"><a href="#how-it-works">How it works</a><a href="#modes">Cook or dine</a></nav>
-      <a class="nav-cta" href="#get-forkit">Get the app</a>
+      <div class="nav-actions">
+        <button class="nav-cta nav-join" type="button" aria-haspopup="dialog" aria-controls="join-dialog" hidden>Join a room</button>
+        <a class="nav-cta" href="#get-forkit">Get the app</a>
+      </div>
     </div>
   </header>
   <main id="main">
@@ -112,8 +115,8 @@
               <img class="beat-shot" src="/home-media/app-1.0.9-browse-restaurants.webp" width="620" height="1347" loading="lazy" alt="A sample Prawn Laksa dish card in Dine Out">
             </li>
             <li class="beat" data-shot="find-a-match">
-              <h3>Hear the bell</h3>
-              <p>When the group agrees, a dinner bell rings and confetti flies. No match this time? Deal another round.</p>
+              <h3>Hear the chime</h3>
+              <p>When the group agrees, a chime rings and confetti flies. No match this time? Settle it with a final round of just the ones someone liked.</p>
               <img class="beat-shot" src="/home-media/app-1.0.9-find-a-match.webp" width="620" height="1347" loading="lazy" alt="A Chicken Parmesan match screen with confetti, titled Tonight’s recipe">
             </li>
             <li class="beat" data-shot="head-out-or-order-in">
@@ -139,7 +142,7 @@
       <div class="wrap rule-grid">
         <h2 id="rule-title">Two yeses and a majority.</h2>
         <div class="rule-copy">
-          <p>At least two people and more than half the group must agree. In Cook In, pick the same recipe. In Dine Out, your pad thai and their green curry count if they’re from the same restaurant.</p><p>Expecting four? Set Group size to four before inviting. It takes three likes, even if only two people have joined. Anyone else who joins counts too.</p>
+          <p>At least two people and more than half the group must agree. In Cook In, pick the same recipe. In Dine Out, your pad thai and their green curry count if they’re from the same restaurant.</p><p>More than two? Invite a group. The match stays hidden until someone says everyone’s here, so nobody gets left out for joining late.</p>
           <figure class="seats">
             <ul aria-hidden="true">
               <li class="yes"><svg class="icon"><use href="#i-heart"/></svg></li>
@@ -230,6 +233,19 @@
       </div>
     </div>
   </footer>
+  <dialog id="join-dialog" aria-labelledby="join-title">
+    <div class="modal-bar">
+      <h2 id="join-title">Join a room</h2>
+      <button type="button" class="icon-button" aria-label="Close room entry"><svg class="icon"><use href="#i-pass"/></svg></button>
+    </div>
+    <form action="ROOM_ORIGIN_PLACEHOLDER/join" autocomplete="off" novalidate>
+      <label for="room-code">Enter your 6-character room code.</label>
+      <input id="room-code" type="text" placeholder="ABC234" autocapitalize="characters" autocorrect="off"
+        spellcheck="false" enterkeyhint="go" aria-describedby="room-error" required autofocus>
+      <p id="room-error" role="alert"></p>
+      <button type="submit" class="nav-cta">Open invite</button>
+    </form>
+  </dialog>
   <dialog id="preview" aria-label="ForkIt app preview"><div class="modal-bar"><b>ForkIt in action</b><button type="button" class="icon-button" aria-label="Close preview"><svg class="icon"><use href="#i-pass"/></svg></button></div><video controls playsinline preload="none" poster="/home-media/app-preview-1.0.9.webp" width="720" height="1566" aria-label="26-second ForkIt demo from choosing a deck to matching on Chicken Parmesan"></video><p>Switch from Cook In to Dine Out and back. Invite a friend, pass on three dishes and like Chicken Parmesan together.</p></dialog>
   <dialog id="recipe-dialog" aria-labelledby="recipe-title"><div class="modal-bar"><b>Cook In recipe</b><button type="button" class="icon-button" aria-label="Close recipe"><svg class="icon"><use href="#i-pass"/></svg></button></div>
     <div class="recipe-body"><h2 id="recipe-title"></h2><p class="recipe-meta"></p><h3>Ingredients</h3><div class="ingredients"></div><h3>Method</h3><ol class="steps"></ol></div>

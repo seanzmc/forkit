@@ -4,9 +4,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { playClip, prepareClips } from "./cue-player";
 
 const clips = {
-  like: require("../assets/sounds/swipe_like.wav"),
-  pass: require("../assets/sounds/swipe_pass.wav"),
-  match: require("../assets/sounds/dinner_bell.wav"),
+  like: require("../assets/sounds/yum_bell.wav"),
+  pass: require("../assets/sounds/nope_drop.wav"),
+  match: require("../assets/sounds/match_chime.wav"),
 };
 
 // The speaker button on the swipe screen. Muting silences every in-app cue,
@@ -54,9 +54,16 @@ export function playCue(cue: keyof typeof clips) {
 // A room has one final match. Its live socket and foreground push can arrive
 // in either order, including after navigation to another screen.
 const recentMatches = new Set<string>();
-export function ringForMatch(code: string) {
-  if (AppState.currentState !== "active" || recentMatches.has(code)) return;
+function firstRing(code: string) {
+  if (recentMatches.has(code)) return false;
   recentMatches.add(code);
   if (recentMatches.size > 32) recentMatches.delete(recentMatches.values().next().value!);
-  playCue("match");
+  return true;
+}
+export function ringForMatch(code: string) {
+  if (AppState.currentState === "active" && firstRing(code)) playCue("match");
+}
+/** Hands a match's one bell to its notification. False if it already rang or sounds are muted. */
+export function alertRingsForMatch(code: string) {
+  return firstRing(code) && !muted;
 }

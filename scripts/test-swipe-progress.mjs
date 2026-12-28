@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { on, once } from "node:events";
 import WebSocket from "ws";
 
@@ -13,7 +13,7 @@ async function join(code, name, options = {}) {
   sockets.push(ws);
   const messages = on(ws, "message", { signal });
   const send = (message) => ws.send(JSON.stringify(message));
-  async function next(type) {
+  async function next(type, accept = () => true) {
     while (true) {
       const { value, done } = await messages.next();
       assert.ok(!done, "Socket closed before " + type);
@@ -23,7 +23,7 @@ async function join(code, name, options = {}) {
           assert.deepEqual(Object.keys(member).sort(), ["away", "id", "name", "swiped"]);
         }
       }
-      if (message.type === type) return message;
+      if (message.type === type && accept(message)) return message;
       // Joins and departures can precede the action we are checking.
       assert.ok(["member_joined", "member_left"].includes(message.type), "Unexpected " + message.type);
     }
@@ -44,14 +44,19 @@ function snapshotCount(message, memberId) {
   return message.session.members.find((member) => member.id === memberId)?.swiped;
 }
 
+let rooms = 0;
 async function instantRoom(body) {
+  // Each group has its own address, as real ones do. From one address these
+  // checks together would pass the server's room creation limit.
   const response = await fetch(origin + "/api/sessions", {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-forwarded-for": `203.0.113.${++rooms}, 198.51.100.1` },
     body: JSON.stringify({ swipeFirst: true, ...body }), signal,
   });
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.equal(result.session.status, "swiping");
+  assert.equal(typeof result.inviteOrigin, "string");
   return result;
 }
 
@@ -59,19 +64,60 @@ async function checkInviteAfterSwiping() {
   const { code, dishes } = await instantRoom({ mode: "cook-in", recipeOrder: ["r3", "r1", "r2"] });
   assert.deepEqual(dishes.slice(0, 3).map(dish => dish.id), ["r3", "r1", "r2"]);
   if (process.env.CHECK_BROWSER_GUEST) {
-    const invitation = await fetch(origin + "/join/" + code);
+    const fragmentInvite = await fetch(origin + "/join", { signal });
+    assert.equal(fragmentInvite.status, 200);
+    assert.equal(fragmentInvite.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(fragmentInvite.headers.get("cache-control"), "no-store");
+    const fragmentHtml = await fragmentInvite.text();
+    assert.ok(fragmentHtml.includes('id="browser"'));
+    assert.ok(fragmentHtml.includes('href="/swipe"'));
+    assert.ok(fragmentHtml.includes("/api/sessions/lookup"));
+    assert.ok(!fragmentHtml.includes(code));
+    const preview = fragmentHtml.match(/property="og:image" content="(https?:\/\/[^"]+)"/);
+    assert.ok(preview, "The invite link preview needs a full image address");
+    const image = await fetch(origin + new URL(preview[1]).pathname, { method: "HEAD", signal });
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get("content-type"), "image/jpeg");
+
+    const invitation = await fetch(origin + "/join/" + code, { signal });
     const html = await invitation.text();
     assert.ok(html.includes("forkit://join/" + code));
-    assert.ok(html.includes('href="/swipe/' + code + '"'));
-    const browser = await fetch(origin + "/swipe/" + code);
+    assert.ok(html.match(/<meta [^>]*>/g).every(tag => !tag.includes(code) && !tag.includes("PLACEHOLDER")));
+    assert.ok(html.includes('href="/swipe"'));
+    const browser = await fetch(origin + "/swipe", { signal });
     assert.equal(browser.status, 200);
     assert.equal(browser.headers.get("referrer-policy"), "no-referrer");
-    const assets = [...(await browser.text()).matchAll(/<script src="(\/_expo\/[^"]+)"/g)];
+    assert.equal(browser.headers.get("cache-control"), "no-store");
+    const entry = await browser.text();
+    for (const route of ["/?room=1", "/?room=" + code, "/swipe/" + code, "/session/" + code, "/match"]) {
+      const reload = await fetch(origin + route, { signal, redirect: "error" });
+      assert.equal(reload.status, 200);
+      assert.equal(await reload.text(), entry);
+    }
+    assert.equal((await fetch(origin + "/favicon.ico", { method: "HEAD", signal })).status, 200);
+    const assets = [...entry.matchAll(/<script src="(\/_expo\/[^"]+)"/g)];
     assert.ok(assets.length);
     for (const [, asset] of assets) assert.equal((await fetch(origin + asset, { method: "HEAD" })).status, 200);
-    assert.equal((await fetch(origin + "/join/invalid-code")).status, 400);
+    assert.equal((await fetch(origin + "/join/invalid-code", { signal })).status, 400);
   }
+  const lookupRes = await fetch(origin + "/api/sessions/lookup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+    signal,
+  });
+  assert.equal(lookupRes.status, 200);
+  assert.equal(lookupRes.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await lookupRes.json(), { code, status: "swiping", mode: "cook-in" });
+  const badLookup = await fetch(origin + "/api/sessions/lookup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: "bad!" }),
+    signal,
+  });
+  assert.equal(badLookup.status, 400);
   const host = await join(code, "Host", { swipes: { r3: "pass", r1: "like" }, round: 1 });
+  assert.equal(typeof host.joined.inviteOrigin, "string");
   assert.equal(snapshotCount(host.joined, host.id), 2);
   host.send({ type: "swipe", dishId: "r2", vote: "like" });
   host.send({ type: "ping" });
@@ -127,7 +173,26 @@ async function checkRecipeSelection() {
     body: JSON.stringify({ ...body, swipeFirst: true }), signal,
   });
   assert.equal(invalid.status, 400);
-  const { code, dishes, session } = await instantRoom({ ...body, sharePersonalRecipes: true });
+  const share = { ...body, sharePersonalRecipes: true, recipeTerms: "1", recipePublisher: randomBytes(32).toString("hex") };
+  function publish(changes) {
+    return fetch(origin + "/api/sessions", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...share, swipeFirst: true, ...changes }), signal,
+    });
+  }
+  assert.equal((await publish({ recipeTerms: null })).status, 400);
+  assert.equal((await publish({ recipePublisher: null })).status, 400);
+  const health = await (await fetch(origin + "/api/health")).json();
+  if (!health.recipeModeration) {
+    assert.equal((await publish({})).status, 503);
+    assert.ok(!process.env.RECIPE_MODERATION_DB, "Configured moderation store failed to start");
+    console.log("No private store configured. Checked that personal sharing is disabled.");
+    return;
+  }
+  const flagged = await publish({ recipeSelection: [{ ...mine, name: "Send nudes" }] });
+  assert.equal(flagged.status, 422);
+  assert.match((await flagged.json()).error, /Check the name of “Send nudes”/);
+  const { code, dishes, session } = await instantRoom(share);
   assert.equal(session.shortlist, true);
   assert.deepEqual(dishes.map(d => d.id), [mine.id, "r2", "r3"]);
   const outsider = new WebSocket(origin.replace("http:", "ws:") + "/ws");
@@ -143,11 +208,59 @@ async function checkRecipeSelection() {
     return reply.message;
   }
   assert.match(await rejected({}), /Update ForkIt/);
-  const credentials = { supportsPersonalRecipes: true, reconnectToken: randomUUID() };
+  assert.match(await rejected({ supportsPersonalRecipes: true, reconnectToken: randomUUID() }), /Update ForkIt/);
+  assert.match(await rejected({ supportsRecipeSafety: true }), /Update ForkIt/);
+  const credentials = { supportsRecipeSafety: true, recipeBlocks: [], reconnectToken: randomUUID() };
+  assert.match(await rejected({ ...credentials, supportsRecipeSafety: false }), /Update ForkIt/);
   const host = await join(code, "Host", credentials);
-  const friend = await join(code, "Guest", { ...credentials, reconnectToken: randomUUID() });
+  const token = randomUUID();
+  const friend = await join(code, "Guest", { ...credentials, reconnectToken: token });
+  assert.ok(!JSON.stringify(friend.joined).includes(share.recipePublisher));
+  assert.ok(!("recipeAuthor" in friend.joined.session));
   assert.deepEqual(friend.joined.dishes, dishes);
-  const like = { type: "swipe", dishId: mine.id, vote: "like" };
+  function safety(changes) {
+    return fetch(origin + "/api/sessions/recipe-safety", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, userId: friend.id, reconnectToken: token, dishId: mine.id,
+        action: "report", reason: "Spam or other misuse", ...changes }), signal,
+    });
+  }
+  assert.equal((await safety({ reconnectToken: randomUUID() })).status, 403);
+  assert.equal((await safety({ code: "not a code" })).status, 400);
+  assert.equal((await safety({ code: undefined })).status, 400);
+  assert.equal((await safety({ dishId: "r2" })).status, 400);
+  assert.equal((await safety({ reason: "untrusted text" })).status, 400);
+  assert.equal((await safety({})).status, 200);
+  const { blockKey } = await (await safety({ action: "block" })).json();
+  const recipeBlocks = [createHash("sha256").update(code + ":" + blockKey).digest("hex")];
+  assert.match(await rejected({ ...credentials, recipeBlocks }), /blocked/);
+
+  // A final round without the personal recipe still guards the room, because
+  // the next round brings that recipe back.
+  const splitVotes = async (deck, round) => {
+    for (const [member, other, liked] of [[host, friend, "r2"], [friend, host, "r3"]]) {
+      for (const [i, dish] of deck.entries()) {
+        member.send({ type: "swipe", dishId: dish.id, vote: dish.id === liked ? "like" : "pass", round });
+        await expectCount(other, member.id, i + 1);
+      }
+    }
+  };
+  await splitVotes(dishes, 1);
+  friend.send({ type: "new_round", final: true });
+  const final = await host.next("new_round");
+  await friend.next("new_round");
+  assert.deepEqual(final.dishes.map(d => d.id).sort(), ["r2", "r3"]);
+  assert.match(await rejected({}), /Update ForkIt/);
+  assert.match(await rejected({ ...credentials, recipeBlocks }), /blocked/);
+  assert.equal((await safety({})).status, 200);
+  await splitVotes(final.dishes, 2);
+  host.send({ type: "new_round" });
+  for (const member of [host, friend]) {
+    await member.next("round_loading");
+    assert.ok((await member.next("new_round")).dishes.some(d => d.id === mine.id));
+  }
+
+  const like = { type: "swipe", dishId: mine.id, vote: "like", round: 3 };
   host.send(like);
   await expectCount(friend, host.id, 1);
   friend.send(like);
@@ -155,12 +268,26 @@ async function checkRecipeSelection() {
   const result = await host.next("match");
   assert.deepEqual(result.dish.notes, mine.notes);
   assert.ok(!JSON.stringify(result.session).includes("Private"));
-  const summary = await (await fetch(origin + "/api/sessions/" + code, { signal })).json();
+  const summary = await (await fetch(origin + "/api/sessions/lookup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+    signal,
+  })).json();
   assert.deepEqual(summary, { code, status: "matched", mode: "cook-in" });
+  const legacySummary = await (await fetch(origin + "/api/sessions/" + code, { signal })).json();
+  assert.deepEqual(legacySummary, summary);
   assert.match(await rejected({ ...credentials, userId: host.id, reconnectToken: randomUUID() }), /ended/);
   assert.match(await rejected(credentials), /ended/);
   host.send({ type: "join", code, userId: host.id, ...credentials });
   assert.deepEqual((await host.next("match")).dish.notes, mine.notes);
+  assert.match(await rejected({ ...credentials, userId: host.id, recipeBlocks }), /blocked/);
+  assert.equal((await safety({})).status, 200);
+  await fetch(origin + "/api/sessions/" + code + "/leave", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId: friend.id, reconnectToken: token }), signal,
+  });
+  assert.equal((await safety({})).status, 403);
   for (const ws of [outsider, host.ws, friend.ws]) ws.close();
 }
 
@@ -204,13 +331,115 @@ async function checkPlannedGroup() {
   const state = (await second.next("member_left")).session;
   assert.equal(state.expectedCount, 4);
   assert.equal(state.hostId, second.id);
-  second.send(vote);
+  const otherVote = { type: "swipe", dishId: other.dishes[0].id, vote: "like" };
+  second.send(otherVote);
   await expectCount(last, second.id, 1);
-  last.send(vote);
+  last.send(otherVote);
   await expectCount(second, last.id, 1);
   second.send(smaller);
   assert.equal((await second.next("match")).session.expectedCount, 3);
   for (const member of [first, second, last]) member.ws.close();
+}
+
+async function checkGatheringGroup() {
+  const { code, dishes, session } = await instantRoom({ mode: "cook-in" });
+  assert.equal(session.gathering, false);
+  const options = { supportsSwipeCounts: true, supportsGathering: true };
+  const host = await join(code, "Host", options);
+  host.send({ type: "set_gathering", gathering: "yes" }); // Ignored.
+  host.send({ type: "set_gathering", gathering: true });
+  assert.equal((await host.next("member_joined")).session.gathering, true);
+  const second = await join(code, "Second", options);
+  const vote = { type: "swipe", dishId: dishes[0].id, vote: "like" };
+  host.send(vote);
+  await expectCount(second, host.id, 1);
+  second.send(vote);
+  await expectCount(host, second.id, 1);
+  // Both like it, but the room only learns that a match is waiting.
+  const held = (await host.next("member_joined")).session;
+  assert.equal(held.matchReady, true);
+  assert.equal(held.status, "swiping");
+  assert.equal(held.matchedDish, undefined);
+
+  // Friends still get in, and more of them than anyone planned for.
+  const late = [];
+  for (const name of ["Third", "Fourth", "Fifth"]) late.push(await join(code, name, options));
+  assert.equal(late[2].joined.session.members.length, 5);
+  assert.equal(late[2].joined.session.matchReady, false);
+  late[0].send(vote);
+  for (const member of [second, late[1], late[2]]) await expectCount(member, late[0].id, 1);
+  // Someone other than the host says everyone is here.
+  late[2].send({ type: "set_gathering", gathering: false });
+  for (const member of [second, ...late]) {
+    assert.equal((await member.next("match")).dish.id, dishes[0].id);
+  }
+  for (const member of [host, second, ...late]) member.ws.close();
+
+  // An exact size that not everyone turned up for no longer traps the room.
+  const planned = await instantRoom({ mode: "cook-in", expectedCount: 6 });
+  const first = await join(planned.code, "First", options);
+  const other = await join(planned.code, "Other", options);
+  const plannedVote = { type: "swipe", dishId: planned.dishes[0].id, vote: "like" };
+  first.send(plannedVote);
+  await expectCount(other, first.id, 1);
+  other.send(plannedVote);
+  await expectCount(first, other.id, 1);
+  other.send({ type: "set_gathering", gathering: false });
+  assert.equal((await first.next("match")).session.expectedCount, null);
+  for (const member of [first, other]) member.ws.close();
+}
+
+async function checkFinalRound() {
+  const { code, dishes } = await instantRoom({ mode: "cook-in" });
+  const host = await join(code, "Host", { supportsSwipeCounts: true });
+  const peer = await join(code, "Peer", { supportsSwipeCounts: true });
+  const finish = async (deck, round, hostLike, peerLike) => {
+    const swipes = (liked) => Object.fromEntries(deck.map((dish) => [dish.id, dish.id === liked ? "like" : "pass"]));
+    for (const [member, liked] of [[host, hostLike], [peer, peerLike]]) {
+      member.send({ type: "join", code, userId: member.id, supportsSwipeCounts: true, round, swipes: swipes(liked) });
+      await member.next("joined");
+    }
+    const done = ({ session }) => session.members.every((m) => m.swiped === deck.length);
+    return (await host.next("member_joined", done)).session;
+  };
+  const [first, second] = dishes;
+  assert.equal((await finish(dishes, 1, first.id, second.id)).finalReady, true);
+  peer.send({ type: "new_round", final: true });
+  const final = await host.next("new_round");
+  await peer.next("new_round");
+  assert.equal(final.session.finalRound, true);
+  assert.equal(final.session.round, 2);
+  assert.deepEqual(final.dishes.map((dish) => dish.id).sort(), [first.id, second.id].sort());
+
+  // Still no match. There is no second final round, and the whole deck returns.
+  assert.equal((await finish(final.dishes, 2, first.id, second.id)).finalReady, false);
+  host.send({ type: "new_round", final: true });
+  host.send({ type: "new_round" });
+  await host.next("round_loading");
+  const next = await host.next("new_round");
+  assert.equal(next.session.round, 3);
+  assert.equal(next.session.finalRound, false);
+  assert.equal(next.dishes.length, dishes.length);
+  for (const member of [host, peer]) member.ws.close();
+}
+
+async function checkRoundWithoutAwayMember() {
+  const { code, dishes } = await instantRoom({ mode: "cook-in" });
+  const host = await join(code, "Host", { supportsSwipeCounts: true });
+  const peer = await join(code, "Peer", { supportsSwipeCounts: true });
+  const gone = await join(code, "Gone", { supportsSwipeCounts: true });
+  const swipes = Object.fromEntries(dishes.map((dish) => [dish.id, "pass"]));
+  host.send({ type: "join", code, userId: host.id, supportsSwipeCounts: true, round: 1, swipes });
+  await host.next("joined");
+  peer.send({ type: "join", code, userId: peer.id, supportsSwipeCounts: true, round: 1, swipes });
+  await peer.next("joined");
+  gone.ws.close();
+  const away = (await host.next("member_left")).session.members.find((m) => m.id === gone.id);
+  assert.equal(away.away, true);
+  host.send({ type: "new_round" });
+  await peer.next("round_loading");
+  assert.equal((await peer.next("new_round")).session.round, 2);
+  for (const member of [host, peer]) member.ws.close();
 }
 
 async function checkOversizedPayloadContained() {
@@ -386,24 +615,79 @@ async function checkSeatAndReconnectHardening() {
   assert.equal(moved.session.code, code2);
 }
 
+async function checkMessageFloodReconnects() {
+  const { code } = await instantRoom({ mode: "cook-in" });
+  const reconnectToken = "flooding-member-token-1234567890";
+  const member = await join(code, "Flooder", { reconnectToken });
+  const closed = once(member.ws, "close", { signal });
+  for (let i = 0; i < 70; i++) member.send({ type: "ping" });
+  // No error message: 1.0.8 and earlier treat one as the end of the room.
+  for (let i = 0; i < 59; i++) await member.next("pong");
+  const [closeCode, reason] = await closed;
+  assert.deepEqual([closeCode, String(reason)], [1013, "Too many messages"]);
+  await join(code, "Flooder", { userId: member.id, reconnectToken });
+}
+
 async function checkFailedLookupRateLimit() {
+  const { code: sharedCode } = await instantRoom({ mode: "cook-in" });
+  const seatToken = "same-network-member-token-1234567890";
+  const seated = await join(sharedCode, "Seated", { reconnectToken: seatToken });
   const syntheticClientIp = `198.51.100.${randomInt(2, 254)}`;
   const headers = {
     "x-forwarded-for": `${syntheticClientIp}, 198.51.100.1`,
     "content-type": "application/json",
   };
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 7; i++) {
     const getRes = await fetch(origin + "/api/sessions/ZZZZZZ", { headers, signal });
     assert.equal(getRes.status, 404);
 
-    const leaveRes = await fetch(origin + "/api/sessions/ZZZZZZ/leave", {
+    const postLookupRes = await fetch(origin + "/api/sessions/lookup", {
       method: "POST",
       headers,
-      body: JSON.stringify({ userId: "u1", reconnectToken: "valid-token-1234567890" }),
+      body: JSON.stringify({ code: "ZZZZZZ" }),
       signal,
     });
-    assert.equal(leaveRes.status, 404);
+    assert.equal(postLookupRes.status, 404);
+
+    const postLeaveRes = await fetch(origin + "/api/sessions/leave", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ code: "ZZZZZZ", userId: "u1", reconnectToken: "valid-token-1234567890" }),
+      signal,
+    });
+    assert.equal(postLeaveRes.status, 404);
   }
+
+  // Test fixed-path POST /api/sessions/leave against a live session with a fresh IP (idempotent + auth check).
+  const { code: leaveCode } = await instantRoom({ mode: "cook-in" });
+  const leaveTok = "leave-body-token-1234567890";
+  await join(leaveCode, "Keeper");
+  const leaver = await join(leaveCode, "Leaver", { reconnectToken: leaveTok });
+  const freshHeaders = { "content-type": "application/json" };
+  assert.equal((await fetch(origin + "/api/sessions/leave", {
+    method: "POST",
+    headers: freshHeaders,
+    body: JSON.stringify({ code: "bad!", userId: leaver.id, reconnectToken: leaveTok }),
+    signal,
+  })).status, 400);
+  assert.equal((await fetch(origin + "/api/sessions/leave", {
+    method: "POST",
+    headers: freshHeaders,
+    body: JSON.stringify({ code: leaveCode, userId: leaver.id, reconnectToken: "wrong-token-1234567890" }),
+    signal,
+  })).status, 403);
+  assert.equal((await fetch(origin + "/api/sessions/leave", {
+    method: "POST",
+    headers: freshHeaders,
+    body: JSON.stringify({ code: leaveCode, userId: leaver.id, reconnectToken: leaveTok }),
+    signal,
+  })).status, 200);
+  assert.equal((await fetch(origin + "/api/sessions/leave", {
+    method: "POST",
+    headers: freshHeaders,
+    body: JSON.stringify({ code: leaveCode, userId: leaver.id, reconnectToken: leaveTok }),
+    signal,
+  })).status, 200);
 
   const ws = new WebSocket(origin.replace("http:", "ws:") + "/ws", {
     headers: { "x-forwarded-for": headers["x-forwarded-for"] },
@@ -411,7 +695,7 @@ async function checkFailedLookupRateLimit() {
   sockets.push(ws);
   await once(ws, "open", { signal });
   const messages = on(ws, "message", { signal });
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 9; i++) {
     ws.send(JSON.stringify({ type: "join", code: "ZZZZZZ", userId: "u1" }));
     const { value } = await messages.next();
     assert.deepEqual(JSON.parse(String(value[0])), {
@@ -420,15 +704,56 @@ async function checkFailedLookupRateLimit() {
     });
   }
 
-  // 31st failed lookup is blocked across both HTTP and WS for this forwarded IP.
+  // 31st failed lookup is blocked across both HTTP (legacy + fixed-path) and WS for this forwarded IP.
   const blockedGet = await fetch(origin + "/api/sessions/ZZZZZZ", { headers, signal });
   assert.equal(blockedGet.status, 429);
-  ws.send(JSON.stringify({ type: "join", code: "ZZZZZZ", userId: "u1" }));
-  const { value: wsBlocked } = await messages.next();
-  assert.deepEqual(JSON.parse(String(wsBlocked[0])), {
-    type: "error",
-    message: "Too many failed attempts. Please wait a moment and try again.",
+  const blockedPost = await fetch(origin + "/api/sessions/lookup", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ code: "ZZZZZZ" }),
+    signal,
   });
+  assert.equal(blockedPost.status, 429);
+  const blockedLeave = await fetch(origin + "/api/sessions/leave", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ code: "ZZZZZZ", userId: "u1", reconnectToken: "valid-token-1234567890" }),
+    signal,
+  });
+  assert.equal(blockedLeave.status, 429);
+
+  // Everyone else gets a close, with no error message, so installed apps retry.
+  const blockedJoin = async (payload) => {
+    const socket = new WebSocket(origin.replace("http:", "ws:") + "/ws", {
+      headers: { "x-forwarded-for": headers["x-forwarded-for"] },
+    });
+    sockets.push(socket);
+    const received = [];
+    socket.on("message", (data) => received.push(String(data)));
+    await once(socket, "open", { signal });
+    const closed = once(socket, "close", { signal });
+    socket.send(JSON.stringify({ type: "join", ...payload }));
+    const [closeCode, reason] = await closed;
+    assert.deepEqual([closeCode, String(reason)], [1013, "Too many failed attempts"]);
+    assert.deepEqual(received, []);
+  };
+  await blockedJoin({ code: "ZZZZZZ", userId: "u1" });
+  await blockedJoin({ code: sharedCode, userId: "stranger" });
+  await blockedJoin({ code: sharedCode, userId: seated.id });
+  await blockedJoin({ code: sharedCode, userId: seated.id, reconnectToken: "wrong-token-1234567890" });
+
+  // A member on the same network can still return to their seat and leave it.
+  const back = once(ws, "message", { signal });
+  ws.send(JSON.stringify({ type: "join", code: sharedCode, userId: seated.id, reconnectToken: seatToken }));
+  assert.equal(JSON.parse(String((await back)[0])).type, "joined");
+  const leaveFrom = async (reconnectToken) => (await fetch(origin + "/api/sessions/leave", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ code: sharedCode, userId: seated.id, reconnectToken }),
+    signal,
+  })).status;
+  assert.equal(await leaveFrom("wrong-token-1234567890"), 429);
+  assert.equal(await leaveFrom(seatToken), 200);
 
   // Other IPs remain unaffected.
   const healthy = await fetch(origin + "/api/health", { signal });
@@ -436,6 +761,9 @@ async function checkFailedLookupRateLimit() {
 }
 
 async function checkProductionOriginPolicy() {
+  // The Expo Go QR page is for development only.
+  assert.equal((await fetch(origin + "/preview", { signal })).status, 404);
+
   const prodOrigin = "https://forkit-server-production.up.railway.app";
 
   const deniedCors = await fetch(origin + "/api/health", {
@@ -472,11 +800,15 @@ try {
   await checkPresetAliases();
   await checkProtectedReconnect();
   await checkSeatAndReconnectHardening();
+  await checkMessageFloodReconnects();
   await checkFailedLookupRateLimit();
   await checkProductionOriginPolicy();
   await checkInviteAfterSwiping();
   await checkRestaurantMajority();
   await checkPlannedGroup();
+  await checkGatheringGroup();
+  await checkRoundWithoutAwayMember();
+  await checkFinalRound();
   await checkRecipeSelection();
   const response = await fetch(origin + "/api/sessions", {
     method: "POST",
@@ -526,7 +858,7 @@ try {
   const match = await build9.next("match");
   assert.equal(match.dish.id, first.id);
   assert.equal(match.session.status, "matched");
-  console.log("Invite handoff, two-voter minimum, planned group and host transfer, private shortlist, restaurant majority, private progress, build 9 compatibility and reconnect passed.");
+  console.log("Invite handoff, two-voter minimum, planned group and host transfer, open-ended group, round without an away member, final round, private shortlist, restaurant majority, private progress, build 9 compatibility and reconnect passed.");
 } finally {
   for (const ws of sockets) ws.terminate();
 }

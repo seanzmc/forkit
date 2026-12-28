@@ -9,7 +9,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { Text, useTabletLayout } from "@/components/Reading";
-import { releaseResult, resultFor } from "@/lib/match-route";
+import { releaseResult, resolveMatchRecoveryCode, resultFor } from "@/lib/match-route";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
@@ -34,12 +34,19 @@ import { SuggestedDishLabel } from "@/components/SuggestedDishLabel";
 import { GroundedSource } from "@/components/GroundedSource";
 import { MatchActions } from "@/components/MatchActions";
 import { RecipeDetails } from "@/components/RecipeDetails";
+import { RecipeSafety } from "@/components/RecipeSafety";
+import { clearRoomIdentity } from "@/lib/member-id";
+import { queuePendingLeave } from "@/lib/pending-leaves";
+import { forgetSwipes } from "@/lib/swipe-review";
 import { recipeFor } from "@/lib/recipes";
 import { SampleRoomNotice } from "@/components/SampleRoomNotice";
 import { SwipeReview } from "@/components/SwipeReview";
 import { ConfettiCannons } from "@/components/ConfettiCannons";
+import { markMatchShown } from "@/lib/push";
 import { useReviewPrompt } from "@/lib/store-review";
 import { getApiUrl } from "@/lib/query-client";
+import { forgetTabRoom, setTabRoomCode } from "@/lib/tab-storage";
+import { normalizeRoomCode } from "@/shared/room-code";
 
 const MEAL_DECIDED: Record<Meal, string> = {
   breakfast: "Breakfast is decided!",
@@ -49,21 +56,40 @@ const MEAL_DECIDED: Record<Meal, string> = {
 
 export default function MatchScreen() {
   const { code } = useLocalSearchParams<{ code?: string }>();
-  return <RoomResult key={code} code={code} />;
+  const paramCode = normalizeRoomCode(code);
+  return <RoomResult key={paramCode ?? "match"} paramCode={paramCode} />;
 }
 
-function RoomResult({ code }: { code?: string }) {
-  const [result] = useState(() => resultFor(code));
+function RoomResult({ paramCode }: { paramCode?: string }) {
+  const [result] = useState(() => resultFor(paramCode));
+  const [recoveryCode] = useState(() =>
+    resolveMatchRecoveryCode(paramCode, Platform.OS === "web")
+  );
   useEffect(() => releaseResult(result), [result]);
-  if (!result && code && /^[A-Z0-9]{6}$/.test(code)) {
-    return <Redirect href={{ pathname: "/swipe/[code]", params: { code } }} />;
+  useEffect(() => {
+    if (Platform.OS !== "web" || result || !recoveryCode) return;
+    if (setTabRoomCode(recoveryCode)) {
+      router.replace("/swipe");
+    } else if (typeof window !== "undefined") {
+      window.location.replace(`/swipe#${recoveryCode}`);
+    }
+  }, [recoveryCode, result]);
+  if (!result && recoveryCode) {
+    if (Platform.OS === "web") return null;
+    return <Redirect href={{ pathname: "/swipe/[code]", params: { code: recoveryCode } }} />;
   }
   return <ResultScreen result={result} />;
 }
 
 function ResultScreen({ result }: { result: ReturnType<typeof resultFor> }) {
   const { code, meal, sample, dish: initialDish, swipes = [] } = result ?? {};
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   useReviewPrompt(code);
+  useEffect(() => { if (code) markMatchShown(code); }, [code]);
   const insets = useSafeAreaInsets();
   const { width, height } = useSafeAreaFrame();
   const { fontScale } = useWindowDimensions();
@@ -74,9 +100,15 @@ function ResultScreen({ result }: { result: ReturnType<typeof resultFor> }) {
   const placeId = initialDish?.placeReference ? initialDish.placeId : undefined;
   const [roomMatch, setRoomMatch] = useState<{ code: string; dish: Dish } | null>(null);
   useEffect(() => {
-    if (!placeId || !code || !/^[A-Z0-9]{6}$/.test(code)) return;
+    if (!placeId || !code || !normalizeRoomCode(code)) return;
     const controller = new AbortController();
-    fetch(new URL(`api/sessions/${code}`, getApiUrl()).href, { signal: controller.signal })
+    fetch(new URL("api/sessions/lookup", getApiUrl()).href, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+      cache: "no-store",
+      signal: controller.signal,
+    })
       .then((response) => response.ok ? response.json() : null)
       .then((room) => {
         if (!controller.signal.aborted && room?.matchedDish?.placeId === placeId) {
@@ -135,20 +167,20 @@ function ResultScreen({ result }: { result: ReturnType<typeof resultFor> }) {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <Animated.View entering={FadeInDown.delay(100)} style={styles.matchHeader}>
+        {dish && <Animated.View entering={FadeInDown.delay(100)} style={styles.matchHeader}>
           <View style={styles.matchBadge}>
             <Ionicons name="flame" size={16} color={Colors.accent} />
             <Text maxFontSizeMultiplier={1.8} style={styles.matchBadgeText}>{"IT'S A MATCH"}</Text>
             <Ionicons name="flame" size={16} color={Colors.accent} />
           </View>
           <Text maxFontSizeMultiplier={2} style={styles.matchTitle}>
-            {dish?.mode === "cook-in" ? "Tonight's recipe!" : MEAL_DECIDED[meal ?? "dinner"] ?? MEAL_DECIDED.dinner}
+            {dish.mode === "cook-in" ? "Tonight's recipe!" : MEAL_DECIDED[meal ?? "dinner"] ?? MEAL_DECIDED.dinner}
           </Text>
           <Text style={styles.matchSubtitle}>
             {/* Dine-out matches on the restaurant; the dish shown is its most-liked one. */}
-            {dish?.mode === "cook-in" ? "Your group swiped right on this one" : "Your group swiped right on this restaurant"}
+            {dish.mode === "cook-in" ? "Your group swiped right on this one" : "Your group swiped right on this restaurant"}
           </Text>
-        </Animated.View>
+        </Animated.View>}
 
         {dish && (
           <View style={columns ? styles.columns : styles.stack}>
@@ -223,7 +255,7 @@ function ResultScreen({ result }: { result: ReturnType<typeof resultFor> }) {
                     <View style={styles.restaurantIcon}>
                       <Ionicons name="restaurant" size={16} color={Colors.accent} />
                     </View>
-                    <Text style={styles.restaurantName}>{dish.restaurant}</Text>
+                    <Text maxFontSizeMultiplier={1.6} style={styles.restaurantName}>{dish.restaurant}</Text>
                   </View>
                   <Text style={styles.likedDish}>{dish.name}</Text>
                   <SuggestedDishLabel dish={dish} photoShown={photoShown} />
@@ -274,16 +306,29 @@ function ResultScreen({ result }: { result: ReturnType<typeof resultFor> }) {
           </Animated.View>
         )}
 
+        {code && dish && <RecipeSafety code={code} dishes={[dish, ...swipes.map(s => s.dish)]}
+          onBlock={identity => {
+            void queuePendingLeave({ code, ...identity });
+            if (!mounted.current) return;
+            clearRoomIdentity(code);
+            forgetTabRoom(code);
+            forgetSwipes(code);
+            router.dismissTo("/");
+          }} />}
+
         {swipes.length > 0 && (
           <Animated.View entering={FadeInDown.delay(550)}>
-            <SwipeReview swipes={swipes} />
+            <SwipeReview swipes={swipes} heading="Your swipes" />
           </Animated.View>
         )}
 
         {!dish && (
           <Animated.View entering={FadeIn.delay(300)} style={styles.noDish}>
             <Ionicons name="restaurant" size={56} color={Colors.accent} />
-            <Text style={styles.noDishText}>Your group found a match!</Text>
+            <Text accessibilityRole="header" style={styles.noDishText}>This page can’t show your match</Text>
+            <Text style={styles.matchSubtitle}>
+              Open your invite link again to see what your group picked. Rooms close after a while.
+            </Text>
           </Animated.View>
         )}
 
@@ -321,7 +366,7 @@ function ResultScreen({ result }: { result: ReturnType<typeof resultFor> }) {
           )}
         </Animated.View>
       </ScrollView>
-      <ConfettiCannons />
+      {dish && <ConfettiCannons />}
     </LinearGradient>
   );
 }

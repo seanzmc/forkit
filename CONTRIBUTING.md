@@ -16,7 +16,7 @@ rights to use the change, and the owner may instead re-implement the idea.
 
 ## Flow
 
-1. Keep `~/Projects/Fork-it` on clean `main`. Use an isolated task worktree or clone from `origin/main` and a new branch that belongs to the task. Reuse an existing task worktree when available. Follow [the checkout and cleanup rules](CLAUDE.md#rules-for-every-coding-agent).
+1. Keep `~/Projects/Fork-it` on clean `main`. Use an isolated task worktree from `origin/main` and a new branch that belongs to the task. Reuse an existing task worktree when available. Follow [the checkout and cleanup rules](CLAUDE.md#rules-for-every-coding-agent).
    ```bash
    cd ~/Projects/Fork-it && git fetch origin
    git worktree add ../forkit-<short-name> -b <type>/<short-name> origin/main   # e.g. fix/join-validation
@@ -28,8 +28,8 @@ rights to use the change, and the owner may instead re-implement the idea.
    npm run lint
    npm run test:unit
    ```
-4. Push only your task branch, open a PR to `main` and fill in the PR template.
-5. Wait for [CI](.github/workflows/ci.yml) to pass. It runs the local checks plus store, server, website, Expo and native-version checks.
+4. Agents follow the [robot publishing rule](CLAUDE.md#rules-for-every-coding-agent) from a linked task worktree. Push only your task branch, open a PR to `main` and fill in every section of the [PR template](.github/pull_request_template.md). `robot gh pr create` does not load it for you.
+5. Wait for [CI](.github/workflows/ci.yml) to pass on the current head. Follow the [review workflow](docs/workflow.md#before-merge) and record [verification evidence](docs/verification.md) for each finding before recommending a merge.
 6. Squash-merge when authorized. Railway deploys the services whose watched inputs changed. Production mobile builds and OTA updates have [separate triggers](docs/release.md#keeping-every-part-current).
 
 ## Expo config guard
@@ -42,7 +42,5 @@ CI checks the generated settings with `npx expo config --type introspect`.
 
 ## Repo settings (maintainer, one time)
 
-In GitHub → Settings → Branches, add a rule for `main`: require a pull request,
-require the `CI / check`, `CI / expo-config` and `CI / native-version` status checks, require branches to be up to date.
+In GitHub → Settings → Branches, keep the rule for `main` enforced for administrators. Require a pull request, an up-to-date branch, resolution of all review conversations and passing `CI / check`, `CI / expo-config` and `CI / native-version` checks.
 The `native-version` job requires matching, nondecreasing `version` and `ios.version` in `app.json`. An iOS fingerprint change requires a bump unless `same-version-build` applies to a version still awaiting Apple approval.
-Administrator bypass (`enforce_admins: false`) is kept only for emergency fixes; normal changes still land via a green PR.

@@ -1,5 +1,11 @@
+import { normalizeRoomCode } from "../shared/room-code";
+
 // The app server: the API, rooms and invite links.
 export const DEFAULT_PRODUCTION_ORIGIN = "https://forkit-server-production.up.railway.app";
+export const DEFAULT_PRODUCTION_HOST = "forkit-server-production.up.railway.app";
+export const PRODUCTION_BROWSER_ORIGIN = "https://play.forkit.seanzmc.com";
+export const PRODUCTION_BROWSER_HOST = "play.forkit.seanzmc.com";
+export const STAGING_HOST = "forkit-server-staging.up.railway.app";
 
 export interface PublicOrigin {
   origin: string;
@@ -47,6 +53,122 @@ export function resolveWebsiteOrigin(env: Record<string, string | undefined> = p
   const parsed = parseStrictOrigin(configured);
   if (!parsed) console.warn("Ignoring invalid WEBSITE_ORIGIN; serving the website from the app server");
   return parsed?.origin ?? null;
+}
+
+/** Where the public website sends room invites (`/join`), defaulting to the Railway app origin until branded cutover. */
+export function resolveRoomOrigin(env: Record<string, string | undefined> = process.env): string {
+  const configured = (env.ROOM_ORIGIN || "").trim().replace(/\/+$/, "");
+  if (configured) {
+    const parsed = parseStrictOrigin(configured);
+    if (parsed) return parsed.origin;
+    console.warn("Ignoring invalid ROOM_ORIGIN; falling back to default origin");
+  }
+  return DEFAULT_PRODUCTION_ORIGIN;
+}
+
+function normalizeRequestHost(hostHeader: string | undefined): string | null {
+  if (typeof hostHeader !== "string") return null;
+  const trimmed = hostHeader.trim().toLowerCase();
+  if (!trimmed || /[\s,@/]/.test(trimmed)) return null;
+  return trimmed.replace(/:\d+$/, "");
+}
+
+/**
+ * Whether the recipe review page may answer on this host. It stays off the
+ * branded voting address, so a fault in the voting app can't reach the page.
+ */
+export function isReviewHost(
+  hostHeader: string | undefined,
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  if (env.NODE_ENV !== "production") return true;
+  const host = normalizeRequestHost(hostHeader);
+  return host === DEFAULT_PRODUCTION_HOST || host === STAGING_HOST;
+}
+
+const LEGACY_AASA_COMPONENTS = [{ "/": "/join/*" }];
+const PLAY_AASA_COMPONENTS = [{ "/": "/join" }, { "/": "/join/*" }];
+
+/**
+ * Returns Apple App Site Association path components per configured/requested
+ * host without trusting arbitrary request headers:
+ * - Staging (`PUBLIC_BASE_URL` = `forkit-server-staging.up.railway.app`) serves
+ *   `/join` and `/join/*` for internal preview builds.
+ * - Legacy production Railway host (`forkit-server-production.up.railway.app`)
+ *   always serves only `/join/*` so builds before 1.0.9 do not break on `/join#CODE`.
+ * - Branded browser host (`play.forkit.seanzmc.com`) on the shared production
+ *   service serves `/join` and `/join/*` for 1.0.9+ builds (both before and after
+ *   `PUBLIC_BASE_URL` cutover).
+ */
+export function appleAppSiteAssociationComponents(
+  publicOrigin: PublicOrigin,
+  hostHeader?: string
+): { "/": string }[] {
+  if (publicOrigin.host === STAGING_HOST) return PLAY_AASA_COMPONENTS;
+  const reqHost = normalizeRequestHost(hostHeader);
+  if (reqHost === DEFAULT_PRODUCTION_HOST) return LEGACY_AASA_COMPONENTS;
+  if (
+    reqHost === PRODUCTION_BROWSER_HOST &&
+    (publicOrigin.host === PRODUCTION_BROWSER_HOST || publicOrigin.host === DEFAULT_PRODUCTION_HOST)
+  ) {
+    return PLAY_AASA_COMPONENTS;
+  }
+  return LEGACY_AASA_COMPONENTS;
+}
+
+/**
+ * Redirects browser voting/invite HTML routes arriving at the legacy production
+ * Railway host (`forkit-server-production.up.railway.app`) to the canonical
+ * branded browser origin (`publicOrigin`, e.g. `https://play.forkit.seanzmc.com`)
+ * once cutover is active (`publicOrigin.host !== DEFAULT_PRODUCTION_HOST`).
+ * API, WebSocket, `.well-known`, asset, and marketing routes are never redirected.
+ */
+export function canonicalBrowserRedirect(
+  hostHeader: string | undefined,
+  publicOrigin: PublicOrigin,
+  url: string
+): string | null {
+  if (publicOrigin.host === DEFAULT_PRODUCTION_HOST) return null;
+  if (normalizeRequestHost(hostHeader) !== DEFAULT_PRODUCTION_HOST) return null;
+
+  const qIndex = url.indexOf("?");
+  const rawPath = qIndex >= 0 ? url.slice(0, qIndex) : url;
+  const rawQuery = qIndex >= 0 ? url.slice(qIndex + 1) : "";
+  const normalizedPath = rawPath.toLowerCase().replace(/(.)\/$/, "$1") || "/";
+
+  if (normalizedPath === "/join") return `${publicOrigin.origin}/join`;
+  if (normalizedPath.startsWith("/join/")) {
+    const rest = rawPath.slice("/join/".length).replace(/\/+$/, "");
+    if (!rest || rest.includes("/")) return null;
+    const code = normalizeRoomCode(rest);
+    return code ? `${publicOrigin.origin}/join#${code}` : null;
+  }
+
+  if (normalizedPath === "/swipe") return `${publicOrigin.origin}/swipe`;
+  if (normalizedPath.startsWith("/swipe/") || normalizedPath.startsWith("/session/")) {
+    const prefix = normalizedPath.startsWith("/swipe/") ? "/swipe/" : "/session/";
+    const rest = rawPath.slice(prefix.length).replace(/\/+$/, "");
+    const code = rest && !rest.includes("/") ? normalizeRoomCode(rest) : undefined;
+    return code ? `${publicOrigin.origin}/swipe#${code}` : `${publicOrigin.origin}/`;
+  }
+
+  if (normalizedPath === "/match") {
+    const code = normalizeRoomCode(new URLSearchParams(rawQuery).get("code"));
+    return code ? `${publicOrigin.origin}/swipe#${code}` : `${publicOrigin.origin}/match`;
+  }
+
+  if (normalizedPath === "/home" || normalizedPath === "/notices") {
+    return `${publicOrigin.origin}${normalizedPath}`;
+  }
+
+  if (normalizedPath === "/") {
+    const room = new URLSearchParams(rawQuery).get("room");
+    if (room === "1") return `${publicOrigin.origin}/home`;
+    const code = normalizeRoomCode(room);
+    if (code) return `${publicOrigin.origin}/swipe#${code}`;
+  }
+
+  return null;
 }
 
 const WEBSITE_PATHS = new Set([
@@ -120,15 +242,19 @@ export function isAllowedBrowserOrigin(
 }
 
 /**
- * Checks the WebSocket upgrade `Origin` header: native mobile and CLI clients
- * legitimately omit `Origin`, while browser connections must pass origin checks.
+ * Checks the WebSocket upgrade `Origin` header. React Native sends the address it
+ * connected to as `Origin` on iOS and Android, so a request from this server's own
+ * `host` always passes, whatever the invite address is. CLI clients omit `Origin`.
+ * Other browser origins must be on the allowlist.
  */
 export function isAllowedWebSocketOrigin(
   origin: string | undefined,
   allowedOrigins: ReadonlySet<string>,
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  host?: string
 ): boolean {
   if (origin === undefined) return true;
+  if (host && (origin === `https://${host}` || (env.NODE_ENV !== "production" && origin === `http://${host}`))) return true;
   return isAllowedBrowserOrigin(origin, allowedOrigins, env);
 }
 

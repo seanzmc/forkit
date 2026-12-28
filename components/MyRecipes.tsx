@@ -6,7 +6,7 @@ import { Text, useTabletLayout } from "./Reading";
 import { SheetButton, sheetStyles as s } from "./SwipeSheet";
 import Colors from "@/constants/colors";
 import { randomUuid } from "@/lib/member-id";
-import { choicesFor, editedRecipe, recipeId, removeChoice, saveChoice, type Collection } from "@/lib/recipe-library";
+import { choicesFor, editedRecipe, MIN_OWN_DECK, mixedDeckSize, recipeDeck, recipeId, removeChoice, saveChoice, saveCollection, type Collection } from "@/lib/recipe-library";
 import { emptyDraft, importRecipe, recipeLink, type RecipeDraft } from "@/lib/recipe-import";
 import { useRecipes } from "@/lib/use-recipes";
 import { MAX_CHOICES, recipeCard, selectedRecipes, type PersonalRecipe, type RecipeChoice } from "@/shared/recipe-selection";
@@ -75,17 +75,19 @@ function Editor({ original, onSave, onBack }: {
   </>;
 }
 
-export function MyRecipes({ active, onStart, hasVotes }: {
+export function MyRecipes({ active, picks, onStart, hasVotes }: {
   active: Dish[];
-  onStart: (dishes?: Dish[]) => void;
+  picks: string[];
+  onStart: (dishes?: Dish[], picks?: string[]) => void;
   hasVotes: boolean;
 }) {
   const { library, save, failure } = useRecipes();
-  const [selected, setSelected] = useState(() => active.map(d => d.id));
+  const [selected, setSelected] = useState(picks);
   const [editing, setEditing] = useState<PersonalRecipe | "new">();
   const [removing, setRemoving] = useState<RecipeChoice>();
   const [group, setGroup] = useState<Collection | "new">();
   const [title, setTitle] = useState("");
+  const [replacing, setReplacing] = useState(false);
   const [error, setError] = useState("");
   if (!library) return <Text style={failure ? s.error : s.secondary}>{failure || "Opening…"}</Text>;
   const { recipes, collections } = library;
@@ -103,15 +105,21 @@ export function MyRecipes({ active, onStart, hasVotes }: {
     else setError("Pick up to " + MAX_CHOICES + " recipes at a time.");
   }
   function refreshActive(id: string, next: RecipeChoice[]) {
-    if (active.some(d => d.id === id)) {
-      const ids = active.map(d => d.id).filter(key => next.some(entry => recipeId(entry) === key));
-      onStart(selectedRecipes(choicesFor(next, ids), true));
-    }
+    if (!picks.includes(id)) return;
+    const ids = picks.filter(key => next.some(entry => recipeId(entry) === key));
+    const cards = selectedRecipes(choicesFor(next, ids), true);
+    const mixed = active.some(d => !picks.includes(d.id)) || ids.length < MIN_OWN_DECK;
+    onStart(cards && recipeDeck(cards, mixed), ids);
+  }
+  function start(cards: Dish[], mix: boolean) {
+    const deck = recipeDeck(cards, mix);
+    if (deck) onStart(deck, cards.map(d => d.id));
+    else setError("Choose fewer recipes or shorten their text to start.");
   }
   if (editing) return <>
     {warning}
-    {editing !== "new" && active.some(d => d.id === editing.id) &&
-      <Text style={s.secondary}>Saving restarts this shortlist and clears its votes.</Text>}
+    {editing !== "new" && picks.includes(editing.id) &&
+      <Text style={s.secondary}>Saving restarts this deck and clears its votes.</Text>}
     <Editor original={editing === "new" ? undefined : editing} onBack={() => setEditing(undefined)}
       onSave={async entry => {
         const next = saveChoice(library, entry);
@@ -126,7 +134,7 @@ export function MyRecipes({ active, onStart, hasVotes }: {
     return <>
       <Text style={s.label}>Remove {recipeCard(removing)?.name}?</Text>
       <Text style={s.secondary}>This removes the saved recipe from this device and all its collections.
-        {active.some(d => d.id === id) ? " This shortlist will restart." : ""}</Text>
+        {picks.includes(id) ? " This deck will restart." : ""}</Text>
       {warning}
       <SheetButton label="Remove recipe" onPress={async () => {
         const next = removeChoice(library, id);
@@ -141,16 +149,24 @@ export function MyRecipes({ active, onStart, hasVotes }: {
   if (group) {
     const others = collections.filter(c => c !== group);
     const name = title.trim();
-    const ids = group !== "new" && !selected.length ? group.ids : selected;
+    const usesPicks = group === "new" || replacing;
+    const ids = usesPicks ? selected : group.ids;
+    const names = choicesFor(recipes, ids).map(entry => entry && recipeCard(entry)?.name).filter(Boolean);
+    const picksDiffer = group !== "new" && !!selected.length &&
+      (selected.length !== group.ids.length || selected.some(id => !group.ids.includes(id)));
     return <>
       <Field label="Collection name" placeholder="Station favorites" value={title} maxLength={60}
         onChangeText={text => { setError(""); setTitle(text); }} />
-      <Text style={s.secondary}>Save {ids.length} {ids.length === 1 ? "recipe" : "recipes"} in this collection. Removing a collection keeps its recipes.</Text>
+      <Text style={s.secondary}>{usesPicks ? "Save" : "Keep"} {ids.length} {ids.length === 1 ? "recipe" : "recipes"} in this collection: {names.join(", ")}.</Text>
+      {picksDiffer && <SheetButton
+        label={replacing ? "Keep its current recipes" : `Replace with tonight’s picks (${selected.length})`}
+        onPress={() => { setError(""); setReplacing(!replacing); }} />}
+      <Text style={s.secondary}>Removing a collection keeps its recipes.</Text>
       {warning}
-      <SheetButton primary label={group === "new" ? "Save collection" : "Update collection"} disabled={!name || !ids.length || (!!selected.length && !chosen)}
+      <SheetButton primary label={group === "new" ? "Save collection" : "Update collection"} disabled={!name || !ids.length || (usesPicks && !chosen)}
         onPress={async () => {
           if (others.some(c => c.name.toLowerCase() === name.toLowerCase())) return setError("That name is taken.");
-          if (await save({ recipes, collections: [{ name, ids }, ...others] })) setGroup(undefined);
+          if (await save(saveCollection(library, { name, ids }, group === "new" ? undefined : group))) setGroup(undefined);
         }} />
       {group !== "new" && <SheetButton label="Remove collection" onPress={async () => {
         if (await save({ recipes, collections: others })) setGroup(undefined);
@@ -160,12 +176,17 @@ export function MyRecipes({ active, onStart, hasVotes }: {
   }
   return <>
     <Text style={s.secondary}>{recipes.length
-      ? "Choose tonight’s recipes. Only your picks go to the group when you share."
+      ? "Pick recipes to add to tonight’s deck. Your other saved recipes stay on this device."
       : "Add your own or tap View recipe on a card to save a favorite here. Saved on this device only."}</Text>
     <SheetButton label="Add a recipe" onPress={() => { setError(""); setEditing("new"); }} />
     {!!selected.length && <>
-      <SheetButton primary label={"Swipe on " + selected.length + (selected.length === 1 ? " recipe" : " recipes")}
-        disabled={!chosen} onPress={() => onStart(chosen)} />
+      {chosen?.some(d => d.notes) && <>
+        <SheetButton primary label={"Add " + chosen.length + " to the ForkIt deck"} onPress={() => start(chosen, true)} />
+        <Text style={s.secondary}>Your picks are shuffled in with ForkIt recipes, {mixedDeckSize(chosen)} cards in all.</Text>
+      </>}
+      {chosen && (chosen.length >= MIN_OWN_DECK
+        ? <SheetButton primary={!chosen.some(d => d.notes)} label={"Swipe on only these " + chosen.length} onPress={() => start(chosen, false)} />
+        : <Text style={s.secondary}>Pick {MIN_OWN_DECK} or more to swipe on only your picks.</Text>)}
       {!chosen && <Text style={s.error}>Choose fewer recipes or shorten their text to start.</Text>}
       <View style={styles.row}>
         <Pressable accessibilityRole="button" style={styles.action} onPress={() => { setGroup("new"); setTitle(""); }}>
@@ -187,7 +208,7 @@ export function MyRecipes({ active, onStart, hasVotes }: {
         <Ionicons name="bookmarks-outline" size={22} color={Colors.accentGold} />
         <Text style={[s.label, styles.name]}>{c.name} ({c.ids.length})</Text>
       </Pressable>
-      {control("Edit collection " + c.name, () => { setGroup(c); setTitle(c.name); }, "create-outline")}
+      {control("Edit collection " + c.name, () => { setError(""); setGroup(c); setTitle(c.name); setReplacing(false); }, "create-outline")}
     </View>)}
     {!!recipes.length && <Text style={s.label}>Saved recipes</Text>}
     {recipes.map(entry => {

@@ -4,15 +4,18 @@ import type { Deck, Dish, Meal, SampleReason, SessionMode } from "../lib/food-da
 import { pickUnusedAlias } from "../shared/aliases";
 import { MAX_MEMBER_TOKENS_PER_SESSION } from "./limits";
 import { encodeDeck } from "../shared/menu-deck";
-import { checkForMatch } from "./matching";
+import { groupCards, winnerKey } from "../shared/voting";
+import { checkForMatch, finalRoundReady, matchReady } from "./matching";
 import type { RoundSearch } from "./places";
 import { sendMatchPush, type PushTarget } from "./push";
+import { recipeMessageFor } from "./recipe-text";
 
 // How long a member whose socket closed (app backgrounded, killed, or lost
 // signal) stays in the room as "away": their swipes still count and they still
 // count toward the majority, so a quick trip to another app can neither close
 // the room nor let the others decide without them. Leaving on purpose drops
-// them at once.
+// them at once. With nobody else here to hold up, they keep their place until
+// the room is swept, so an invite still works after its sender puts the phone away.
 export const AWAY_GRACE_MS = 15 * 60_000;
 // Rooms nobody has touched for this long are swept, matched ones included (a
 // matched room stays so members coming back to the app still see the result).
@@ -24,12 +27,18 @@ export interface SessionMember {
   ws: WebSocket;
   supportsSwipeCounts: boolean;
   supportsMenuDeck?: boolean;
+  // This app shows the "Everyone's here" button.
+  supportsGathering?: boolean;
+  // How many built-in recipes this app has ingredients and steps for.
+  recipesKnown: number;
   swipes: Record<string, "like" | "pass">;
   // Unbroadcast secret bound to this member on join; required to reclaim
   // this member slot on reconnect. Absent for legacy pre-1.0.7 clients.
   reconnectToken?: string;
   // Set while the member's socket is closed; drops them when it fires.
   awayTimer?: ReturnType<typeof setTimeout>;
+  // The timer fired while nobody else was here, so they kept their place.
+  graceOver?: boolean;
 }
 
 export function isValidReconnectToken(value: unknown): value is string {
@@ -44,13 +53,32 @@ export function reconnectTokensMatch(expected: string, actual: unknown): boolean
   return timingSafeEqual(a, b);
 }
 
+/** Whether this is the member's own credential, so the room code is not a guess. */
+export function ownsSeat(session: Session | undefined, memberId: unknown, token: unknown): boolean {
+  if (!session || typeof memberId !== "string") return false;
+  const expected =
+    session.members.get(memberId)?.reconnectToken ?? session.memberTokens.get(memberId)?.token;
+  return expected !== undefined && reconnectTokensMatch(expected, token);
+}
+
 export interface Session {
   code: string;
   hostId: string;
+  // An exact group size, set only by 1.0.9 test builds.
   expectedCount?: number;
+  // Friends are still joining, so a match waits for "Everyone's here".
+  gathering?: boolean;
+  // Whether members were last told a match is waiting.
+  readyShown?: boolean;
+  // Whether members were last told they can have a final round.
+  finalShown?: boolean;
   shortlist?: boolean;
+  // Internal only. Stays with the original publisher when host duties move.
+  recipeAuthor?: string;
   members: Map<string, SessionMember>;
   dishes: Dish[];
+  // Set only during a final round: the whole deck its cards came from.
+  fullDishes?: Dish[];
   status: "lobby" | "swiping" | "matched";
   mode: SessionMode;
   meal?: Meal;
@@ -87,6 +115,12 @@ export interface Session {
   // Place ids and lowercased names already dealt in this room, so a new
   // round doesn't deal them again.
   seenPlaces: Set<string>;
+  // Every real place dealt so far with its dishes, the longest ago first, for
+  // rounds that find few new places or none.
+  dealtPlaces?: Map<string, Dish[]>;
+  // Recipe IDs already dealt in a non-shortlist cook-in room so new rounds
+  // draw unseen recipes from the bank before repeating.
+  seenRecipes?: Set<string>;
 }
 
 export const sessions = new Map<string, Session>();
@@ -190,6 +224,10 @@ export function getSessionState(session: Session) {
     code: session.code,
     hostId: session.hostId,
     expectedCount: session.expectedCount ?? null,
+    gathering: !!session.gathering,
+    matchReady: matchReady(session),
+    finalRound: !!session.fullDishes,
+    finalReady: finalRoundReady(session),
     shortlist: session.shortlist,
     status: session.status,
     mode: session.mode,
@@ -218,20 +256,38 @@ export function rememberPlaces(session: Session) {
     if (d.placeId) session.seenPlaces.add(d.placeId);
     session.seenPlaces.add(d.restaurant.trim().toLowerCase());
   }
+  // Only a searched room has real places to come back to.
+  if (!session.search) return;
+  const dealt = (session.dealtPlaces ??= new Map());
+  for (const dishes of groupCards(session.dishes, false)) {
+    const id = winnerKey(dishes[0]);
+    // The first deal has all of a place's photos; a repeat can lack some.
+    const first = dealt.get(id) ?? dishes;
+    dealt.delete(id);
+    dealt.set(id, first);
+  }
+}
+
+export function rememberRecipes(session: Session) {
+  if (session.mode !== "cook-in" || session.shortlist) return;
+  session.seenRecipes ??= new Set();
+  for (const d of session.dishes) session.seenRecipes.add(d.id);
 }
 
 export function broadcastToSession(session: Session, message: object, excludeId?: string) {
   const hasDeck = "dishes" in message && message.dishes === session.dishes;
-  let plain: string | undefined, compact: string | undefined;
+  const encoded = new Map<string, string>();
   for (const member of session.members.values()) {
     if (member.id === excludeId || member.ws.readyState !== WebSocket.OPEN) continue;
-    if (hasDeck && member.supportsMenuDeck) {
-      compact ??= JSON.stringify({ ...message, dishes: encodeDeck(session.dishes, true) });
-      member.ws.send(compact);
-    } else {
-      plain ??= JSON.stringify(message);
-      member.ws.send(plain);
+    const compact = hasDeck && !!member.supportsMenuDeck;
+    const key = `${compact}-${member.recipesKnown}`;
+    let text = encoded.get(key);
+    if (text === undefined) {
+      const own = recipeMessageFor(message, member.recipesKnown) as { dishes?: Dish[] };
+      text = JSON.stringify(compact ? { ...own, dishes: encodeDeck(own.dishes!, true) } : own);
+      encoded.set(key, text);
     }
+    member.ws.send(text);
   }
 }
 
@@ -274,14 +330,73 @@ export function announceMatch(session: Session) {
   );
 }
 
+// Call after anything that can change the outcome. Announces a match, or tells
+// members that one is waiting or that a final round is possible, without saying
+// which dishes.
+export function settleVotes(session: Session) {
+  if (session.status !== "swiping" || session.refreshing) return;
+  if (checkForMatch(session)) {
+    announceMatch(session);
+    return;
+  }
+  const ready = matchReady(session);
+  const final = finalRoundReady(session);
+  if (ready === !!session.readyShown && final === !!session.finalShown) return;
+  session.readyShown = ready;
+  session.finalShown = final;
+  // A snapshot also reaches older clients without a new message type.
+  broadcastToSession(session, { type: "member_joined", session: getSessionState(session) });
+}
+
+function closeSession(session: Session) {
+  session.members.forEach((m) => clearTimeout(m.awayTimer));
+  sessions.delete(session.code);
+}
+
 export function cleanupStaleSessions() {
   const now = Date.now();
-  sessions.forEach((session, code) => {
-    if (now - session.lastActive > IDLE_SESSION_MS) {
-      session.members.forEach((m) => clearTimeout(m.awayTimer));
-      sessions.delete(code);
-    }
+  sessions.forEach((session) => {
+    if (now - session.lastActive > IDLE_SESSION_MS) closeSession(session);
   });
+}
+
+function hasSomeoneHere(session: Session): boolean {
+  return [...session.members.values()].some((m) => !m.awayTimer);
+}
+
+// Makes room for a new group when the server is full. Gives up the unmatched
+// room that has sat empty the longest, never one used in the last 15 minutes.
+export function dropEmptiestSession() {
+  let oldest: Session | undefined;
+  for (const session of sessions.values()) {
+    if (session.status === "matched" || hasSomeoneHere(session)) continue;
+    if (Date.now() - session.lastActive <= AWAY_GRACE_MS) continue;
+    if (!oldest || session.lastActive < oldest.lastActive) oldest = session;
+  }
+  if (oldest) closeSession(oldest);
+}
+
+export function startAway(session: Session, member: SessionMember) {
+  clearTimeout(member.awayTimer);
+  member.graceOver = false;
+  member.awayTimer = setTimeout(() => endAway(session, member), AWAY_GRACE_MS);
+}
+
+export function endAway(session: Session, member: SessionMember) {
+  if (sessions.get(session.code) !== session || session.members.get(member.id) !== member) return;
+  if (session.status !== "matched" && !hasSomeoneHere(session)) {
+    member.graceOver = true;
+    return;
+  }
+  removeMember(session, member.id);
+}
+
+// Someone arrived in a room whose members had all gone quiet. Give those
+// members a fresh grace period, so their votes count and they hear of a match.
+export function renewAway(session: Session) {
+  for (const member of session.members.values()) {
+    if (member.graceOver) startAway(session, member);
+  }
 }
 
 // Keep an active game's host through a temporary disconnect. On deliberate
@@ -309,6 +424,10 @@ export function removeMember(session: Session, memberId: string) {
   }
 
   passHostIfAway(session);
+  // Only older apps are left, and none of them can say everyone is here.
+  if (session.gathering && ![...session.members.values()].some((m) => m.supportsGathering)) {
+    session.gathering = false;
+  }
   broadcastToSession(session, {
     type: "member_left",
     memberId,
@@ -316,7 +435,5 @@ export function removeMember(session: Session, memberId: string) {
   });
   // One fewer member lowers the majority, so the likes already in may now
   // be enough.
-  if (session.status === "swiping" && !session.refreshing && checkForMatch(session)) {
-    announceMatch(session);
-  }
+  settleVotes(session);
 }

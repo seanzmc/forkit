@@ -1,7 +1,10 @@
 import type { Server } from "node:http";
+import type { Dish } from "../lib/food-data";
 import { validGroupSize } from "../shared/voting";
 import { encodeDeck } from "../shared/menu-deck";
 import { WebSocketServer } from "ws";
+import { blocksPublisher, type RecipeModeration } from "./recipe-moderation";
+import { BLOCKED_RECIPE_MESSAGE } from "../shared/recipe-safety";
 import {
   clientIpFromIncoming,
   failedLookupLimiter,
@@ -13,13 +16,12 @@ import {
   WS_MESSAGES_PER_WINDOW,
   WS_WINDOW_MS,
 } from "./limits";
-import { checkForMatch, dealDeck, mayVoteOn, replayedSwipes, roundFinished } from "./matching";
-import { isAllowedWebSocketOrigin, resolveAllowedOrigins, resolvePublicOrigin } from "./origin";
+import { dealDeck, finalRoundDishes, finalRoundReady, matchReady, mayVoteOn, replayedSwipes, roundFinished, wholeDeck } from "./matching";
+import { isAllowedWebSocketOrigin, resolveAllowedOrigins, resolvePublicOrigin, type PublicOrigin } from "./origin";
 import { dealNextRound } from "./places";
 import { matchPushTarget } from "./push";
+import { recipeCardFor, recipeMessageFor, recipesKnown } from "./recipe-text";
 import {
-  AWAY_GRACE_MS,
-  announceMatch,
   assignMemberAlias,
   broadcastSwipeCount,
   broadcastToSession,
@@ -27,29 +29,39 @@ import {
   getSessionState,
   isValidReconnectToken,
   leaveSession,
+  ownsSeat,
   passHostIfAway,
   reconnectTokensMatch,
   rememberMemberToken,
   rememberPlaces,
-  removeMember,
+  rememberRecipes,
+  renewAway,
   rerollMemberAlias,
   sessions,
+  settleVotes,
+  startAway,
 } from "./sessions";
 
 export function attachWebSocket(
   httpServer: Server,
-  options?: { allowedOrigins?: ReadonlySet<string>; env?: Record<string, string | undefined> }
+  options?: {
+    allowedOrigins?: ReadonlySet<string>;
+    env?: Record<string, string | undefined>;
+    publicOrigin?: PublicOrigin;
+    moderation?: RecipeModeration;
+  }
 ): WebSocketServer {
   const env = options?.env ?? process.env;
+  const publicOrigin = options?.publicOrigin ?? resolvePublicOrigin(env);
   const allowedOrigins =
-    options?.allowedOrigins ?? resolveAllowedOrigins(env, resolvePublicOrigin(env));
+    options?.allowedOrigins ?? resolveAllowedOrigins(env, publicOrigin);
 
   const wss = new WebSocketServer({
     server: httpServer,
     path: "/ws",
     maxPayload: MAX_WS_PAYLOAD_BYTES,
     verifyClient: (info, done) => {
-      if (!isAllowedWebSocketOrigin(info.origin, allowedOrigins, env)) {
+      if (!isAllowedWebSocketOrigin(info.origin, allowedOrigins, env, info.req.headers.host)) {
         done(false, 403, "Forbidden origin");
         return;
       }
@@ -94,9 +106,16 @@ export function attachWebSocket(
     let memberId = "";
     let sessionCode = "";
 
+    // Throttling passes, so close instead of sending an error. Every installed
+    // app reconnects with its votes after a close, but 1.0.8 and earlier treat
+    // any error as the end of the room.
+    const tryAgainLater = (reason: string) => ws.close(1013, reason);
+
     ws.on("message", (data) => {
+      // Messages already on their way still arrive after a close begins.
+      if (ws.readyState !== ws.OPEN) return;
       if (!msgLimiter.allow("ws")) {
-        ws.send(JSON.stringify({ type: "error", message: "Too many messages" }));
+        tryAgainLater("Too many messages");
         return;
       }
       try {
@@ -124,26 +143,31 @@ export function attachWebSocket(
             sessionCode = "";
           }
 
-          if (!failedLookupLimiter.canAllow(clientIp)) {
-            ws.send(
-              JSON.stringify({
-                type: "error",
-                message: "Too many failed attempts. Please wait a moment and try again.",
-              })
-            );
+          const session = requestedCode ? sessions.get(requestedCode) : undefined;
+          // One person's failed lookups must not lock out members on the same
+          // network, so a member's own credential still gets them back in.
+          if (!failedLookupLimiter.canAllow(clientIp) && !ownsSeat(session, msg.userId, msg.reconnectToken)) {
+            tryAgainLater("Too many failed attempts");
             return;
           }
 
-          const session = requestedCode ? sessions.get(requestedCode) : undefined;
           if (!session) {
             failedLookupLimiter.record(clientIp);
             ws.send(JSON.stringify({ type: "error", message: "Session not found" }));
             return;
           }
 
-          if (session.shortlist && session.dishes.some(dish => dish.notes)) {
-            if (msg.supportsPersonalRecipes !== true || !isValidReconnectToken(msg.reconnectToken)) {
+          if (session.shortlist && wholeDeck(session).some(dish => dish.notes)) {
+            if (msg.supportsRecipeSafety !== true || !isValidReconnectToken(msg.reconnectToken)) {
               ws.send(JSON.stringify({ type: "error", message: "Update ForkIt or use the browser invite for personal recipes." }));
+              return;
+            }
+            if (!session.recipeAuthor || !options?.moderation || options.moderation.banned(session.recipeAuthor)) {
+              ws.send(JSON.stringify({ type: "error", message: "Session not found" }));
+              return;
+            }
+            if (blocksPublisher(msg.recipeBlocks, session.code, session.recipeAuthor)) {
+              ws.send(JSON.stringify({ type: "error", message: BLOCKED_RECIPE_MESSAGE }));
               return;
             }
             // A link can join an open vote. After a personal match, only the
@@ -157,12 +181,12 @@ export function attachWebSocket(
           }
           if (session.status === "matched") {
             ws.send(
-              JSON.stringify({
+              JSON.stringify(recipeMessageFor({
                 type: "match",
                 replayed: true,
                 session: getSessionState(session),
                 dish: session.matchedDish,
-              })
+              }, recipesKnown(msg.recipeCount)))
             );
             return;
           }
@@ -209,7 +233,8 @@ export function attachWebSocket(
           memberId = msg.userId;
           sessionCode = session.code;
           session.lastActive = Date.now();
-          const target = matchPushTarget(msg.pushToken, msg.matchChannel);
+          const known = recipesKnown(msg.recipeCount);
+          const target = matchPushTarget(msg.pushToken, msg.matchChannel, known, msg.supportsMatchChime);
           if (target) session.pushTokens.set(memberId, target);
 
           clearTimeout(existing?.awayTimer);
@@ -247,9 +272,12 @@ export function attachWebSocket(
             ws,
             supportsSwipeCounts: msg.supportsSwipeCounts === true,
             supportsMenuDeck: msg.supportsMenuDeck === true,
+            supportsGathering: msg.supportsGathering === true,
+            recipesKnown: known,
             swipes,
             reconnectToken,
           });
+          renewAway(session);
 
           // The first one in hosts; so does whoever arrives while the host
           // is away from the lobby, so the room can still start.
@@ -260,8 +288,12 @@ export function attachWebSocket(
             JSON.stringify({
               type: "joined",
               session: getSessionState(session),
-              dishes: encodeDeck(session.dishes, msg.supportsMenuDeck === true),
+              dishes: encodeDeck(
+                session.dishes.map((dish) => recipeCardFor(dish, known)),
+                msg.supportsMenuDeck === true
+              ),
               isHost: session.hostId === memberId,
+              inviteOrigin: publicOrigin.origin,
             })
           );
 
@@ -274,9 +306,7 @@ export function attachWebSocket(
             memberId
           );
 
-          if (Object.keys(replayed).length > 0 && checkForMatch(session)) {
-            announceMatch(session);
-          }
+          settleVotes(session);
         } else if (msg.type === "leave") {
           // Left the room on purpose: don't hold their place or send them a
           // match notification if the rest of the group matches.
@@ -315,7 +345,20 @@ export function attachWebSocket(
           session.expectedCount = msg.expectedCount ?? undefined;
           // A snapshot also updates older clients without a new message type.
           broadcastToSession(session, { type: "member_joined", session: getSessionState(session) });
-          if (checkForMatch(session)) announceMatch(session);
+          settleVotes(session);
+        } else if (msg.type === "set_gathering") {
+          // Anyone can say more friends are coming, or that everyone is here.
+          // The second also clears an exact size that not everyone turned up for.
+          const session = sessions.get(sessionCode);
+          if (
+            !session || session.status !== "swiping" || typeof msg.gathering !== "boolean" ||
+            session.members.get(memberId)?.ws !== ws
+          ) return;
+          session.gathering = msg.gathering;
+          session.expectedCount = undefined;
+          session.readyShown = matchReady(session);
+          broadcastToSession(session, { type: "member_joined", session: getSessionState(session) });
+          settleVotes(session);
         } else if (msg.type === "swipe") {
           const session = sessions.get(sessionCode);
           if (!session || session.status !== "swiping" || session.refreshing) return;
@@ -331,7 +374,7 @@ export function attachWebSocket(
           if (previous === msg.vote) return;
           member.swipes[msg.dishId] = msg.vote;
           if (previous === undefined) broadcastSwipeCount(session, member);
-          if (checkForMatch(session)) announceMatch(session);
+          settleVotes(session);
         } else if (msg.type === "undo") {
           const session = sessions.get(sessionCode);
           if (!session || session.status !== "swiping" || session.refreshing) return;
@@ -341,6 +384,7 @@ export function attachWebSocket(
           if (!member || member.ws !== ws || !Object.hasOwn(member.swipes, msg.dishId)) return;
           delete member.swipes[msg.dishId];
           broadcastSwipeCount(session, member, true);
+          settleVotes(session);
         } else if (msg.type === "new_round") {
           // Anyone can ask once everyone has swiped through with no match;
           // a second ask while the first is dealing is ignored.
@@ -348,26 +392,39 @@ export function attachWebSocket(
           if (!session || session.members.get(memberId)?.ws !== ws || session.refreshing) return;
           if (!roundFinished(session)) return;
 
+          const startRound = (dishes: Dish[], repeat: boolean, fullDishes?: Dish[]) => {
+            session.dishes = dishes;
+            session.fullDishes = fullDishes;
+            session.round += 1;
+            session.repeat = repeat;
+            session.members.forEach((m) => (m.swipes = {}));
+            session.readyShown = false;
+            session.finalShown = false;
+            broadcastToSession(session, {
+              type: "new_round",
+              session: getSessionState(session),
+              dishes: session.dishes,
+            });
+          };
+          // Everyone votes again on only the cards someone liked.
+          if (msg.final === true) {
+            if (finalRoundReady(session)) startRound(finalRoundDishes(session), false, session.dishes);
+            return;
+          }
+
           session.refreshing = true;
           broadcastToSession(session, { type: "round_loading" });
           void dealNextRound(session, clientIp)
             .catch((err) => {
               console.error("New round error:", err);
-              return { dishes: dealDeck(session.dishes, session.deck), repeat: true };
+              return { dishes: dealDeck(wholeDeck(session), session.deck), repeat: true };
             })
             .then(({ dishes, repeat }) => {
               session.refreshing = false;
               if (sessions.get(session.code) !== session || session.status !== "swiping") return;
-              session.dishes = dishes;
-              session.round += 1;
-              session.repeat = repeat;
+              startRound(dishes, repeat);
               rememberPlaces(session);
-              session.members.forEach((m) => (m.swipes = {}));
-              broadcastToSession(session, {
-                type: "new_round",
-                session: getSessionState(session),
-                dishes: session.dishes,
-              });
+              rememberRecipes(session);
             });
         } else if (msg.type === "reroll_alias") {
           const session = sessions.get(sessionCode);
@@ -386,8 +443,9 @@ export function attachWebSocket(
           // Sent after join, once the device has a token (it can take a
           // while on iOS, or wait on the permission prompt).
           const session = sessions.get(sessionCode);
-          const target = matchPushTarget(msg.pushToken, msg.matchChannel);
-          if (session && memberId && session.members.get(memberId)?.ws === ws && target) {
+          const member = session?.members.get(memberId);
+          const target = matchPushTarget(msg.pushToken, msg.matchChannel, member?.recipesKnown, msg.supportsMatchChime);
+          if (session && member?.ws === ws && target) {
             session.pushTokens.set(memberId, target);
           }
         } else if (msg.type === "ping") {
@@ -415,14 +473,7 @@ export function attachWebSocket(
 
       // Away, not gone: they keep their place (and their swipes) until they
       // rejoin with the same userId or the grace period runs out.
-      const member = session.members.get(memberId)!;
-      const id = memberId;
-      clearTimeout(member.awayTimer);
-      member.awayTimer = setTimeout(() => {
-        if (sessions.get(session.code) === session && session.members.get(id) === member) {
-          removeMember(session, id);
-        }
-      }, AWAY_GRACE_MS);
+      startAway(session, session.members.get(memberId)!);
 
       passHostIfAway(session);
       broadcastToSession(session, {

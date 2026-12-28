@@ -1,4 +1,5 @@
 import { cardKey, groupCards } from "../shared/voting";
+import { BLOCKED_RECIPE_MESSAGE } from "../shared/recipe-safety";
 import type { DineSettings } from "./dine-out";
 import type { Dish, SessionMode } from "./food-data";
 import type { OwnVotes, ReviewedSwipe, SwipeVote } from "./swipe-review";
@@ -12,9 +13,11 @@ export type DeckState = {
   history: ReviewedSwipe[];
   dishIndex: number;
   code?: string;
+  inviteOrigin?: string;
   shared: boolean;
   shortlist?: boolean;
-  plannedCount?: number;
+  // Recipes picked in My Recipes. The deck may also hold ForkIt recipes.
+  picks?: string[];
   round: number;
   session?: SessionState;
   settings?: DineSettings;
@@ -53,8 +56,7 @@ export type SwipeRoomAction =
   | { type: "vote"; direction: SwipeVote; dish: Dish; expectedCode?: string; expectedRound?: number }
   | { type: "undo" }
   | { type: "switch_deck"; deck: DeckState }
-  | { type: "plan_group"; count: number | null }
-  | { type: "share_room"; room?: { code: string; dishes: Dish[]; session: SessionState } }
+  | { type: "share_room"; room?: { code: string; dishes: Dish[]; session: SessionState; inviteOrigin?: string } }
   | { type: "mark_shared" }
   | { type: "set_dish_index"; dishIndex: number }
   | { type: "set_loading_round"; loading: boolean }
@@ -87,6 +89,16 @@ export function remainingCards(
   const all = cards ?? groupCards(deck.dishes, byDish);
   const voted = new Set(deck.history.map((s) => cardKey(s.dish, byDish)));
   return all.filter((group) => !voted.has(cardKey(group[0], byDish)));
+}
+
+/**
+ * Whether everyone here has finished the round. Members who are away join the
+ * next one when they come back. Matches the server's roundFinished().
+ */
+export function everyoneFinished(deck: Pick<DeckState, "session">, userId: string, cards: number): boolean {
+  const members = deck.session?.members ?? [];
+  return members.length >= (deck.session?.expectedCount ?? 2) &&
+    members.every((m) => m.id === userId || m.away || (m.swiped ?? 0) >= cards);
 }
 
 export function choices(state: Pick<DeckState, "round" | "history">): OwnVotes {
@@ -156,6 +168,14 @@ export function takePendingVoteSave(
   };
 }
 
+const TOO_MANY_LOOKUPS = "Too many failed attempts. Please wait a moment and try again.";
+const TOO_MANY_MESSAGES = "Too many messages";
+
+/** Throttling clears by itself. The room, seat and votes are still there. */
+export function isTemporaryRoomError(message: string): boolean {
+  return message === TOO_MANY_LOOKUPS || message === TOO_MANY_MESSAGES;
+}
+
 export function matchReview(deck: DeckState, userId: string) {
   if (userId && deck.code && deck.dishes.length) return deck.history;
 }
@@ -189,6 +209,7 @@ function reduceWsMessage(
       ...previous,
       mode: session.mode,
       ...(session.shortlist ? { shortlist: true } : {}),
+      ...(msg.type === "joined" && msg.inviteOrigin ? { inviteOrigin: msg.inviteOrigin } : {}),
       session,
       history,
       round,
@@ -202,6 +223,7 @@ function reduceWsMessage(
         deck: nextDeck,
         lost: false,
         loadingRound: false,
+        notice: state.notice === TOO_MANY_LOOKUPS ? "" : state.notice,
         pendingSave: Boolean(nextDeck.code),
       },
       changed: true,
@@ -264,13 +286,19 @@ function reduceWsMessage(
     };
   }
 
+  if (msg.type === "error" && isTemporaryRoomError(msg.message)) {
+    // The connection retries on its own. Only a long wait needs explaining.
+    if (msg.message !== TOO_MANY_LOOKUPS || state.notice === msg.message) return noOp(state);
+    return { state: { ...state, notice: msg.message }, changed: true, effects: {} };
+  }
+
   if (msg.type === "error") {
-    if (msg.message === "Session not found" && previous.dishes.some(dish => dish.notes)) {
+    if ((msg.message === "Session not found" || msg.message === BLOCKED_RECIPE_MESSAGE) && previous.dishes.some(dish => dish.notes)) {
       // Do not turn a guest's temporary room copy into their own shareable deck.
       return {
         state: {
           ...createSwipeRoomState({ ...previous, history: [], dishes: [], session: undefined, dishIndex: 0 }),
-          lost: true, notice: "This room has ended. The shared recipes have been cleared.",
+          lost: true, notice: msg.message === BLOCKED_RECIPE_MESSAGE ? msg.message : "This room has ended. The shared recipes have been cleared.",
         },
         changed: true,
         effects: { clearSharePending: true, clearOutgoing: true },
@@ -356,7 +384,7 @@ export function reduceSwipeRoom(
       };
     }
 
-    case "switch_deck":
+    case "switch_deck": {
       return {
         state: {
           deck: action.deck,
@@ -368,21 +396,14 @@ export function reduceSwipeRoom(
         changed: true,
         effects: { clearOutgoing: true, clearSharePending: true },
       };
-
-    case "plan_group":
-      if (state.deck.code || state.deck.mode !== "cook-in") return noOp(state);
-      return {
-        state: { ...state, deck: { ...state.deck, plannedCount: action.count ?? undefined } },
-        changed: true,
-        effects: {},
-      };
+    }
 
     case "share_room": {
       const nextDeck: DeckState = action.room
         ? {
             ...state.deck,
             code: action.room.code,
-            plannedCount: undefined,
+            ...(action.room.inviteOrigin ? { inviteOrigin: action.room.inviteOrigin } : {}),
             // A reshuffled local shortlist may be several rounds ahead of the new room.
             round: action.room.session.round ?? 1,
             dishes: action.room.dishes,
